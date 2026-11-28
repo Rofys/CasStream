@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}CasStream{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+  <nav class="top-nav">
+    <div class="nav-brand">CasStream</div>
+    <div class="nav-links">
+      <a href="{{ url_for('main.index') }}">Каталог</a>
+      <a href="{{ url_for('cabinet.index') }}">Кабинет</a>
+      {% if current_user %}
+        <span class="nav-user">{{ current_user.display_name or current_user.username }}</span>
+        {% if current_user.global_role == 'admin' %}<span class="badge">admin</span>{% endif %}
+        <a href="{{ url_for('auth.logout') }}">Выйти</a>
+      {% else %}
+        <a href="{{ url_for('auth.login') }}">Войти</a>
+      {% endif %}
+    </div>
+  </nav>
+  <main class="container">
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        <div id="flash-data" data-messages='{{ messages|tojson }}'></div>
+      {% endif %}
+    {% endwith %}
+    {% block content %}{% endblock %}
+  </main>
+  <div id="toast-container" class="toast-container"></div>
+  <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

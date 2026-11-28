@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.venv/
+venv/
+env/
+
+# Environment
+.env
+
+# Local database
+*.db
+*.db-shm
+*.db-wal
+instance/
+
+# OS
+.DS_Store
+Thumbs.db

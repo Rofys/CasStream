@@ -1,0 +1,320 @@
+import random
+from datetime import datetime, timezone
+
+from app import db
+from app.models import (
+    Case,
+    CaseItem,
+    UserInventory,
+    RedemptionRequest,
+    PrizeTemplate,
+    Streamer,
+    ChannelModerator,
+    Currency,
+    AuditLog,
+)
+from app.services.economy_service import change_balance, get_or_create_wallet
+
+
+class CaseError(ValueError):
+    pass
+
+
+class CaseAccessError(PermissionError):
+    pass
+
+
+def _utcnow():
+    return datetime.now(timezone.utc)
+
+
+def _get_streamer_case(streamer, case_id):
+    case = db.session.get(Case, case_id)
+    if case is None or case.streamer_id != streamer.id:
+        raise CaseAccessError("Кейс не найден или нет доступа")
+    return case
+
+
+def create_case(streamer, title, price, description="", image_url="", is_active=False):
+    try:
+        price = int(price)
+    except (TypeError, ValueError):
+        raise CaseError("Цена должна быть числом")
+    if price <= 0:
+        raise CaseError("Цена должна быть положительной")
+    case = Case(
+        streamer_id=streamer.id,
+        title=title,
+        description=description,
+        image_url=image_url,
+        price=price,
+        is_active=bool(is_active),
+    )
+    db.session.add(case)
+    db.session.commit()
+    return case
+
+
+def update_case(streamer, case_id, title=None, price=None, description=None, image_url=None, is_active=None):
+    case = _get_streamer_case(streamer, case_id)
+    if title is not None:
+        case.title = title
+    if price is not None:
+        try:
+            price = int(price)
+        except (TypeError, ValueError):
+            raise CaseError("Цена должна быть числом")
+        if price <= 0:
+            raise CaseError("Цена должна быть положительной")
+        case.price = price
+    if description is not None:
+        case.description = description
+    if image_url is not None:
+        case.image_url = image_url
+    if is_active is not None:
+        case.is_active = bool(is_active)
+    db.session.commit()
+    return case
+
+
+def toggle_case(streamer, case_id):
+    case = _get_streamer_case(streamer, case_id)
+    case.is_active = not case.is_active
+    db.session.commit()
+    return case
+
+
+def add_case_item(streamer, case_id, title, rarity, item_type, weight, description="", currency_amount=None):
+    case = _get_streamer_case(streamer, case_id)
+    try:
+        weight = int(weight)
+    except (TypeError, ValueError):
+        raise CaseError("Вес должен быть числом")
+    if weight <= 0:
+        raise CaseError("Вес должен быть положительным")
+    if item_type not in ("prize", "currency"):
+        raise CaseError("Неверный тип предмета")
+    if item_type == "currency":
+        try:
+            currency_amount = int(currency_amount)
+        except (TypeError, ValueError):
+            raise CaseError("Сумма валюты должна быть числом")
+        if currency_amount is None or currency_amount <= 0:
+            raise CaseError("Сумма валюты должна быть положительной")
+    item = CaseItem(
+        case_id=case.id,
+        title=title,
+        description=description,
+        rarity=rarity,
+        item_type=item_type,
+        currency_amount=currency_amount,
+        weight=weight,
+    )
+    db.session.add(item)
+    db.session.commit()
+    return item
+
+
+def add_item_from_template(streamer, case_id, template_id, weight=10):
+    case = _get_streamer_case(streamer, case_id)
+    template = db.session.get(PrizeTemplate, template_id)
+    if template is None:
+        raise CaseError("Шаблон не найден")
+    try:
+        weight = int(weight)
+    except (TypeError, ValueError):
+        raise CaseError("Вес должен быть числом")
+    if weight <= 0:
+        raise CaseError("Вес должен быть положительным")
+    item = CaseItem(
+        case_id=case.id,
+        title=template.title,
+        description=template.description,
+        icon_url=template.icon_url,
+        rarity=template.default_rarity or "common",
+        item_type="prize",
+        currency_amount=None,
+        weight=weight,
+    )
+    db.session.add(item)
+    db.session.commit()
+    return item
+
+
+def update_case_item_weight(streamer, item_id, new_weight):
+    item = db.session.get(CaseItem, item_id)
+    if item is None:
+        raise CaseError("Предмет не найден")
+    case = db.session.get(Case, item.case_id)
+    if case is None or case.streamer_id != streamer.id:
+        raise CaseAccessError("Нет доступа к предмету")
+    try:
+        new_weight = int(new_weight)
+    except (TypeError, ValueError):
+        raise CaseError("Вес должен быть числом")
+    if new_weight <= 0:
+        raise CaseError("Вес должен быть положительным")
+    item.weight = new_weight
+    db.session.commit()
+    return item
+
+
+def delete_case_item(streamer, item_id):
+    item = db.session.get(CaseItem, item_id)
+    if item is None:
+        raise CaseError("Предмет не найден")
+    case = db.session.get(Case, item.case_id)
+    if case is None or case.streamer_id != streamer.id:
+        raise CaseAccessError("Нет доступа к предмету")
+    db.session.delete(item)
+    db.session.commit()
+    return True
+
+
+def get_case_items_with_chances(case_id):
+    items = CaseItem.query.filter_by(case_id=case_id).all()
+    total_weight = sum((i.weight or 0) for i in items)
+    for item in items:
+        if total_weight > 0:
+            item.chance_percent = round(item.weight / total_weight * 100, 2)
+        else:
+            item.chance_percent = 0.0
+    return items
+
+
+def open_case(user_id, streamer_id, case_id):
+    case = Case.query.filter_by(id=case_id, streamer_id=streamer_id).first()
+    if case is None:
+        raise CaseError("Кейс не найден")
+    if not case.is_active:
+        raise CaseError("Кейс выключен")
+    items = CaseItem.query.filter_by(case_id=case.id).all()
+    if not items:
+        raise CaseError("В кейсе нет предметов")
+
+    try:
+        change_balance(user_id, streamer_id, -case.price, "case_open", metadata={"case_id": case.id})
+    except Exception:
+        raise
+
+    rng = random.SystemRandom()
+    weights = []
+    for i in items:
+        try:
+            weight = int(i.weight)
+        except (TypeError, ValueError):
+            weight = 1
+        if weight <= 0:
+            weight = 1
+        weights.append(weight)
+    chosen = rng.choices(items, weights=weights, k=1)[0]
+
+    inventory_id = None
+    if chosen.item_type == "currency":
+        amount = chosen.currency_amount or 0
+        if amount <= 0:
+            raise CaseError("Некорректная сумма валюты")
+        change_balance(user_id, streamer_id, amount, "case_currency_win", metadata={"case_id": case.id, "case_item_id": chosen.id})
+    else:
+        inv = UserInventory(
+            user_id=user_id,
+            streamer_id=streamer_id,
+            case_item_id=chosen.id,
+            item_title_snapshot=chosen.title,
+            item_rarity_snapshot=chosen.rarity,
+            status="in_inventory",
+        )
+        db.session.add(inv)
+        db.session.flush()
+        inventory_id = inv.id
+
+    db.session.commit()
+    wallet = get_or_create_wallet(user_id, streamer_id)
+    return {
+        "item": {
+            "id": chosen.id,
+            "title": chosen.title,
+            "rarity": chosen.rarity,
+            "item_type": chosen.item_type,
+            "currency_amount": chosen.currency_amount,
+            "description": chosen.description,
+            "icon_url": chosen.icon_url,
+        },
+        "inventory_id": inventory_id,
+        "balance": wallet.balance,
+    }
+
+
+def activate_prize(user_id, inventory_id, user_comment=""):
+    inv = db.session.get(UserInventory, inventory_id)
+    if inv is None or inv.user_id != user_id:
+        raise CaseError("Предмет не найден")
+    if inv.status != "in_inventory":
+        raise CaseError("Предмет уже активирован или недоступен")
+    inv.status = "pending"
+    redemption = RedemptionRequest(
+        inventory_id=inv.id,
+        streamer_id=inv.streamer_id,
+        user_id=user_id,
+        user_comment=user_comment,
+        status="pending",
+    )
+    db.session.add(redemption)
+    db.session.commit()
+    return redemption
+
+
+def _can_manage_streamer(actor_user, streamer_id):
+    if actor_user.global_role == "admin":
+        return True
+    streamer = Streamer.query.filter_by(id=streamer_id).first()
+    if streamer is not None and streamer.user_id == actor_user.id:
+        return True
+    mod = ChannelModerator.query.filter_by(streamer_id=streamer_id, user_id=actor_user.id).first()
+    return mod is not None
+
+
+def process_redemption(actor_user, request_id, action, processor_comment="", refund=False):
+    req = db.session.get(RedemptionRequest, request_id)
+    if req is None:
+        raise CaseError("Заявка не найдена")
+    if req.status != "pending":
+        raise CaseError("Заявка уже обработана")
+    if not _can_manage_streamer(actor_user, req.streamer_id):
+        raise CaseAccessError("Нет прав на обработку заявки")
+    if action not in ("complete", "reject"):
+        raise CaseError("Неверное действие")
+
+    inv = db.session.get(UserInventory, req.inventory_id)
+    req.processed_by_id = actor_user.id
+    req.processor_comment = processor_comment
+    req.processed_at = _utcnow()
+
+    if action == "complete":
+        req.status = "completed"
+        if inv is not None:
+            inv.status = "completed"
+    else:
+        req.status = "rejected"
+        if inv is not None:
+            inv.status = "rejected"
+        if refund:
+            case_price = 0
+            if inv is not None and inv.case_item_id is not None:
+                case_item = db.session.get(CaseItem, inv.case_item_id)
+                if case_item is not None:
+                    case = db.session.get(Case, case_item.case_id)
+                    if case is not None:
+                        case_price = case.price or 0
+            if case_price > 0:
+                change_balance(req.user_id, req.streamer_id, case_price, "prize_refund", actor_id=actor_user.id, reason=processor_comment)
+            req.refunded = True
+
+    db.session.add(AuditLog(
+        actor_id=actor_user.id,
+        streamer_id=req.streamer_id,
+        action="redemption_processed",
+        details_json={"request_id": req.id, "action": action, "refund": bool(refund)},
+    ))
+    db.session.commit()
+    return req

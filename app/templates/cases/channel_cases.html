@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}Кейсы - {{ streamer.user.display_name or streamer.user.username }}{% endblock %}
+{% block content %}
+  <div class="card">
+    <h1>Кейсы канала</h1>
+    <p>Канал: {{ streamer.user.display_name or streamer.user.username }}</p>
+    <p>Баланс: <span id="balance">{{ wallet.balance if wallet else 0 }}</span> {{ currency.symbol if currency else '' }}</p>
+    <a class="btn" href="{{ url_for('main.streamer_page', slug=streamer.slug) }}">Назад</a>
+  </div>
+
+  <div class="cases-list">
+    {% for entry in cases_data %}
+      {% set case = entry['case'] %}
+      <div class="card case-card">
+        <h2>{{ case.title }}</h2>
+        <p>Цена: {{ case.price }}</p>
+        {% if case.description %}<p>{{ case.description }}</p>{% endif %}
+        <div class="case-items">
+          {% for item in entry['case_items'] %}
+            <div class="case-item rarity-{{ item.rarity }}">
+              {{ item.title }} ({{ item.chance_percent }}%)
+            </div>
+          {% endfor %}
+        </div>
+        {% if user %}
+          <button class="btn open-case-btn" data-case-id="{{ case.id }}">Открыть</button>
+        {% else %}
+          <p><a href="{{ url_for('auth.login') }}">Войдите</a>, чтобы открыть</p>
+        {% endif %}
+      </div>
+    {% else %}
+      <p>Активных кейсов нет.</p>
+    {% endfor %}
+  </div>
+
+  <script>
+    window.CASES_CONFIG = {
+      openUrlBase: "/api/s/{{ streamer.slug }}/cases/",
+      slug: "{{ streamer.slug }}"
+    };
+  </script>
+  <script src="{{ url_for('static', filename='js/cases.js') }}"></script>
+{% endblock %}

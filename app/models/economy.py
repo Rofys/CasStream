@@ -1,0 +1,53 @@
+from datetime import datetime, timezone
+
+from sqlalchemy import String, DateTime, ForeignKey, BigInteger, Integer, Text, JSON, CheckConstraint, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app import db
+
+
+def utcnow():
+    return datetime.now(timezone.utc)
+
+
+class Currency(db.Model):
+    __tablename__ = "currencies"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    streamer_id: Mapped[int] = mapped_column(ForeignKey("streamers.id"), unique=True, nullable=False)
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    symbol: Mapped[str] = mapped_column(String(20), nullable=False)
+    icon_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    streamer: Mapped["Streamer"] = relationship("Streamer", back_populates="currency")
+
+
+class Wallet(db.Model):
+    __tablename__ = "wallets"
+    __table_args__ = (
+        UniqueConstraint("user_id", "streamer_id", name="uq_wallet_user_streamer"),
+        CheckConstraint("balance >= 0", name="ck_wallet_balance_nonnegative"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    streamer_id: Mapped[int] = mapped_column(ForeignKey("streamers.id"), nullable=False)
+    balance: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    streamer: Mapped["Streamer"] = relationship("Streamer")
+
+
+class Transaction(db.Model):
+    __tablename__ = "transactions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    wallet_id: Mapped[int] = mapped_column(ForeignKey("wallets.id"), nullable=False)
+    amount: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    balance_after: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    tx_type: Mapped[str] = mapped_column(String(50), nullable=False)
+    actor_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    metadata_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)

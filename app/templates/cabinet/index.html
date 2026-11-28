@@ -1,0 +1,471 @@
+{% extends "base.html" %}
+{% block title %}Кабинет - CasStream{% endblock %}
+{% block content %}
+  <h1>Личный кабинет</h1>
+
+  <div class="tabs">
+    {% if 'viewer' in available_tabs %}
+      <a class="tab {% if tab == 'viewer' %}active{% endif %}" href="{{ url_for('cabinet.index', tab='viewer') }}">Зритель</a>
+    {% endif %}
+    {% if 'moderator' in available_tabs %}
+      <a class="tab {% if tab == 'moderator' %}active{% endif %}" href="{{ url_for('cabinet.index', tab='moderator') }}">Модератор</a>
+    {% endif %}
+    {% if 'streamer' in available_tabs %}
+      <a class="tab {% if tab == 'streamer' %}active{% endif %}" href="{{ url_for('cabinet.index', tab='streamer') }}">Стример</a>
+    {% endif %}
+    {% if 'admin' in available_tabs %}
+      <a class="tab {% if tab == 'admin' %}active{% endif %}" href="{{ url_for('cabinet.index', tab='admin') }}">Админ</a>
+    {% endif %}
+  </div>
+
+  {% if tab == 'viewer' %}
+    <div class="card">
+      <h2>Мои кошельки</h2>
+      {% if wallet_data %}
+        {% for item in wallet_data %}
+          <div class="wallet-block">
+            <h3>{% if item.streamer %}{{ item.streamer.slug }}{% else %}Канал{% endif %} {% if item.currency %}- {{ item.currency.name }} ({{ item.currency.symbol }}){% endif %}</h3>
+            <p>Баланс: {{ item.wallet.balance }}</p>
+            {% if item.transactions %}
+              <table>
+                <thead><tr><th>Тип</th><th>Сумма</th><th>Баланс после</th><th>Дата</th></tr></thead>
+                <tbody>
+                  {% for tx in item.transactions %}
+                    <tr><td>{{ tx.tx_type }}</td><td>{{ tx.amount }}</td><td>{{ tx.balance_after }}</td><td>{{ tx.created_at }}</td></tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            {% else %}
+              <p>Транзакций пока нет.</p>
+            {% endif %}
+          </div>
+        {% endfor %}
+      {% else %}
+        <p>Кошельков пока нет.</p>
+      {% endif %}
+    </div>
+
+    <div class="card">
+      <h2>Мой инвентарь</h2>
+      {% if inventories %}
+        <table>
+          <thead><tr><th>Предмет</th><th>Редкость</th><th>Статус</th><th>Действие</th></tr></thead>
+          <tbody>
+            {% for inv in inventories %}
+              <tr>
+                <td>{{ inv.item_title_snapshot }}</td>
+                <td>{{ inv.item_rarity_snapshot }}</td>
+                <td>{{ inv.status }}</td>
+                <td>
+                  {% if inv.status == 'in_inventory' %}
+                    <form onsubmit="return activateInventory(event, {{ inv.id }})">
+                      <input type="text" id="comment-{{ inv.id }}" placeholder="Комментарий">
+                      <button type="submit">Активировать</button>
+                    </form>
+                  {% else %}
+                    -
+                  {% endif %}
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      {% else %}
+        <p>Инвентарь пуст.</p>
+      {% endif %}
+    </div>
+
+    {% if not current_user.streamer %}
+      <div class="card">
+        <h2>Стать стримером</h2>
+        <form method="post" action="{{ url_for('cabinet.index') }}">
+          <input type="hidden" name="tab" value="viewer">
+          <input type="text" name="code" placeholder="Инвайт-код" required>
+          <button type="submit">Активировать</button>
+        </form>
+      </div>
+    {% endif %}
+  {% endif %}
+
+  {% if tab == 'moderator' %}
+    <div class="card">
+      <h2>Выбор канала</h2>
+      <form method="get" action="{{ url_for('cabinet.index') }}">
+        <input type="hidden" name="tab" value="moderator">
+        <select name="streamer_id">
+          {% for st in moderator_streamers %}
+            <option value="{{ st.id }}" {% if selected_mod_streamer and selected_mod_streamer.id == st.id %}selected{% endif %}>{{ st.slug }}</option>
+          {% endfor %}
+        </select>
+        <button type="submit">Выбрать</button>
+      </form>
+    </div>
+
+    {% if selected_mod_streamer %}
+      <div class="card">
+        <h2>Очередь выдачи призов: {{ selected_mod_streamer.slug }}</h2>
+        {% if mod_redemption_requests %}
+          <table>
+            <thead><tr><th>Награда</th><th>Зритель</th><th>Комментарий</th><th>Действия</th></tr></thead>
+            <tbody>
+              {% for req in mod_redemption_requests %}
+                <tr>
+                  <td>
+                    <strong>{{ req.inventory_item.item_title_snapshot if req.inventory_item else "Награда" }}</strong><br>
+                    <span class="badge rarity-{{ req.inventory_item.item_rarity_snapshot if req.inventory_item else 'common' }}">{{ req.inventory_item.item_rarity_snapshot if req.inventory_item else '' }}</span>
+                  </td>
+                  <td>{{ req.user_id }}</td>
+                  <td>{{ req.user_comment or "" }}</td>
+                  <td>
+                    <form method="post" action="{{ url_for('cabinet.process_redemption_route', request_id=req.id) }}" style="display:inline">
+                      <input type="hidden" name="tab" value="moderator">
+                      <input type="hidden" name="action" value="complete">
+                      <input type="text" name="processor_comment" placeholder="Комментарий">
+                      <button type="submit">Выполнено</button>
+                    </form>
+                    <form method="post" action="{{ url_for('cabinet.process_redemption_route', request_id=req.id) }}" style="display:inline">
+                      <input type="hidden" name="tab" value="moderator">
+                      <input type="hidden" name="action" value="reject">
+                      <input type="hidden" name="refund" value="0">
+                      <button type="submit">Отклонить</button>
+                    </form>
+                    <form method="post" action="{{ url_for('cabinet.process_redemption_route', request_id=req.id) }}" style="display:inline">
+                      <input type="hidden" name="tab" value="moderator">
+                      <input type="hidden" name="action" value="reject">
+                      <input type="hidden" name="refund" value="1">
+                      <button type="submit">Отклонить с возвратом</button>
+                    </form>
+                  </td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        {% else %}
+          <p>Заявок нет.</p>
+        {% endif %}
+      </div>
+
+      <div class="card">
+        <h2>Ручная корректировка баланса</h2>
+        <form method="post" action="{{ url_for('cabinet.manual_adjust_balance_route') }}">
+          <input type="hidden" name="tab" value="moderator">
+          <input type="hidden" name="streamer_id" value="{{ selected_mod_streamer.id }}">
+          <input type="text" name="target_username" placeholder="Ник зрителя" required>
+          <input type="number" name="amount" placeholder="Сумма (+/-)" required>
+          <input type="text" name="reason" placeholder="Причина (обязательно)" required>
+          <button type="submit">Скорректировать</button>
+        </form>
+      </div>
+    {% endif %}
+  {% endif %}
+
+  {% if tab == 'streamer' and current_user.streamer %}
+    <div class="card">
+      <h2>Настройки страницы и валюты</h2>
+      <form method="post" action="{{ url_for('cabinet.index') }}">
+        <input type="hidden" name="tab" value="streamer">
+        <input type="hidden" name="action" value="settings">
+        <label>Bio</label><br>
+        <textarea name="bio" rows="3" style="width:100%">{{ current_user.streamer.bio or "" }}</textarea><br>
+        <label>Twitch</label><br>
+        <input type="text" name="twitch" placeholder="Ник или ссылка" value="{{ (current_user.streamer.socials_json or {}).get('twitch') or '' }}"><br>
+        <label>Telegram</label><br>
+        <input type="text" name="telegram" placeholder="Ник или ссылка" value="{{ (current_user.streamer.socials_json or {}).get('telegram') or '' }}"><br>
+        <label>YouTube</label><br>
+        <input type="text" name="youtube" placeholder="Ник или ссылка" value="{{ (current_user.streamer.socials_json or {}).get('youtube') or '' }}"><br>
+        <label>Discord</label><br>
+        <input type="text" name="discord" placeholder="Ник или ссылка" value="{{ (current_user.streamer.socials_json or {}).get('discord') or '' }}"><br>
+        <label>VK</label><br>
+        <input type="text" name="vk" placeholder="Ник или ссылка" value="{{ (current_user.streamer.socials_json or {}).get('vk') or '' }}"><br>
+        <label>TikTok</label><br>
+        <input type="text" name="tiktok" placeholder="Ник или ссылка" value="{{ (current_user.streamer.socials_json or {}).get('tiktok') or '' }}"><br>
+        <label>Название валюты</label><br>
+        <input type="text" name="currency_name" value="{{ currency.name if currency else '' }}"><br>
+        <label>Символ валюты</label><br>
+        <input type="text" name="currency_symbol" value="{{ currency.symbol if currency else '' }}"><br>
+        <button type="submit">Сохранить</button>
+      </form>
+    </div>
+
+    <div class="card">
+      <h2>Мои кейсы</h2>
+      <form method="post" action="{{ url_for('cabinet.create_case_route') }}">
+        <input type="hidden" name="tab" value="streamer">
+        <input type="text" name="title" placeholder="Название кейса" required>
+        <input type="number" name="price" placeholder="Цена" required min="1">
+        <input type="text" name="description" placeholder="Описание">
+        <button type="submit">Создать кейс</button>
+      </form>
+
+      {% for entry in streamer_cases %}
+        {% set c = entry['case'] %}
+        <div class="case-editor">
+          <h3>{{ c.title }} ({{ c.price }}) - {{ "вкл" if c.is_active else "выкл" }}</h3>
+          <form method="post" action="{{ url_for('cabinet.toggle_case_route', case_id=c.id) }}" style="display:inline">
+            <input type="hidden" name="tab" value="streamer">
+            <button type="submit">Переключить Вкл/Выкл</button>
+          </form>
+          <p>Шансы:</p>
+          <ul>
+            {% for item in entry['case_items'] %}
+              <li>{{ item.title }} - {{ item.chance_percent }}%
+                <form method="post" action="{{ url_for('cabinet.update_case_item_weight_route', item_id=item.id) }}" style="display:inline">
+                  <input type="hidden" name="tab" value="streamer">
+                  <input type="number" name="weight" min="1" value="{{ item.weight }}">
+                  <button type="submit">Сохранить</button>
+                </form>
+                <form method="post" action="{{ url_for('cabinet.delete_case_item_route', item_id=item.id) }}" style="display:inline">
+                  <input type="hidden" name="tab" value="streamer">
+                  <button type="submit">Удалить</button>
+                </form>
+              </li>
+            {% endfor %}
+          </ul>
+          <form method="post" action="{{ url_for('cabinet.add_case_item_route', case_id=c.id) }}">
+            <input type="hidden" name="tab" value="streamer">
+            <input type="text" name="title" placeholder="Название предмета" required>
+            <select name="rarity">
+              <option value="common">common</option>
+              <option value="rare">rare</option>
+              <option value="epic">epic</option>
+              <option value="legendary">legendary</option>
+            </select>
+            <select name="item_type">
+              <option value="prize">prize</option>
+              <option value="currency">currency</option>
+            </select>
+            <input type="number" name="weight" placeholder="Вес" value="10" min="1" required>
+            <input type="text" name="description" placeholder="Описание">
+            <input type="number" name="currency_amount" placeholder="Сумма валюты">
+            <button type="submit">Добавить предмет</button>
+          </form>
+          <form method="post" action="{{ url_for('cabinet.add_case_item_from_template_route', case_id=c.id) }}">
+            <input type="hidden" name="tab" value="streamer">
+            <select name="template_id">
+              {% for t in prize_templates %}
+                <option value="{{ t.id }}">{{ t.title }}</option>
+              {% endfor %}
+            </select>
+            <input type="number" name="weight" placeholder="Вес" value="10" min="1">
+            <button type="submit">Добавить из шаблона</button>
+          </form>
+        </div>
+      {% endfor %}
+    </div>
+
+    <div class="card">
+      <h2>Очередь выдачи призов</h2>
+      {% if redemption_requests %}
+        <table>
+          <thead><tr><th>Награда</th><th>Зритель</th><th>Комментарий</th><th>Действия</th></tr></thead>
+          <tbody>
+            {% for req in redemption_requests %}
+              <tr>
+                <td>
+                  <strong>{{ req.inventory_item.item_title_snapshot if req.inventory_item else "Награда" }}</strong><br>
+                  <span class="badge rarity-{{ req.inventory_item.item_rarity_snapshot if req.inventory_item else 'common' }}">{{ req.inventory_item.item_rarity_snapshot if req.inventory_item else '' }}</span>
+                </td>
+                <td>{{ req.user_id }}</td>
+                <td>{{ req.user_comment or "" }}</td>
+                <td>
+                  <form method="post" action="{{ url_for('cabinet.process_redemption_route', request_id=req.id) }}" style="display:inline">
+                    <input type="hidden" name="tab" value="streamer">
+                    <input type="hidden" name="action" value="complete">
+                    <input type="text" name="processor_comment" placeholder="Комментарий">
+                    <button type="submit">Выполнено</button>
+                  </form>
+                  <form method="post" action="{{ url_for('cabinet.process_redemption_route', request_id=req.id) }}" style="display:inline">
+                    <input type="hidden" name="tab" value="streamer">
+                    <input type="hidden" name="action" value="reject">
+                    <input type="hidden" name="refund" value="0">
+                    <button type="submit">Отклонить</button>
+                  </form>
+                  <form method="post" action="{{ url_for('cabinet.process_redemption_route', request_id=req.id) }}" style="display:inline">
+                    <input type="hidden" name="tab" value="streamer">
+                    <input type="hidden" name="action" value="reject">
+                    <input type="hidden" name="refund" value="1">
+                    <button type="submit">Отклонить с возвратом</button>
+                  </form>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      {% else %}
+        <p>Заявок нет.</p>
+      {% endif %}
+    </div>
+
+    <div class="card">
+      <h2>Модераторы канала</h2>
+      <form method="post" action="{{ url_for('cabinet.add_moderator_route') }}">
+        <input type="hidden" name="tab" value="streamer">
+        <input type="hidden" name="streamer_id" value="{{ streamer.id }}">
+        <input type="text" name="target_username" placeholder="Ник модератора" required>
+        <button type="submit">Добавить модератора</button>
+      </form>
+      {% if moderators %}
+        <table>
+          <thead><tr><th>ID</th><th>Username</th><th>Действие</th></tr></thead>
+          <tbody>
+            {% for m in moderators %}
+              <tr>
+                <td>{{ m.user.id if m.user else m.mod.user_id }}</td>
+                <td>{{ m.user.username if m.user else m.mod.user_id }}</td>
+                <td>
+                  <form method="post" action="{{ url_for('cabinet.remove_moderator_route', user_id=m.mod.user_id) }}" style="display:inline">
+                    <input type="hidden" name="tab" value="streamer">
+                    <input type="hidden" name="streamer_id" value="{{ streamer.id }}">
+                    <button type="submit">Удалить</button>
+                  </form>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      {% else %}
+        <p>Модераторов нет.</p>
+      {% endif %}
+    </div>
+
+    <div class="card">
+      <h2>Ручная корректировка баланса</h2>
+      <form method="post" action="{{ url_for('cabinet.manual_adjust_balance_route') }}">
+        <input type="hidden" name="tab" value="streamer">
+        <input type="hidden" name="streamer_id" value="{{ streamer.id }}">
+        <input type="text" name="target_username" placeholder="Ник зрителя" required>
+        <input type="number" name="amount" placeholder="Сумма (+/-)" required>
+        <input type="text" name="reason" placeholder="Причина (обязательно)" required>
+        <button type="submit">Скорректировать</button>
+      </form>
+    </div>
+
+    <div class="card">
+      <h2>Журнал аудита канала</h2>
+      {% if audit_logs %}
+        <table>
+          <thead><tr><th>Дата</th><th>Действие</th><th>Детали</th></tr></thead>
+          <tbody>
+            {% for log in audit_logs %}
+              <tr>
+                <td>{{ log.created_at }}</td>
+                <td>{{ log.action }}</td>
+                <td>{{ log.details_json }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      {% else %}
+        <p>Записей нет.</p>
+      {% endif %}
+    </div>
+  {% endif %}
+
+  {% if tab == 'admin' and user.global_role == 'admin' %}
+    <div class="card">
+      <h2>Создать инвайт-код</h2>
+      <form method="post" action="{{ url_for('cabinet.create_invite_route') }}">
+        <input type="hidden" name="tab" value="admin">
+        <input type="text" name="target_twitch_login" placeholder="target twitch login (optional)">
+        <input type="number" name="max_uses" placeholder="max uses" value="1" min="1">
+        <input type="number" name="expires_in_days" placeholder="expires in days">
+        <input type="text" name="note" placeholder="note">
+        <button type="submit">Создать</button>
+      </form>
+
+      <h3>Все коды</h3>
+      <table>
+        <thead><tr><th>Код</th><th>Ник</th><th>Исп.</th><th>Статус</th><th>Срок</th></tr></thead>
+        <tbody>
+          {% for invite in invite_codes %}
+            <tr>
+              <td><code>{{ invite.code }}</code></td>
+              <td>{{ invite.target_twitch_login or "-" }}</td>
+              <td>{{ invite.uses_count }}/{{ invite.max_uses }}</td>
+              <td>{{ "активен" if invite.is_active else "неактивен" }}</td>
+              <td>{{ invite.expires_at or "-" }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+
+      <h3>Пользователи</h3>
+      <table>
+        <thead><tr><th>ID</th><th>Username</th><th>Display Name</th><th>Роль</th><th>Стример</th><th>Статус</th><th>Дата</th></tr></thead>
+        <tbody>
+          {% for u in users %}
+            <tr>
+              <td>{{ u.id }}</td>
+              <td>{{ u.username }}</td>
+              <td>{{ u.display_name or "-" }}</td>
+              <td>{{ u.global_role }}</td>
+              <td>{% set s = streamer_by_user.get(u.id) %}{% if s %}да ({{ s.slug }}){% else %}нет{% endif %}</td>
+              <td>{{ "забанен" if u.is_banned else "активен" }}</td>
+              <td>{{ u.created_at }}</td>
+              <td>
+                <form method="post" action="{{ url_for('cabinet.toggle_ban_route', user_id=u.id) }}" style="display:inline">
+                  <input type="hidden" name="tab" value="admin">
+                  <button type="submit">{{ "Разбанить" if u.is_banned else "Забанить" }}</button>
+                </form>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+
+      <h3>Настройки игр</h3>
+      {% for g in game_configs %}
+        <form method="post" action="{{ url_for('cabinet.update_game_config_route') }}">
+          <input type="hidden" name="tab" value="admin">
+          <input type="hidden" name="game_key" value="{{ g.game_key }}">
+          <label>{{ g.game_key }}</label>
+          <label><input type="checkbox" name="is_enabled" value="1" {% if g.is_enabled %}checked{% endif %}> Включена</label>
+          <input type="number" name="min_bet" value="{{ g.min_bet }}" min="1">
+          <input type="number" name="max_bet" value="{{ g.max_bet }}" min="1">
+          {% if g.game_key == 'slots' %}
+            <label>Шанс выигрыша (%)</label>
+            <input type="number" name="win_chance" value="{{ (g.config_json or {}).get('win_chance', 35) }}" min="0" max="100" step="1">
+          {% endif %}
+          <button type="submit">Сохранить</button>
+        </form>
+      {% endfor %}
+
+      <h3>Глобальный журнал аудита</h3>
+      {% if audit_logs %}
+        <table>
+          <thead><tr><th>Дата</th><th>Действие</th><th>Детали</th></tr></thead>
+          <tbody>
+            {% for log in audit_logs %}
+              <tr>
+                <td>{{ log.created_at }}</td>
+                <td>{{ log.action }}</td>
+                <td>{{ log.details_json }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      {% else %}
+        <p>Записей нет.</p>
+      {% endif %}
+    </div>
+  {% endif %}
+
+  <script>
+    async function activateInventory(event, inventoryId) {
+      event.preventDefault();
+      const comment = document.getElementById("comment-" + inventoryId).value;
+      const res = await fetch("/api/inventory/" + inventoryId + "/activate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ comment: comment })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        alert(data.error || "Ошибка");
+        return false;
+      }
+      location.reload();
+      return false;
+    }
+  </script>
+{% endblock %}

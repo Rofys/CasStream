@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Блэкджек - {{ streamer.user.display_name or streamer.user.username }}{% endblock %}
+{% block content %}
+  <div class="card">
+    <h1>Блэкджек</h1>
+    <p>Канал: {{ streamer.user.display_name or streamer.user.username }}</p>
+    <p>Баланс: <span id="balance">{{ wallet.balance }}</span> {{ currency.symbol if currency else '' }}</p>
+    <a class="btn" href="{{ url_for('main.streamer_page', slug=streamer.slug) }}">Назад</a>
+  </div>
+
+  <div class="card">
+    <div class="bj-table">
+      <div>
+        <h3>Дилер: <span id="dealer-value">0</span></h3>
+        <div id="dealer-hand" class="bj-hand"></div>
+      </div>
+      <div>
+        <h3>Игрок: <span id="player-value">0</span></h3>
+        <div id="player-hand" class="bj-hand"></div>
+      </div>
+    </div>
+    <div class="bj-controls">
+      <input type="number" id="bet" value="10" min="1">
+      <button id="start-btn" class="btn">Начать</button>
+      <button id="hit-btn" class="btn" disabled>Ещё</button>
+      <button id="stand-btn" class="btn" disabled>Хватит</button>
+      <button id="double-btn" class="btn" disabled>Удвоить</button>
+    </div>
+    <p id="result"></p>
+  </div>
+
+  <script>
+    window.BJ_CONFIG = {
+      stateUrl: "{{ url_for('games_api.blackjack_state_route', slug=streamer.slug) }}",
+      startUrl: "{{ url_for('games_api.blackjack_start_route', slug=streamer.slug) }}",
+      hitUrl: "{{ url_for('games_api.blackjack_hit_route', slug=streamer.slug) }}",
+      standUrl: "{{ url_for('games_api.blackjack_stand_route', slug=streamer.slug) }}",
+      doubleUrl: "{{ url_for('games_api.blackjack_double_route', slug=streamer.slug) }}"
+    };
+  </script>
+  <script src="{{ url_for('static', filename='js/blackjack.js') }}"></script>
+{% endblock %}

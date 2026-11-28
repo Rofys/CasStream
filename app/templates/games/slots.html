@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Слоты - {{ streamer.user.display_name or streamer.user.username }}{% endblock %}
+{% block content %}
+  <div class="card">
+    <h1>Слоты</h1>
+    <p>Канал: {{ streamer.user.display_name or streamer.user.username }}</p>
+    <p>Баланс: <span id="balance">{{ wallet.balance }}</span> {{ currency.symbol if currency else '' }}</p>
+    <a class="btn" href="{{ url_for('main.streamer_page', slug=streamer.slug) }}">Назад</a>
+  </div>
+
+  <div class="card">
+    <label>Ставка</label>
+    <input type="number" id="bet" value="{{ game_min_bet if game_min_bet else 10 }}" min="1">
+    <button id="spin-btn" class="btn">Крутить</button>
+    <div id="slot-grid" class="slot-grid">
+      <div class="slot-cell">?</div><div class="slot-cell">?</div><div class="slot-cell">?</div>
+      <div class="slot-cell">?</div><div class="slot-cell">?</div><div class="slot-cell">?</div>
+      <div class="slot-cell">?</div><div class="slot-cell">?</div><div class="slot-cell">?</div>
+    </div>
+    <p id="result"></p>
+  </div>
+  <script>
+    window.SLOTS_CONFIG = {
+      spinUrl: "{{ url_for('games_api.slots_spin_route', slug=streamer.slug) }}",
+      slug: "{{ streamer.slug }}"
+    };
+  </script>
+  <script src="{{ url_for('static', filename='js/slots.js') }}"></script>
+{% endblock %}

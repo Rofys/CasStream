@@ -1,0 +1,110 @@
+from flask import Blueprint, current_app, jsonify, request
+
+from app import db
+from app.models import Streamer
+from app.services.auth_service import get_current_user
+from app.services.slots_service import spin as slots_spin
+from app.services.blackjack_service import (
+    get_active_session,
+    start_game,
+    hit,
+    stand,
+    double,
+)
+from app.utils.decorators import login_required
+
+games_api_bp = Blueprint("games_api", __name__, url_prefix="/api")
+
+
+def _streamer_or_404(slug):
+    streamer = Streamer.query.filter_by(slug=slug, is_active=True).first()
+    if streamer is None:
+        return None
+    return streamer
+
+
+@games_api_bp.route("/s/<slug>/games/slots/spin", methods=["POST"])
+@login_required
+def slots_spin_route(slug):
+    streamer = _streamer_or_404(slug)
+    if streamer is None:
+        return jsonify({"error": "Стример не найден"}), 404
+    user = get_current_user()
+    data = request.get_json(silent=True) or {}
+    bet = data.get("bet")
+    try:
+        result = slots_spin(user.id, streamer.id, bet)
+    except Exception as exc:
+        return jsonify({"error": str(exc)}), 400
+    return jsonify(result)
+
+
+@games_api_bp.route("/s/<slug>/games/blackjack/state", methods=["GET"])
+@login_required
+def blackjack_state_route(slug):
+    streamer = _streamer_or_404(slug)
+    if streamer is None:
+        return jsonify({"error": "Стример не найден"}), 404
+    user = get_current_user()
+    state = get_active_session(user.id, streamer.id)
+    if state is None:
+        return jsonify({"status": "none"})
+    return jsonify(state)
+
+
+@games_api_bp.route("/s/<slug>/games/blackjack/start", methods=["POST"])
+@login_required
+def blackjack_start_route(slug):
+    streamer = _streamer_or_404(slug)
+    if streamer is None:
+        return jsonify({"error": "Стример не найден"}), 404
+    user = get_current_user()
+    data = request.get_json(silent=True) or {}
+    bet = data.get("bet")
+    try:
+        state = start_game(user.id, streamer.id, bet)
+    except Exception as exc:
+        return jsonify({"error": str(exc)}), 400
+    return jsonify(state)
+
+
+@games_api_bp.route("/s/<slug>/games/blackjack/hit", methods=["POST"])
+@login_required
+def blackjack_hit_route(slug):
+    streamer = _streamer_or_404(slug)
+    if streamer is None:
+        return jsonify({"error": "Стример не найден"}), 404
+    user = get_current_user()
+    try:
+        state = hit(user.id, streamer.id)
+    except Exception as exc:
+        return jsonify({"error": str(exc)}), 400
+    return jsonify(state)
+
+
+@games_api_bp.route("/s/<slug>/games/blackjack/stand", methods=["POST"])
+@login_required
+def blackjack_stand_route(slug):
+    streamer = _streamer_or_404(slug)
+    if streamer is None:
+        return jsonify({"error": "Стример не найден"}), 404
+    user = get_current_user()
+    try:
+        state = stand(user.id, streamer.id)
+    except Exception as exc:
+        return jsonify({"error": str(exc)}), 400
+    return jsonify(state)
+
+
+@games_api_bp.route("/s/<slug>/games/blackjack/double", methods=["POST"])
+@login_required
+def blackjack_double_route(slug):
+    streamer = _streamer_or_404(slug)
+    if streamer is None:
+        return jsonify({"error": "Стример не найден"}), 404
+    user = get_current_user()
+    try:
+        state = double(user.id, streamer.id)
+    except Exception as exc:
+        return jsonify({"error": str(exc)}), 400
+    return jsonify(state)

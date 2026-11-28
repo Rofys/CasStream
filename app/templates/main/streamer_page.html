@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}{{ streamer.user.display_name or streamer.user.username }} — CasStream{% endblock %}
+{% block content %}
+  <div class="card">
+    <div class="streamer-header">
+      {% if streamer.user.avatar_url %}
+        <img src="{{ streamer.user.avatar_url }}" alt="avatar" class="avatar avatar-lg">
+      {% endif %}
+      <div>
+        <h1>{{ streamer.user.display_name or streamer.user.username }}</h1>
+        {% if streamer.is_live %}
+          <span class="badge badge-live">LIVE</span>
+          {% if streamer.stream_title %}<span class="muted">{{ streamer.stream_title }}</span>{% endif %}
+          <a href="https://twitch.tv/{{ streamer.user.username }}" target="_blank" rel="noopener">Twitch</a>
+        {% else %}
+          <span class="badge badge-offline">OFFLINE</span>
+        {% endif %}
+        {% if streamer.bio %}
+          <p>{{ streamer.bio }}</p>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Соцсети</h2>
+    <div class="social-buttons">
+      {% for button in social_buttons %}
+        <a class="social-button social-{{ button.platform }}" href="{{ button.url }}" target="_blank" rel="noopener noreferrer">{{ button.label }}</a>
+      {% endfor %}
+      {% if not social_buttons %}
+        <span class="muted">Соцсети не указаны</span>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Ваш баланс</h2>
+    {% if user %}
+      {% if currency %}
+        <p>{{ wallet.balance if wallet else 0 }} {{ currency.symbol }} ({{ currency.name }})</p>
+      {% else %}
+        <p>Баланс: {{ wallet.balance if wallet else 0 }}</p>
+      {% endif %}
+      <p class="muted">Валюту можно получить за баллы канала.</p>
+      {% if dev_auth_enabled %}
+        <form method="post" action="{{ url_for('main.dev_faucet', slug=streamer.slug) }}">
+          <button type="submit">[DEV] +500 валюты</button>
+        </form>
+      {% endif %}
+    {% else %}
+      <p><a href="{{ url_for('auth.login') }}">Войдите</a>, чтобы увидеть баланс.</p>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <h2>Активности канала</h2>
+    <div class="activities">
+      <a class="activity-card" href="{{ url_for('main.cases_page', slug=streamer.slug) }}">Кейсы</a>
+      <a class="activity-card" href="{{ url_for('main.slots_page', slug=streamer.slug) }}">Слоты</a>
+      <a class="activity-card" href="{{ url_for('main.blackjack_page', slug=streamer.slug) }}">Блэкджек</a>
+    </div>
+  </div>
+{% endblock %}

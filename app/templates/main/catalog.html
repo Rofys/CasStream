@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}Каталог — CasStream{% endblock %}
+{% block content %}
+  <h1>Каталог стримеров</h1>
+  <form method="get" action="{{ url_for('main.index') }}">
+    <input type="text" name="q" value="{{ q }}" placeholder="Поиск по нику или slug">
+    <button type="submit">Найти</button>
+  </form>
+
+  <div class="catalog-grid">
+    {% for streamer in streamers %}
+      <div class="card streamer-card">
+        {% if streamer.user.avatar_url %}
+          <img src="{{ streamer.user.avatar_url }}" alt="avatar" class="avatar">
+        {% endif %}
+        <h3>{{ streamer.user.display_name or streamer.user.username }}</h3>
+        {% if streamer.is_live %}
+          <span class="badge badge-live">LIVE</span>
+        {% else %}
+          <span class="badge badge-offline">OFFLINE</span>
+        {% endif %}
+        {% if streamer.currency %}
+          <p class="muted">{{ streamer.currency.name }} ({{ streamer.currency.symbol }})</p>
+        {% endif %}
+        {% if streamer.bio %}
+          <p>{{ streamer.bio }}</p>
+        {% endif %}
+        <a class="btn" href="{{ url_for('main.streamer_page', slug=streamer.slug) }}">Перейти</a>
+      </div>
+    {% else %}
+      <p>Стримеры не найдены.</p>
+    {% endfor %}
+  </div>
+{% endblock %}

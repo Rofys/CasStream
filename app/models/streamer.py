@@ -1,0 +1,57 @@
+from datetime import datetime, timezone
+
+from sqlalchemy import String, Boolean, DateTime, ForeignKey, Integer, Text, JSON, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app import db
+
+
+def utcnow():
+    return datetime.now(timezone.utc)
+
+
+class Streamer(db.Model):
+    __tablename__ = "streamers"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), unique=True, nullable=False)
+    slug: Mapped[str] = mapped_column(String(100), unique=True, nullable=False)
+    bio: Mapped[str | None] = mapped_column(Text, nullable=True)
+    socials_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    is_live: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    stream_title: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    last_status_check: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    twitch_access_token_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
+    twitch_refresh_token_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
+    token_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    custom_bonus_setting: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    user: Mapped["User"] = relationship("User", back_populates="streamer")
+    currency: Mapped["Currency | None"] = relationship("Currency", back_populates="streamer", uselist=False)
+
+
+class ChannelModerator(db.Model):
+    __tablename__ = "channel_moderators"
+    __table_args__ = (
+        UniqueConstraint("streamer_id", "user_id", name="uq_channel_moderator_streamer_user"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    streamer_id: Mapped[int] = mapped_column(ForeignKey("streamers.id"), nullable=False)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    assigned_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class TwitchRewardMapping(db.Model):
+    __tablename__ = "twitch_reward_mappings"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    streamer_id: Mapped[int] = mapped_column(ForeignKey("streamers.id"), nullable=False)
+    twitch_reward_id: Mapped[str] = mapped_column(String(100), nullable=False)
+    reward_title: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    currency_amount: Mapped[int] = mapped_column(Integer, nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)

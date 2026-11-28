@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Вход — CasStream{% endblock %}
+{% block content %}
+  <h1>Вход</h1>
+  <p>
+    <a class="btn" href="{{ url_for('auth.twitch_login') }}">Войти через Twitch</a>
+  </p>
+  {% if dev_auth_enabled %}
+    <h2>Dev-вход</h2>
+    <div class="dev-login">
+      <a class="btn" href="{{ url_for('auth.dev_login', role='admin') }}">Admin</a>
+      <a class="btn" href="{{ url_for('auth.dev_login', role='streamer') }}">Streamer</a>
+      <a class="btn" href="{{ url_for('auth.dev_login', role='mod') }}">Moderator</a>
+      <a class="btn" href="{{ url_for('auth.dev_login', role='viewer') }}">Viewer</a>
+    </div>
+  {% endif %}
+{% endblock %}

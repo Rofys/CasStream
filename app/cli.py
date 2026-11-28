@@ -1,0 +1,75 @@
+from flask import current_app
+from flask.cli import with_appcontext
+import click
+
+from app import db
+from app.models import PrizeTemplate, GameConfig
+
+
+PRIZE_TITLES = [
+    "Сказать привет",
+    "Присесть 10 раз",
+    "Сделать сигну",
+    "Выпить чай",
+    "Спеть песенку",
+]
+
+
+def register_commands(app):
+    @app.cli.command("seed")
+    @with_appcontext
+    def seed():
+        created_templates = 0
+        for title in PRIZE_TITLES:
+            existing = PrizeTemplate.query.filter_by(title=title).first()
+            if existing is None:
+                db.session.add(PrizeTemplate(title=title))
+                created_templates += 1
+
+        slots_cfg = GameConfig.query.filter_by(game_key="slots").first()
+        slots_defaults = {
+            "symbols": [
+                {"symbol": "🍒", "weight": 30},
+                {"symbol": "🍋", "weight": 25},
+                {"symbol": "🔔", "weight": 20},
+                {"symbol": "⭐", "weight": 15},
+                {"symbol": "7", "weight": 10},
+            ],
+            "payouts": {"🍒": 2, "🍋": 3, "🔔": 5, "⭐": 10, "7": 20},
+            "win_chance": 35,
+        }
+        if slots_cfg is None:
+            db.session.add(GameConfig(
+                game_key="slots",
+                is_enabled=True,
+                min_bet=10,
+                max_bet=1000,
+                config_json=dict(slots_defaults),
+            ))
+        else:
+            config = dict(slots_cfg.config_json or {})
+            if "symbols" not in config or not config.get("symbols"):
+                config["symbols"] = list(slots_defaults["symbols"])
+            elif isinstance(config["symbols"][0], str):
+                config["symbols"] = [
+                    {"symbol": s, "weight": slots_defaults["symbols"][min(i, len(slots_defaults["symbols"]) - 1)]["weight"]}
+                    for i, s in enumerate(config["symbols"])
+                ]
+            if "payouts" not in config or not config.get("payouts"):
+                config["payouts"] = dict(slots_defaults["payouts"])
+            if "win_chance" not in config:
+                config["win_chance"] = slots_defaults["win_chance"]
+            slots_cfg.config_json = config
+
+        bj_cfg = GameConfig.query.filter_by(game_key="blackjack").first()
+        if bj_cfg is None:
+            db.session.add(GameConfig(
+                game_key="blackjack",
+                is_enabled=True,
+                min_bet=10,
+                max_bet=1000,
+                config_json={"decks": 6, "blackjack_payout": 1.5},
+            ))
+
+        db.session.commit()
+        click.echo("Seed completed.")
