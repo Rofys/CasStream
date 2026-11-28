@@ -55,3 +55,15 @@ class TwitchRewardMapping(db.Model):
     currency_amount: Mapped[int] = mapped_column(Integer, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class TwitchEventLog(db.Model):
+    __tablename__ = "twitch_event_logs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    message_id: Mapped[str] = mapped_column(String(128), unique=True, nullable=False)
+    event_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    streamer_id: Mapped[int | None] = mapped_column(ForeignKey("streamers.id"), nullable=True)
+    status: Mapped[str] = mapped_column(String(30), nullable=False)
+    payload_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)

@@ -73,3 +73,41 @@ def register_commands(app):
 
         db.session.commit()
         click.echo("Seed completed.")
+
+    @app.cli.command("twitch-sync")
+    @with_appcontext
+    def twitch_sync():
+        from app.workers.twitch_worker import run_worker_cycle
+
+        result = run_worker_cycle(current_app)
+        click.echo(f"Twitch sync finished: {result}")
+
+    @app.cli.command("twitch-worker")
+    @with_appcontext
+    def twitch_worker():
+        import threading
+        from app.workers.twitch_worker import start_twitch_worker
+
+        stop_event = threading.Event()
+        thread, _ = start_twitch_worker(current_app._get_current_object(), stop_event=stop_event)
+        click.echo("Twitch background worker started. Press Ctrl+C to stop.")
+        try:
+            while thread.is_alive():
+                thread.join(timeout=1.0)
+        except KeyboardInterrupt:
+            stop_event.set()
+            thread.join(timeout=2.0)
+            click.echo("Twitch background worker stopped.")
+
+    @app.cli.command("twitch-subscribe")
+    @click.argument("slug")
+    @with_appcontext
+    def twitch_subscribe(slug):
+        from app.models import Streamer
+        from app.services.twitch_service import create_eventsub_subscription
+
+        streamer = Streamer.query.filter_by(slug=slug, is_active=True).first()
+        if streamer is None:
+            raise click.ClickException(f"Стример '{slug}' не найден или неактивен")
+        result = create_eventsub_subscription(streamer)
+        click.echo(f"EventSub subscription result: {result}")

@@ -341,6 +341,68 @@
     </div>
 
     <div class="card">
+      <h2>Интеграция с Twitch и награды за баллы канала</h2>
+      <p>
+        Статус подключения:
+        {% if twitch_connected %}
+          <span class="badge badge-live">Подключено</span>
+        {% else %}
+          <span class="badge badge-offline">Не подключено</span>
+        {% endif %}
+        <a class="btn" href="{{ url_for('auth.twitch_connect') }}">Подключить Twitch-канал</a>
+      </p>
+      {% if twitch_connected %}
+        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
+          <form method="post" action="{{ url_for('cabinet.fetch_twitch_rewards_route') }}" style="display:inline">
+            <button type="submit">Загрузить награды с Twitch</button>
+          </form>
+          <form method="post" action="{{ url_for('cabinet.subscribe_twitch_eventsub_route') }}" style="display:inline">
+            <button type="submit">Активировать EventSub-подписку</button>
+          </form>
+        </div>
+      {% endif %}
+      <form method="post" action="{{ url_for('cabinet.save_twitch_reward_route') }}">
+        {% if fetched_twitch_rewards %}
+          <select name="twitch_reward_select">
+            <option value="">-- Выбрать награду канала --</option>
+            {% for r in fetched_twitch_rewards %}
+              <option value="{{ r.id }}">{{ r.title }}{% if r.cost %} ({{ r.cost }} баллов){% endif %}</option>
+            {% endfor %}
+          </select>
+        {% endif %}
+        <input type="text" name="twitch_reward_id" placeholder="ID награды Twitch{% if fetched_twitch_rewards %} (или выберите из списка){% endif %}"{% if not fetched_twitch_rewards %} required{% endif %}>
+        <input type="text" name="reward_title" placeholder="Название награды">
+        <input type="number" name="currency_amount" placeholder="Начисление валюты" required min="1">
+        <button type="submit">Сохранить награду</button>
+      </form>
+      {% if reward_mappings %}
+        <table>
+          <thead><tr><th>ID награды</th><th>Название</th><th>Валюта</th><th>Статус</th><th>Действия</th></tr></thead>
+          <tbody>
+            {% for m in reward_mappings %}
+              <tr>
+                <td>{{ m.twitch_reward_id }}</td>
+                <td>{{ m.reward_title or '-' }}</td>
+                <td>+{{ m.currency_amount }}</td>
+                <td>{{ 'Вкл' if m.is_active else 'Выкл' }}</td>
+                <td>
+                  <form method="post" action="{{ url_for('cabinet.toggle_twitch_reward_route', mapping_id=m.id) }}" style="display:inline">
+                    <button type="submit">{{ 'Выкл' if m.is_active else 'Вкл' }}</button>
+                  </form>
+                  <form method="post" action="{{ url_for('cabinet.delete_twitch_reward_route', mapping_id=m.id) }}" style="display:inline">
+                    <button type="submit">Удалить</button>
+                  </form>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      {% else %}
+        <p>Привязанных наград Twitch пока нет.</p>
+      {% endif %}
+    </div>
+
+    <div class="card">
       <h2>Журнал аудита канала</h2>
       {% if audit_logs %}
         <table>

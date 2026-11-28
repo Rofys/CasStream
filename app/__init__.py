@@ -49,14 +49,19 @@ def create_app(config_name=None):
     from app.routes.cabinet import cabinet_bp
     from app.routes.api.games import games_api_bp
     from app.routes.api.cases import cases_api_bp
+    from app.routes.api.twitch import twitch_api_bp
 
     app.register_blueprint(main_bp)
     app.register_blueprint(auth_bp)
     app.register_blueprint(cabinet_bp)
     app.register_blueprint(games_api_bp)
     app.register_blueprint(cases_api_bp)
+    app.register_blueprint(twitch_api_bp)
 
     from app.services.auth_service import get_current_user
+    from app.utils.csrf import init_csrf
+
+    init_csrf(app)
 
     @app.context_processor
     def inject_current_user():
@@ -65,5 +70,12 @@ def create_app(config_name=None):
     from app import cli
 
     cli.register_commands(app)
+
+    if app.config.get("ENABLE_BACKGROUND_WORKER") and not app.config.get("TESTING"):
+        # Avoid launching duplicate threads in Werkzeug reloader parent process.
+        if not app.debug or os.environ.get("WERKZEUG_RUN_MAIN") == "true":
+            from app.workers import start_twitch_worker
+
+            start_twitch_worker(app)
 
     return app
