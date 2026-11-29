@@ -1,5 +1,6 @@
 import hmac
 import secrets
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import func
 
@@ -92,3 +93,15 @@ def get_stream_alerts(streamer_id, after_id=None, limit=20, replay=False):
     alerts = query.order_by(StreamAlert.id.asc()).limit(limit).all()
     new_latest = alerts[-1].id if alerts else max(latest_id, after_id or 0)
     return new_latest, alerts
+
+
+def cleanup_old_alerts(max_age_hours=72, commit=True):
+    """Deletes expired stream alerts older than max_age_hours."""
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=max(1, int(max_age_hours)))
+    deleted = (
+        StreamAlert.query.filter(StreamAlert.created_at < cutoff)
+        .delete(synchronize_session=False)
+    )
+    if commit:
+        db.session.commit()
+    return deleted

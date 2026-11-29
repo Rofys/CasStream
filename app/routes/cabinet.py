@@ -41,8 +41,8 @@ from app.utils.decorators import admin_required, login_required, streamer_requir
 cabinet_bp = Blueprint("cabinet", __name__, url_prefix="/cabinet")
 
 
-@cabinet_bp.route("", methods=["GET", "POST"])
 @cabinet_bp.route("/", methods=["GET", "POST"])
+@cabinet_bp.route("", methods=["GET", "POST"])
 @login_required
 def index():
     user = get_current_user()

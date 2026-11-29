@@ -4,7 +4,7 @@ import requests
 from flask import current_app, session
 
 from app import db
-from app.models import AuditLog, Case, CaseItem, Currency, Streamer, User
+from app.models import AuditLog, Case, CaseItem, ChannelModerator, Currency, Streamer, User
 from app.services.twitch_service import TwitchAuthError, save_streamer_tokens
 from app.utils.themes import normalize_theme_payload
 
@@ -83,6 +83,24 @@ def authenticate_dev(role):
     if role in DEV_STREAMER_PROFILES:
         _ensure_dev_streamer_profile(user, role)
     return user
+
+
+def ensure_dev_moderator_assignment(mod_user):
+    neonfox = Streamer.query.filter_by(slug="neonfox").first()
+    if neonfox is None or neonfox.user_id == mod_user.id:
+        return None
+    existing = ChannelModerator.query.filter_by(
+        streamer_id=neonfox.id, user_id=mod_user.id
+    ).first()
+    if existing is None:
+        existing = ChannelModerator(
+            streamer_id=neonfox.id,
+            user_id=mod_user.id,
+            assigned_by_id=neonfox.user_id,
+        )
+        db.session.add(existing)
+        db.session.commit()
+    return existing
 
 
 def _ensure_dev_streamer_profile(user, role):

@@ -115,17 +115,20 @@ def register_commands(app):
     @app.cli.command("seed-dev")
     @with_appcontext
     def seed_dev():
-        from app.models import Currency, Streamer, Wallet
-        from app.services.auth_service import authenticate_dev
+        from app.models import Streamer, Wallet
+        from app.services.auth_service import authenticate_dev, ensure_dev_moderator_assignment
         from app.services.economy_service import change_balance
 
         viewer = authenticate_dev("viewer")
         s2 = authenticate_dev("streamer2")
         s3 = authenticate_dev("streamer3")
+        mod_user = authenticate_dev("mod")
+        if mod_user is not None:
+            ensure_dev_moderator_assignment(mod_user)
         for u in (s2, s3):
             st = Streamer.query.filter_by(user_id=u.id).first()
             if st is not None:
                 wallet = Wallet.query.filter_by(user_id=viewer.id, streamer_id=st.id).first()
                 if wallet is None or wallet.balance == 0:
                     change_balance(viewer.id, st.id, 1000, "manual_adjust", reason="Dev seed")
-        click.echo("Dev streamers seeded (neonfox, cyberwolf).")
+        click.echo("Dev streamers seeded (neonfox, cyberwolf) and dev_mod assigned to neonfox.")

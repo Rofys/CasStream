@@ -280,3 +280,43 @@ def test_alembic_migrations_upgrade_cleanly(tmp_path, monkeypatch):
         assert "overlay_token" in streamer_cols
         assert "theme_json" in streamer_cols
         db.engine.dispose()
+
+
+def test_seed_dev_assigns_mod_to_neonfox_and_alert_cleanup(client, app):
+    with app.app_context():
+        db.create_all()
+        app.test_cli_runner().invoke(args=["seed"])
+        res = app.test_cli_runner().invoke(args=["seed-dev"])
+        assert res.exit_code == 0
+
+    r_login = client.get("/auth/dev/mod")
+    assert r_login.status_code in (302, 303)
+    mod_cab = client.get("/cabinet?tab=moderator")
+    assert mod_cab.status_code == 200
+    assert "neonfox" in mod_cab.get_data(as_text=True)
+
+    # Alert cleanup deletes expired alerts but keeps fresh ones
+    from datetime import datetime, timedelta, timezone
+    from app.services.alert_service import cleanup_old_alerts
+
+    with app.app_context():
+        st = Streamer.query.filter_by(slug="neonfox").first()
+        old_alert = StreamAlert(
+            streamer_id=st.id,
+            alert_type="test",
+            title="Old",
+            created_at=datetime.now(timezone.utc) - timedelta(hours=80),
+        )
+        fresh_alert = StreamAlert(
+            streamer_id=st.id,
+            alert_type="test",
+            title="Fresh",
+            created_at=datetime.now(timezone.utc) - timedelta(hours=1),
+        )
+        db.session.add_all([old_alert, fresh_alert])
+        db.session.commit()
+
+        deleted = cleanup_old_alerts(max_age_hours=72)
+        assert deleted == 1
+        remaining = [a.title for a in StreamAlert.query.filter_by(streamer_id=st.id).all()]
+        assert remaining == ["Fresh"]

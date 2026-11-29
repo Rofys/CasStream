@@ -1,6 +1,7 @@
 import logging
 import threading
 
+from app.services.alert_service import cleanup_old_alerts
 from app.services.twitch_service import refresh_expiring_tokens, sync_streamers_live_status
 
 logger = logging.getLogger(__name__)
@@ -21,6 +22,11 @@ def run_worker_cycle(app):
             status_result = sync_streamers_live_status()
         except Exception as exc:
             logger.exception("Twitch live status sync failed: %s", exc)
+
+        try:
+            cleanup_old_alerts()
+        except Exception as exc:
+            logger.exception("Stream alert cleanup failed: %s", exc)
 
         return {"tokens": refresh_result, "streams": status_result}
 
