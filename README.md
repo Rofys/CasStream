@@ -102,7 +102,7 @@ pytest
    - `flask twitch-sync` — разовое обновление статусов `LIVE`/`OFFLINE` и продление истекающих OAuth-токенов.
    - `flask twitch-worker` — запуск фонового воркера обновления статусов (интервал `TWITCH_WORKER_INTERVAL`, 60–90 сек).
    - `flask twitch-subscribe <slug>` — регистрация подписки EventSub (`channel.channel_points_custom_reward_redemption.add`) для стримера.
-3. Локальное тестирование EventSub возможно через проброс HTTPS-туннеля (например, `cloudflared`/`ngrok`) или через `twitch-cli event trigger` с указанием `TWITCH_EVENTSUB_SECRET`.
+3. Локальное тестирование EventSub возможно через проброс HTTPS-туннеля (подробная инструкция для macOS и Windows — в [NGROK_LOCAL_SETUP.md](NGROK_LOCAL_SETUP.md)) или через `twitch-cli event trigger` с указанием `TWITCH_EVENTSUB_SECRET`.
 
 ## Прод-запуск
 
