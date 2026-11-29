@@ -117,8 +117,8 @@ Dev-вход доступен при `DEV_AUTH_ENABLED=True` (кнопки на 
 
 - [x] Шаг 10: Live-взаимодействие со стримом и пост-Design доработки бэкенда
   - [x] Ревизия после ветки `Design`: очистка частично загруженных файлов при ошибках в `/cabinet/streamer/appearance`, устранение N+1 (`joinedload` в `main.py` и `cabinet.py`), атомарные транзакции и row-level блокировки `with_for_update()` в экономике, кейсах, слотах и блэкджеке.
-  - [x] Кабинет и аудит: ники зрителей (`@username` / `display_name`) вместо `#ID`, разделение `streamer_audit_entries` и глобального `admin_audit_entries`, фильтрация по типу события (`audit_action`) и серверная пагинация в админском журнале.
-  - [x] OBS-оверлей для стрима (`/overlay/<slug>?token=...`): модель `StreamAlert` + `Streamer.overlay_token` (миграция `a3d1e8f0c214`), прозрачный Browser Source с polling API `/api/overlay/<slug>/events` для алертов о дропах `epic`/`legendary`, крупных выигрышах, активации наград и баллах Twitch, плюс управление токеном и тестовый алерт в `/cabinet`.
+  - [x] Кабинет, аудит и Dev/UI-полировка: ники зрителей (`@username` / `display_name`) вместо `#ID`, разделение `streamer_audit_entries` и глобального `admin_audit_entries`, фильтрация по типу события (`audit_action`) и серверная пагинация в админском журнале, автоназначение `dev_mod` модератором `@neonfox` в `flask seed-dev`, единый URL `/cabinet`, исправление специфичности `:where(button[type="submit"])` для `.btn-success`/`.btn-danger`/`.btn-warning` и ширины поля поиска на главной (`style.css`).
+  - [x] OBS-оверлей для стрима (`/overlay/<slug>?token=...`): модель `StreamAlert` + `Streamer.overlay_token` (миграция `a3d1e8f0c214`), прозрачный Browser Source с polling API `/api/overlay/<slug>/events` для алертов о дропах `epic`/`legendary`, крупных выигрышах, активации наград и баллах Twitch, плюс управление токеном, тестовый алерт в `/cabinet` и фоновая очистка устаревших алертов (`cleanup_old_alerts`) в `twitch_worker`.
   - [x] Живые уведомления для стримера и модераторов в `/cabinet` (`/api/cabinet/redemptions/pending`: звук + toast + обновление бейджа очереди без перезагрузки) и раздел «Архив выданных и отклонённых заявок».
 
 - [ ] Шаг 11: Полное подключение к Twitch и боевое тестирование (**зона Backend / DevOps**)
@@ -137,5 +137,5 @@ Dev-вход доступен при `DEV_AUTH_ENABLED=True` (кнопки на 
 ## Статус команды (2 разработчика)
 
 - **Frontend / Design (выполнено в ветке `Design`):** Шаги 7 и 9 реализованы (дизайн-система, анимации, звуки, частицы, ретро-скин слотов, кастомизация тем/баннеров/аватарок, переключатель валют в играх, open-source SVG карты и иконки, `BACKEND_TIPS.md`).
-- **Backend (выполнено в ветке `feature/backend-post-design`):** Шаг 10 + пост-Design оптимизации, `ProxyFix` / `TWITCH_EMBED_PARENTS`, атомарность транзакций, OBS-оверлей, архив заявок и live-уведомления (**71 passed**).
+- **Backend (выполнено в ветке `feature/backend-post-design`):** Шаг 10 + пост-Design оптимизации, `ProxyFix` / `TWITCH_EMBED_PARENTS`, атомарность транзакций, OBS-оверлей, архив заявок, live-уведомления, автоназначение `dev_mod`, очистка старых алертов, фиксы CSS кнопок/поиска и сквозная проверка в Playwright Chromium (**72 passed**).
 - **Следующие задачи:** Шаг 11 (боевой деплой с Twitch-ключами, S3/volume, `gunicorn` + `flask twitch-worker`, проверка PostgreSQL) и Шаг 12 (новые мини-игры, лидерборд, промокоды, бонусы), а при необходимости — визуальная полировка нового `overlay.html` на стороне Frontend.

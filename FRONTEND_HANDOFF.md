@@ -138,7 +138,7 @@
   ```bash
   .venv/bin/python -m pytest -q
   ```
-  *(Актуально на момент передачи Шага 8: 55 passed; после Шага 10: **71 passed**).*
+  *(Актуально на момент передачи Шага 8: 55 passed; после Шага 10 и фиксов: **72 passed**).*
 
 ---
 
@@ -203,6 +203,9 @@ flask db upgrade
      }
      ```
    - Бейдж счётчика во вкладке «Очередь выдачи» имеет `id="redemptions-tab-badge"` — polling обновляет его динамически и при росте `total_pending_count` показывает `CasToast` с кнопкой перехода и проигрывает `CasSound.playWin()`. Не удаляйте `#redemptions-tab-badge` при редизайне вкладок.
-4. **Локальный запуск и автотесты:**
+4. **Стили кнопок, поиска и Dev-тестирование (`app/static/css/style.css`, `flask seed-dev`):**
+   - В `style.css` базовый селектор сабмита заменён на `:where(button[type="submit"])` — это важно сохранять при доработке кнопок, иначе правило `button[type="submit"]` перебивает по специфичности классы `.btn-success`, `.btn-danger`, `.btn-warning` и `.btn-secondary` у форм (в очереди выдачи и таблице пользователей).
+   - Для поля поиска на главной (`.search-bar` / `.search-input-wrap`) увеличен `min-width` (с откатом на `min-width: 0` для `<= 520px`), чтобы плейсхолдер «Поиск по нику или slug...» не обрезался.
+   - Команда `flask seed-dev` теперь автоматически назначает `dev_mod` модератором канала `@neonfox`, а `url_for('cabinet.index')` генерирует `/cabinet` без лишнего слэша на конце.
    - В `base.html` и `catalog.html` по-прежнему нельзя использовать подстроку `hidden` в классах, `id` и атрибутах (`test_step3_economy_catalog.py` и `test_step9_customization.py`).
    - В `.env.example` добавлены `TWITCH_EMBED_PARENTS` и `USE_PROXY_FIX`. На macOS порт `5000` может быть занят системным AirPlay Receiver — в этом случае удобно запускать сервер на порту `5001` (`flask run --port 5001`) и открывать сайт именно через `http://localhost:5001` (чтобы совпадала OAuth-сессия и `TWITCH_REDIRECT_URI`).
