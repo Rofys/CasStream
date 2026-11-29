@@ -4,15 +4,43 @@ import requests
 from flask import current_app, session
 
 from app import db
-from app.models import AuditLog, Streamer, User
+from app.models import AuditLog, Case, CaseItem, Currency, Streamer, User
 from app.services.twitch_service import TwitchAuthError, save_streamer_tokens
+from app.utils.themes import normalize_theme_payload
 
 
 DEV_USERS = {
     "admin": ("dev_admin", "admin", "Dev Admin"),
     "streamer": ("dev_streamer", "user", "Dev Streamer"),
+    "streamer2": ("dev_streamer_2", "user", "NeonFox"),
+    "streamer3": ("dev_streamer_3", "user", "CyberWolf"),
     "mod": ("dev_mod", "user", "Dev Moderator"),
     "viewer": ("dev_viewer", "user", "Dev Viewer"),
+}
+
+DEV_STREAMER_PROFILES = {
+    "streamer2": {
+        "slug": "neonfox",
+        "bio": "Ночные стримы, инди-хорроры и розыгрыши кейсов для чата.",
+        "is_live": True,
+        "stream_title": "Ночной марафон • Играем и открываем кейсы!",
+        "currency_name": "FoxCoin",
+        "currency_symbol": "🦊",
+        "preset": "cyber_crimson",
+        "case_title": "Ночной кейс Fox",
+        "case_price": 50,
+    },
+    "streamer3": {
+        "slug": "cyberwolf",
+        "bio": "Соревновательные катки, разборы и призы за баллы канала.",
+        "is_live": False,
+        "stream_title": None,
+        "currency_name": "WolfBit",
+        "currency_symbol": "⚡",
+        "preset": "emerald_arcade",
+        "case_title": "Кейс Волка",
+        "case_price": 75,
+    },
 }
 
 
@@ -52,7 +80,51 @@ def authenticate_dev(role):
         db.session.commit()
     if user.is_banned:
         return None
+    if role in DEV_STREAMER_PROFILES:
+        _ensure_dev_streamer_profile(user, role)
     return user
+
+
+def _ensure_dev_streamer_profile(user, role):
+    cfg = DEV_STREAMER_PROFILES[role]
+    streamer = Streamer.query.filter_by(user_id=user.id).first()
+    if streamer is None:
+        streamer = Streamer(
+            user_id=user.id,
+            slug=cfg["slug"],
+            bio=cfg["bio"],
+            is_live=cfg["is_live"],
+            stream_title=cfg["stream_title"],
+            is_active=True,
+            socials_json={"twitch": user.username},
+            theme_json=normalize_theme_payload(cfg["preset"], None, None),
+        )
+        db.session.add(streamer)
+        db.session.flush()
+        db.session.add(
+            Currency(
+                streamer_id=streamer.id,
+                name=cfg["currency_name"],
+                symbol=cfg["currency_symbol"],
+            )
+        )
+        case = Case(
+            streamer_id=streamer.id,
+            title=cfg["case_title"],
+            description="Стартовый кейс канала для быстрого тестирования.",
+            price=cfg["case_price"],
+            is_active=True,
+        )
+        db.session.add(case)
+        db.session.flush()
+        db.session.add_all([
+            CaseItem(case_id=case.id, title="Сказать привет на стриме", rarity="common", item_type="prize", weight=45),
+            CaseItem(case_id=case.id, title="Бонус валюты +150", rarity="rare", item_type="currency", currency_amount=150, weight=30),
+            CaseItem(case_id=case.id, title="Сигна от стримера", rarity="epic", item_type="prize", weight=18),
+            CaseItem(case_id=case.id, title="Выбор следующей игры", rarity="legendary", item_type="prize", weight=7),
+        ])
+        db.session.commit()
+    return streamer
 
 
 def twitch_auth_url(state=None, scopes=None):

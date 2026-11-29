@@ -1,16 +1,46 @@
-from flask import Blueprint, abort, jsonify, redirect, render_template, request, url_for, current_app
-
+from flask import Blueprint, abort, current_app, jsonify, redirect, render_template, request, url_for
 from sqlalchemy import or_, text
 
 from app import db
-from app.models import Streamer, User, Case
+from app.models import Case, Streamer, User, Wallet
 from app.services.auth_service import get_current_user
-from app.services.economy_service import get_or_create_wallet
 from app.services.case_service import get_case_items_with_chances
+from app.services.economy_service import get_or_create_wallet
 from app.utils.decorators import login_required
 from app.utils.socials import build_social_url
+from app.utils.themes import build_streamer_theme
 
 main_bp = Blueprint("main", __name__)
+
+
+def _twitch_embed_parent() -> str:
+    host = (request.host or "127.0.0.1").split(":")[0].strip()
+    return host or "127.0.0.1"
+
+
+def _channel_switcher_data(user) -> list[dict]:
+    streamers = Streamer.query.filter_by(is_active=True).order_by(Streamer.is_live.desc(), Streamer.slug.asc()).all()
+    balances = {}
+    if user is not None:
+        for w in Wallet.query.filter_by(user_id=user.id).all():
+            balances[w.streamer_id] = w.balance
+
+    items = []
+    for st in streamers:
+        cur = st.currency
+        bal = balances.get(st.id, 0)
+        items.append({
+            "id": st.id,
+            "slug": st.slug,
+            "display_name": (st.user.display_name or st.user.username) if st.user else st.slug,
+            "currency_name": cur.name if cur else "Валюта",
+            "currency_symbol": cur.symbol if cur else "",
+            "balance": bal,
+            "is_live": st.is_live,
+            "theme": build_streamer_theme(st),
+        })
+    items.sort(key=lambda item: (0 if item["balance"] > 0 else 1, 0 if item["is_live"] else 1, item["slug"]))
+    return items
 
 
 @main_bp.route("/health")
@@ -36,7 +66,8 @@ def index():
             )
         )
     streamers = query.order_by(Streamer.is_live.desc(), Streamer.slug.asc()).all()
-    return render_template("main/catalog.html", streamers=streamers, q=q)
+    streamer_themes = {st.id: build_streamer_theme(st) for st in streamers}
+    return render_template("main/catalog.html", streamers=streamers, q=q, streamer_themes=streamer_themes)
 
 
 @main_bp.route("/s/<slug>")
@@ -50,8 +81,6 @@ def streamer_page(slug):
     currency = streamer.currency
     if user is not None:
         wallet = get_or_create_wallet(user.id, streamer.id)
-        if currency is None:
-            currency = None
 
     socials = streamer.socials_json or {}
     social_buttons = []
@@ -81,13 +110,15 @@ def streamer_page(slug):
         socials=socials,
         social_buttons=social_buttons,
         dev_auth_enabled=dev_auth_enabled,
+        streamer_theme=build_streamer_theme(streamer),
+        embed_parent=_twitch_embed_parent(),
     )
 
 
 @main_bp.route("/s/<slug>/dev-faucet", methods=["POST"])
 @login_required
 def dev_faucet(slug):
-    from flask import current_app, flash
+    from flask import flash
 
     streamer = Streamer.query.filter_by(slug=slug, is_active=True).first()
     if streamer is None:
@@ -107,6 +138,8 @@ def dev_faucet(slug):
     )
     flash("+500 валюты начислено (DEV)", "success")
     return redirect(url_for("main.streamer_page", slug=slug))
+
+
 @main_bp.route("/s/<slug>/cases")
 def cases_page(slug):
     streamer = Streamer.query.filter_by(slug=slug, is_active=True).first()
@@ -129,6 +162,8 @@ def cases_page(slug):
         cases_data=cases_data,
         wallet=wallet,
         currency=currency,
+        streamer_theme=build_streamer_theme(streamer),
+        channel_switcher=_channel_switcher_data(user),
     )
 
 
@@ -147,6 +182,8 @@ def slots_page(slug):
         user=user,
         wallet=wallet,
         currency=currency,
+        streamer_theme=build_streamer_theme(streamer),
+        channel_switcher=_channel_switcher_data(user),
     )
 
 
@@ -165,4 +202,6 @@ def blackjack_page(slug):
         user=user,
         wallet=wallet,
         currency=currency,
+        streamer_theme=build_streamer_theme(streamer),
+        channel_switcher=_channel_switcher_data(user),
     )

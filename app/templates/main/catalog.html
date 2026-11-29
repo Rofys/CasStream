@@ -1,34 +1,84 @@
 {% extends "base.html" %}
-{% block title %}Каталог — CasStream{% endblock %}
+{% block title %}Каталог стримеров — CasStream{% endblock %}
 {% block content %}
-  <h1>Каталог стримеров</h1>
-  <form method="get" action="{{ url_for('main.index') }}">
-    <input type="text" name="q" value="{{ q }}" placeholder="Поиск по нику или slug">
-    <button type="submit">Найти</button>
-  </form>
+  <section class="hero-banner hero-arcade">
+    <div class="hero-copy">
+      <span class="hero-kicker">Twitch Loyalty Arcade</span>
+      <h1>Каталог Twitch-каналов</h1>
+      <p>Выбирайте канал, зарабатывайте локальную валюту за баллы Twitch, крутите тематические слоты и открывайте кейсы с наградами.</p>
+    </div>
+
+    <form class="search-bar" method="get" action="{{ url_for('main.index') }}">
+      <div class="search-input-wrap">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="9" cy="9" r="6"/>
+          <path d="M13.5 13.5L17 17" stroke-linecap="round"/>
+        </svg>
+        <input type="text" name="q" value="{{ q }}" placeholder="Поиск по нику или slug...">
+      </div>
+      <button type="submit" class="btn btn-primary">Найти</button>
+    </form>
+  </section>
 
   <div class="catalog-grid">
     {% for streamer in streamers %}
-      <div class="card streamer-card">
-        {% if streamer.user.avatar_url %}
-          <img src="{{ streamer.user.avatar_url }}" alt="avatar" class="avatar">
-        {% endif %}
-        <h3>{{ streamer.user.display_name or streamer.user.username }}</h3>
-        {% if streamer.is_live %}
-          <span class="badge badge-live">LIVE</span>
-        {% else %}
-          <span class="badge badge-offline">OFFLINE</span>
-        {% endif %}
-        {% if streamer.currency %}
-          <p class="muted">{{ streamer.currency.name }} ({{ streamer.currency.symbol }})</p>
-        {% endif %}
-        {% if streamer.bio %}
-          <p>{{ streamer.bio }}</p>
-        {% endif %}
-        <a class="btn" href="{{ url_for('main.streamer_page', slug=streamer.slug) }}">Перейти</a>
-      </div>
+      {% set display_title = streamer.user.display_name or streamer.user.username %}
+      {% set st_theme = streamer_themes.get(streamer.id) if streamer_themes else None %}
+      {% set avatar_src = streamer.effective_avatar_url %}
+      <article class="streamer-card streamer-card-rich {% if streamer.is_live %}is-live{% endif %}"
+               {% if st_theme %}style="{{ st_theme.css_vars }}"{% endif %}>
+        <div class="streamer-card-banner"
+             {% if streamer.banner_url %}style="background-image: linear-gradient(180deg, rgba(14,14,16,0.12), rgba(14,14,16,0.88)), url('{{ streamer.banner_url }}');"{% endif %}>
+          <div class="streamer-card-banner-badges">
+            {% if streamer.is_live %}
+              <span class="badge badge-live">LIVE</span>
+            {% else %}
+              <span class="badge badge-offline">OFFLINE</span>
+            {% endif %}
+          </div>
+        </div>
+
+        <div class="streamer-card-body">
+          <div class="streamer-identity-overlap">
+            {% if avatar_src %}
+              <img src="{{ avatar_src }}" alt="{{ display_title }}" class="avatar avatar-card-overlap {% if streamer.is_live %}avatar-live-ring{% endif %}">
+            {% else %}
+              <span class="avatar-fallback avatar-card-overlap {% if streamer.is_live %}avatar-live-ring{% endif %}">{{ display_title[:1]|upper }}</span>
+            {% endif %}
+            <div class="streamer-name-col">
+              <h3 class="streamer-name">{{ display_title }}</h3>
+              <span class="streamer-slug">@{{ streamer.slug }}</span>
+            </div>
+          </div>
+
+          {% if streamer.is_live and streamer.stream_title %}
+            <div class="stream-title-box">{{ streamer.stream_title }}</div>
+          {% endif %}
+
+          {% if streamer.bio %}
+            <p class="streamer-bio-preview">{{ streamer.bio }}</p>
+          {% else %}
+            <p class="streamer-bio-preview muted">Добро пожаловать на канал {{ display_title }}!</p>
+          {% endif %}
+
+          <div class="streamer-card-footer">
+            {% if streamer.currency %}
+              <span class="currency-chip">{{ streamer.currency.symbol }} {{ streamer.currency.name }}</span>
+            {% else %}
+              <span class="currency-chip">Валюта канала</span>
+            {% endif %}
+            <a class="btn btn-primary btn-sm" href="{{ url_for('main.streamer_page', slug=streamer.slug) }}">Открыть →</a>
+          </div>
+        </div>
+      </article>
     {% else %}
-      <p>Стримеры не найдены.</p>
+      <div class="card" style="grid-column: 1 / -1; text-align:center; padding: 36px;">
+        <h3>Стримеры не найдены</h3>
+        <p class="muted">Попробуйте изменить поисковый запрос или загляните позже.</p>
+        {% if q %}
+          <a class="btn btn-secondary btn-sm" href="{{ url_for('main.index') }}">Сбросить поиск</a>
+        {% endif %}
+      </div>
     {% endfor %}
   </div>
 {% endblock %}

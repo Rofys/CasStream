@@ -8,21 +8,81 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
 <body>
-  <nav class="top-nav">
-    <div class="nav-brand">CasStream</div>
-    <div class="nav-links">
-      <a href="{{ url_for('main.index') }}">Каталог</a>
-      <a href="{{ url_for('cabinet.index') }}">Кабинет</a>
-      {% if current_user %}
-        <span class="nav-user">{{ current_user.display_name or current_user.username }}</span>
-        {% if current_user.global_role == 'admin' %}<span class="badge">admin</span>{% endif %}
-        <a href="{{ url_for('auth.logout') }}">Выйти</a>
-      {% else %}
-        <a href="{{ url_for('auth.login') }}">Войти</a>
-      {% endif %}
+  <header class="top-nav">
+    <div class="nav-inner">
+      <a class="nav-brand" href="{{ url_for('main.index') }}">
+        <span class="brand-mark">
+          <svg viewBox="0 0 28 28" fill="none">
+            <rect x="2" y="2" width="24" height="24" rx="7" fill="url(#cs-brand-grad)"/>
+            <path d="M9 9.5L13.5 7L19 9.5V16.5L14.5 21H10.5L9 19.5V9.5Z" fill="#0e0e10" fill-opacity="0.35"/>
+            <path d="M11 10.5V17.5M16.5 10.5V15.5M11 14L16.5 14" stroke="#ffffff" stroke-width="2" stroke-linecap="round"/>
+            <defs>
+              <linearGradient id="cs-brand-grad" x1="2" y1="2" x2="26" y2="26" gradientUnits="userSpaceOnUse">
+                <stop stop-color="#9146ff"/>
+                <stop offset="1" stop-color="#5865f2"/>
+              </linearGradient>
+            </defs>
+          </svg>
+        </span>
+        <span class="brand-text">CasStream</span>
+        <span class="brand-pill">Twitch Loyalty</span>
+      </a>
+
+      <button type="button" class="nav-toggle" id="nav-toggle" aria-expanded="false" aria-label="Меню">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M4 7h16M4 12h16M4 17h16" stroke-linecap="round"/>
+        </svg>
+      </button>
+
+      <nav class="nav-menu" id="nav-menu">
+        <div class="nav-links">
+          <a class="nav-link {% if request.endpoint == 'main.index' %}is-active{% endif %}" href="{{ url_for('main.index') }}">
+            Каталог
+          </a>
+          <a class="nav-link {% if request.endpoint and request.endpoint.startswith('cabinet.') %}is-active{% endif %}" href="{{ url_for('cabinet.index') }}">
+            Кабинет
+          </a>
+        </div>
+
+        <div class="nav-actions">
+          <button type="button" class="btn-icon sound-toggle-btn" data-sound-toggle title="Переключить звук">
+            <span data-sound-icon-on>
+              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8">
+                <path d="M3 8v4h3.5l4.5 3.5V4.5L6.5 8H3z" stroke-linejoin="round"/>
+                <path d="M14 7.2a4 4 0 010 5.6M16.3 5a7 7 0 010 10" stroke-linecap="round"/>
+              </svg>
+            </span>
+            <span data-sound-icon-off style="display:none">
+              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8">
+                <path d="M3 8v4h3.5l4.5 3.5V4.5L6.5 8H3z" stroke-linejoin="round"/>
+                <path d="M14 8l4 4M18 8l-4 4" stroke-linecap="round"/>
+              </svg>
+            </span>
+            <span class="sound-label" data-sound-label>Звук вкл</span>
+          </button>
+
+          {% if current_user %}
+            <div class="nav-user-pill">
+              {% if current_user.avatar_url %}
+                <img src="{{ current_user.avatar_url }}" alt="{{ current_user.username }}" class="nav-avatar">
+              {% else %}
+                <span class="nav-avatar-fallback">{{ (current_user.display_name or current_user.username)[:1]|upper }}</span>
+              {% endif %}
+              <span class="nav-user">{{ current_user.display_name or current_user.username }}</span>
+              {% if current_user.global_role == 'admin' %}
+                <span class="badge badge-admin">admin</span>
+              {% endif %}
+            </div>
+            <a class="btn btn-ghost btn-sm" href="{{ url_for('auth.logout') }}">Выйти</a>
+          {% else %}
+            <a class="btn btn-primary btn-sm" href="{{ url_for('auth.login') }}">Войти</a>
+          {% endif %}
+        </div>
+      </nav>
     </div>
-  </nav>
-  <main class="container">
+  </header>
+
+  <main class="container page-shell">
     {% with messages = get_flashed_messages(with_categories=true) %}
       {% if messages %}
         <div id="flash-data" data-messages='{{ messages|tojson }}'></div>
@@ -30,7 +90,16 @@
     {% endwith %}
     {% block content %}{% endblock %}
   </main>
-  <div id="toast-container" class="toast-container"></div>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <span>CasStream — платформа активностей для Twitch-каналов</span>
+      <span class="muted">Без реальных денег • Виртуальная валюта за баллы канала</span>
+    </div>
+  </footer>
+
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+  <script src="{{ url_for('static', filename='js/sound.js') }}"></script>
   <script src="{{ url_for('static', filename='js/app.js') }}"></script>
   {% block scripts %}{% endblock %}
 </body>

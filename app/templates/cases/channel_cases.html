@@ -1,36 +1,102 @@
 {% extends "base.html" %}
-{% block title %}Кейсы - {{ streamer.user.display_name or streamer.user.username }}{% endblock %}
+{% set display_title = streamer.user.display_name or streamer.user.username %}
+{% set switcher_endpoint = 'main.cases_page' %}
+{% block title %}Кейсы — {{ display_title }}{% endblock %}
 {% block content %}
-  <div class="card">
-    <h1>Кейсы канала</h1>
-    <p>Канал: {{ streamer.user.display_name or streamer.user.username }}</p>
-    <p>Баланс: <span id="balance">{{ wallet.balance if wallet else 0 }}</span> {{ currency.symbol if currency else '' }}</p>
-    <a class="btn" href="{{ url_for('main.streamer_page', slug=streamer.slug) }}">Назад</a>
-  </div>
-
-  <div class="cases-list">
-    {% for entry in cases_data %}
-      {% set case = entry['case'] %}
-      <div class="card case-card">
-        <h2>{{ case.title }}</h2>
-        <p>Цена: {{ case.price }}</p>
-        {% if case.description %}<p>{{ case.description }}</p>{% endif %}
-        <div class="case-items">
-          {% for item in entry['case_items'] %}
-            <div class="case-item rarity-{{ item.rarity }}">
-              {{ item.title }} ({{ item.chance_percent }}%)
-            </div>
-          {% endfor %}
-        </div>
-        {% if user %}
-          <button class="btn open-case-btn" data-case-id="{{ case.id }}">Открыть</button>
-        {% else %}
-          <p><a href="{{ url_for('auth.login') }}">Войдите</a>, чтобы открыть</p>
+  <div class="channel-themed-page" style="{{ streamer_theme.css_vars }}">
+    <div class="game-shell-header">
+      <div class="game-title-group">
+        <a class="btn btn-ghost btn-sm" href="{{ url_for('main.streamer_page', slug=streamer.slug) }}">← Канал</a>
+        {% if streamer.effective_avatar_url %}
+          <img src="{{ streamer.effective_avatar_url }}" alt="{{ display_title }}" class="avatar" style="width:40px; height:40px;">
         {% endif %}
+        <div>
+          <h1>Кейсы • {{ display_title }}</h1>
+          <span class="muted">Тема: {{ streamer_theme.label }}</span>
+        </div>
       </div>
-    {% else %}
-      <p>Активных кейсов нет.</p>
-    {% endfor %}
+      <div class="game-hud-right">
+        {% include "partials/channel_switcher.html" %}
+        <a class="btn btn-secondary btn-sm" href="{{ url_for('cabinet.index', tab='viewer') }}">Мой инвентарь</a>
+        <div class="hud-balance-pill">
+          <span class="muted">Баланс:</span>
+          <span id="balance">{{ wallet.balance if wallet else 0 }}</span>
+          <span style="color:var(--accent-hover);">{{ currency.symbol if currency else '' }}</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="cases-list">
+      {% for entry in cases_data %}
+        {% set case = entry['case'] %}
+        <article class="card case-card" id="case-card-{{ case.id }}">
+          <div class="case-card-top">
+            <div>
+              <h2 style="margin-bottom:4px;">{{ case.title }}</h2>
+              {% if case.description %}
+                <p class="muted" style="margin:0;">{{ case.description }}</p>
+              {% endif %}
+            </div>
+            <span class="case-price-tag">{{ case.price }} {{ currency.symbol if currency else '' }}</span>
+          </div>
+
+          <div class="case-items">
+            {% for item in entry['case_items'] %}
+              <div class="case-item rarity-{{ item.rarity }}"
+                   data-case-item-title="{{ item.title }}"
+                   data-case-item-rarity="{{ item.rarity }}"
+                   data-case-item-chance="{{ item.chance_percent }}">
+                <span>{{ item.title }}</span>
+                <span class="case-item-chance">({{ item.chance_percent }}%)</span>
+              </div>
+            {% endfor %}
+          </div>
+
+          <div style="margin-top:auto; padding-top:8px;">
+            {% if user %}
+              <button type="button" class="btn btn-twitch btn-full open-case-btn" data-case-id="{{ case.id }}" data-case-title="{{ case.title }}">
+                Открыть за {{ case.price }} {{ currency.symbol if currency else '' }}
+              </button>
+            {% else %}
+              <a class="btn btn-secondary btn-full" href="{{ url_for('auth.login') }}">Войдите, чтобы открыть</a>
+            {% endif %}
+          </div>
+        </article>
+      {% else %}
+        <div class="card" style="grid-column: 1 / -1; text-align:center; padding:36px;">
+          <h3>Активных кейсов пока нет</h3>
+          <p class="muted" style="margin:0;">Стример ещё не опубликовал кейсы на этом канале.</p>
+        </div>
+      {% endfor %}
+    </div>
+
+    <!-- Case Roulette Modal -->
+    <div class="roulette-backdrop" id="case-roulette-backdrop" aria-modal="true" role="dialog">
+      <div class="roulette-modal">
+        <div class="roulette-modal-head">
+          <div>
+            <h2 id="roulette-case-title" style="margin:0;">Открытие кейса</h2>
+            <span class="muted" id="roulette-status-label">Крутим ленту наград...</span>
+          </div>
+          <button type="button" class="btn btn-ghost btn-sm" id="roulette-close-btn">Закрыть</button>
+        </div>
+
+        <div class="roulette-viewport" id="roulette-viewport">
+          <div class="roulette-marker"></div>
+          <div class="roulette-track" id="roulette-track"></div>
+        </div>
+
+        <div class="roulette-result-box" id="roulette-result-box">
+          <span class="badge" id="roulette-win-rarity"></span>
+          <h2 id="roulette-win-title" style="margin:10px 0 6px;"></h2>
+          <p class="muted" id="roulette-win-desc" style="margin:0 0 14px;"></p>
+          <div class="inline-form" style="justify-content:center;">
+            <a class="btn btn-secondary btn-sm" href="{{ url_for('cabinet.index', tab='viewer') }}" id="roulette-inv-link">Перейти в инвентарь</a>
+            <button type="button" class="btn btn-primary btn-sm" id="roulette-ok-btn">Отлично!</button>
+          </div>
+        </div>
+      </div>
+    </div>
   </div>
 
   <script>

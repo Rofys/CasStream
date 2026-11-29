@@ -1,7 +1,8 @@
 from app import db
+from app.models import Currency, Streamer
 from app.utils.socials import normalize_social_handle
-from app.models import Streamer, Currency
-
+from app.utils.themes import normalize_theme_payload
+from app.utils.uploads import remove_uploaded_image
 
 SOCIAL_FIELDS = ["twitch", "telegram", "youtube", "discord", "vk", "tiktok"]
 
@@ -32,6 +33,46 @@ def update_streamer_profile(streamer, bio=None, socials=None, currency_name=None
                 currency.name = currency_name
             if currency_symbol is not None:
                 currency.symbol = currency_symbol
+
+    db.session.commit()
+    return streamer
+
+
+def update_streamer_appearance(
+    streamer,
+    preset=None,
+    accent_color=None,
+    slots_skin=None,
+    new_avatar_url=None,
+    reset_avatar=False,
+    new_banner_url=None,
+    remove_banner=False,
+):
+    if preset is not None or accent_color is not None or slots_skin is not None:
+        current = dict(streamer.theme_json or {})
+        streamer.theme_json = normalize_theme_payload(
+            preset if preset is not None else current.get("preset"),
+            accent_color if accent_color is not None else current.get("accent"),
+            slots_skin if slots_skin is not None else current.get("slots_skin"),
+        )
+
+    if reset_avatar:
+        remove_uploaded_image(streamer.custom_avatar_url)
+        streamer.custom_avatar_url = None
+    elif new_avatar_url:
+        old_url = streamer.custom_avatar_url
+        streamer.custom_avatar_url = new_avatar_url
+        if old_url and old_url != new_avatar_url:
+            remove_uploaded_image(old_url)
+
+    if remove_banner:
+        remove_uploaded_image(streamer.banner_url)
+        streamer.banner_url = None
+    elif new_banner_url:
+        old_banner = streamer.banner_url
+        streamer.banner_url = new_banner_url
+        if old_banner and old_banner != new_banner_url:
+            remove_uploaded_image(old_banner)
 
     db.session.commit()
     return streamer

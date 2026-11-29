@@ -1,24 +1,107 @@
 {% extends "base.html" %}
-{% block title %}Слоты - {{ streamer.user.display_name or streamer.user.username }}{% endblock %}
+{% set display_title = streamer.user.display_name or streamer.user.username %}
+{% set switcher_endpoint = 'main.slots_page' %}
+{% block title %}Слоты — {{ display_title }}{% endblock %}
 {% block content %}
-  <div class="card">
-    <h1>Слоты</h1>
-    <p>Канал: {{ streamer.user.display_name or streamer.user.username }}</p>
-    <p>Баланс: <span id="balance">{{ wallet.balance }}</span> {{ currency.symbol if currency else '' }}</p>
-    <a class="btn" href="{{ url_for('main.streamer_page', slug=streamer.slug) }}">Назад</a>
+  <div class="channel-themed-page" style="{{ streamer_theme.css_vars }}">
+    <div class="game-shell-header">
+      <div class="game-title-group">
+        <a class="btn btn-ghost btn-sm" href="{{ url_for('main.streamer_page', slug=streamer.slug) }}">← Канал</a>
+        {% if streamer.effective_avatar_url %}
+          <img src="{{ streamer.effective_avatar_url }}" alt="{{ display_title }}" class="avatar" style="width:40px; height:40px;">
+        {% endif %}
+        <div>
+          <h1>Слоты • {{ display_title }}</h1>
+          <span class="muted">Тема: {{ streamer_theme.label }}</span>
+        </div>
+      </div>
+      <div class="game-hud-right">
+        {% include "partials/channel_switcher.html" %}
+        <div class="hud-balance-pill">
+          <span class="muted">Баланс:</span>
+          <span id="balance">{{ wallet.balance }}</span>
+          <span style="color:var(--accent-hover);">{{ currency.symbol if currency else '' }}</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="slots-layout">
+      <section class="slot-machine-card skin-{{ streamer_theme.slots_skin }}" id="slot-machine-card">
+        <div class="slot-marquee">
+          <span>{{ display_title|upper }} ARCADE</span>
+          <span class="badge">{{ currency.symbol if currency else '' }} {{ currency.name if currency else 'Валюта' }}</span>
+        </div>
+        <div class="slot-particles" id="slot-particles"></div>
+
+        <div class="slot-cabinet-frame" id="slot-cabinet-frame">
+          <div id="slot-grid" class="slot-grid">
+            <div class="slot-cell"><div class="slot-reel-strip"><div class="slot-symbol-wrap">?</div></div></div>
+            <div class="slot-cell"><div class="slot-reel-strip"><div class="slot-symbol-wrap">?</div></div></div>
+            <div class="slot-cell"><div class="slot-reel-strip"><div class="slot-symbol-wrap">?</div></div></div>
+            <div class="slot-cell"><div class="slot-reel-strip"><div class="slot-symbol-wrap">?</div></div></div>
+            <div class="slot-cell"><div class="slot-reel-strip"><div class="slot-symbol-wrap">?</div></div></div>
+            <div class="slot-cell"><div class="slot-reel-strip"><div class="slot-symbol-wrap">?</div></div></div>
+            <div class="slot-cell"><div class="slot-reel-strip"><div class="slot-symbol-wrap">?</div></div></div>
+            <div class="slot-cell"><div class="slot-reel-strip"><div class="slot-symbol-wrap">?</div></div></div>
+            <div class="slot-cell"><div class="slot-reel-strip"><div class="slot-symbol-wrap">?</div></div></div>
+            <svg class="slot-payline-svg" id="slot-payline-svg" viewBox="0 0 300 300" preserveAspectRatio="none"></svg>
+          </div>
+        </div>
+
+        <div class="slot-status-bar">
+          <p id="result" class="slot-result-text">Выберите ставку и нажмите «Крутить»</p>
+          <span class="muted tabular" id="slot-win-badge"></span>
+        </div>
+
+        <div class="slot-controls">
+          <div class="bet-row">
+            <label for="bet">Ставка:</label>
+            <input type="number" id="bet" value="{{ game_min_bet if game_min_bet else 10 }}" min="1" style="width:110px;">
+            <div class="bet-chips">
+              <button type="button" class="chip-btn" data-bet-set="10">10</button>
+              <button type="button" class="chip-btn" data-bet-set="25">25</button>
+              <button type="button" class="chip-btn" data-bet-set="50">50</button>
+              <button type="button" class="chip-btn" data-bet-set="100">100</button>
+              <button type="button" class="chip-btn" data-bet-mult="0.5">1/2</button>
+              <button type="button" class="chip-btn" data-bet-mult="2">×2</button>
+            </div>
+          </div>
+          <button id="spin-btn" class="btn btn-twitch btn-lg btn-full" type="button">Крутить барабан</button>
+        </div>
+      </section>
+
+      <aside class="card" style="margin-bottom:0;">
+        <div class="card-header">
+          <h2>Таблица выплат</h2>
+          <span class="badge">5 линий</span>
+        </div>
+        <div class="paytable-list" id="slot-paytable">
+          <div class="paytable-row" data-symbol="7">
+            <span class="paytable-symbol"><span class="paytable-icon"></span> Семёрка</span>
+            <span class="paytable-mult">×20</span>
+          </div>
+          <div class="paytable-row" data-symbol="⭐">
+            <span class="paytable-symbol"><span class="paytable-icon"></span> Звезда</span>
+            <span class="paytable-mult">×10</span>
+          </div>
+          <div class="paytable-row" data-symbol="🔔">
+            <span class="paytable-symbol"><span class="paytable-icon"></span> Колокол</span>
+            <span class="paytable-mult">×5</span>
+          </div>
+          <div class="paytable-row" data-symbol="🍋">
+            <span class="paytable-symbol"><span class="paytable-icon"></span> Лимон</span>
+            <span class="paytable-mult">×3</span>
+          </div>
+          <div class="paytable-row" data-symbol="🍒">
+            <span class="paytable-symbol"><span class="paytable-icon"></span> Вишня</span>
+            <span class="paytable-mult">×2</span>
+          </div>
+        </div>
+        <p class="muted" style="margin:14px 0 0;">Выигрышные линии: 3 горизонтали и 2 диагонали. Все расчёты выполняются на сервере.</p>
+      </aside>
+    </div>
   </div>
 
-  <div class="card">
-    <label>Ставка</label>
-    <input type="number" id="bet" value="{{ game_min_bet if game_min_bet else 10 }}" min="1">
-    <button id="spin-btn" class="btn">Крутить</button>
-    <div id="slot-grid" class="slot-grid">
-      <div class="slot-cell">?</div><div class="slot-cell">?</div><div class="slot-cell">?</div>
-      <div class="slot-cell">?</div><div class="slot-cell">?</div><div class="slot-cell">?</div>
-      <div class="slot-cell">?</div><div class="slot-cell">?</div><div class="slot-cell">?</div>
-    </div>
-    <p id="result"></p>
-  </div>
   <script>
     window.SLOTS_CONFIG = {
       spinUrl: "{{ url_for('games_api.slots_spin_route', slug=streamer.slug) }}",

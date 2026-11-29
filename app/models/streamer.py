@@ -26,10 +26,21 @@ class Streamer(db.Model):
     twitch_refresh_token_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
     token_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     custom_bonus_setting: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    banner_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    custom_avatar_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    theme_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
     user: Mapped["User"] = relationship("User", back_populates="streamer")
     currency: Mapped["Currency | None"] = relationship("Currency", back_populates="streamer", uselist=False)
+
+    @property
+    def effective_avatar_url(self) -> str | None:
+        if self.custom_avatar_url:
+            return self.custom_avatar_url
+        if self.user is not None:
+            return self.user.avatar_url
+        return None
 
 
 class ChannelModerator(db.Model):

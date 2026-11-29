@@ -1,0 +1,14 @@
+{% if channel_switcher %}
+  <div class="currency-switcher-wrap">
+    <label for="channel-currency-switcher" class="currency-switcher-label">Валюта / канал:</label>
+    <select id="channel-currency-switcher" class="currency-switcher-select"
+            onchange="if (this.value) window.location.href = this.value;">
+      {% for ch in channel_switcher %}
+        <option value="{{ url_for(switcher_endpoint, slug=ch.slug) }}"
+                {% if ch.slug == streamer.slug %}selected{% endif %}>
+          {{ ch.currency_symbol }} {{ ch.currency_name }} — {{ ch.display_name }} ({{ ch.balance }}){% if ch.is_live %} • LIVE{% endif %}
+        </option>
+      {% endfor %}
+    </select>
+  </div>
+{% endif %}

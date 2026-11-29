@@ -1,32 +1,81 @@
 {% extends "base.html" %}
-{% block title %}Блэкджек - {{ streamer.user.display_name or streamer.user.username }}{% endblock %}
+{% set display_title = streamer.user.display_name or streamer.user.username %}
+{% set switcher_endpoint = 'main.blackjack_page' %}
+{% block title %}Блэкджек — {{ display_title }}{% endblock %}
 {% block content %}
-  <div class="card">
-    <h1>Блэкджек</h1>
-    <p>Канал: {{ streamer.user.display_name or streamer.user.username }}</p>
-    <p>Баланс: <span id="balance">{{ wallet.balance }}</span> {{ currency.symbol if currency else '' }}</p>
-    <a class="btn" href="{{ url_for('main.streamer_page', slug=streamer.slug) }}">Назад</a>
-  </div>
+  <div class="channel-themed-page" style="{{ streamer_theme.css_vars }}">
+    <div class="game-shell-header">
+      <div class="game-title-group">
+        <a class="btn btn-ghost btn-sm" href="{{ url_for('main.streamer_page', slug=streamer.slug) }}">← Канал</a>
+        {% if streamer.effective_avatar_url %}
+          <img src="{{ streamer.effective_avatar_url }}" alt="{{ display_title }}" class="avatar" style="width:40px; height:40px;">
+        {% endif %}
+        <div>
+          <h1>Блэкджек • {{ display_title }}</h1>
+          <span class="muted">Тема: {{ streamer_theme.label }}</span>
+        </div>
+      </div>
+      <div class="game-hud-right">
+        {% include "partials/channel_switcher.html" %}
+        <span class="currency-chip tabular">Колода: <strong id="bj-deck-remaining">52</strong></span>
+        <span class="currency-chip tabular">Ставка: <strong id="bj-current-bet">0</strong></span>
+        <div class="hud-balance-pill">
+          <span class="muted">Баланс:</span>
+          <span id="balance">{{ wallet.balance }}</span>
+          <span style="color:var(--accent-hover);">{{ currency.symbol if currency else '' }}</span>
+        </div>
+      </div>
+    </div>
 
-  <div class="card">
-    <div class="bj-table">
-      <div>
-        <h3>Дилер: <span id="dealer-value">0</span></h3>
-        <div id="dealer-hand" class="bj-hand"></div>
+    <section class="bj-felt-table">
+      <div class="bj-table">
+        <div>
+          <div class="bj-zone-head">
+            <h3>Дилер <span id="dealer-value" class="bj-score-badge">0</span></h3>
+            <span class="muted" id="dealer-hint"></span>
+          </div>
+          <div id="dealer-hand" class="bj-hand"></div>
+        </div>
+
+        <div class="bj-felt-arc">BLACKJACK PAYS 3:2 • {{ display_title|upper }} TABLE</div>
+
+        <div>
+          <div class="bj-zone-head">
+            <h3>Игрок <span id="player-value" class="bj-score-badge">0</span></h3>
+            <span class="muted" id="player-hint"></span>
+          </div>
+          <div id="player-hand" class="bj-hand"></div>
+        </div>
       </div>
-      <div>
-        <h3>Игрок: <span id="player-value">0</span></h3>
-        <div id="player-hand" class="bj-hand"></div>
+    </section>
+
+    <section class="bj-controls-bar">
+      <div class="bj-result-banner" id="bj-result-banner">
+        <p id="result" style="margin:0;">Сделайте ставку и начните раздачу</p>
+        <span class="muted tabular" id="bj-status-sub"></span>
       </div>
-    </div>
-    <div class="bj-controls">
-      <input type="number" id="bet" value="10" min="1">
-      <button id="start-btn" class="btn">Начать</button>
-      <button id="hit-btn" class="btn" disabled>Ещё</button>
-      <button id="stand-btn" class="btn" disabled>Хватит</button>
-      <button id="double-btn" class="btn" disabled>Удвоить</button>
-    </div>
-    <p id="result"></p>
+
+      <div class="bj-controls">
+        <div class="inline-form">
+          <label for="bet">Ставка:</label>
+          <input type="number" id="bet" value="10" min="1" style="width:105px;">
+          <div class="bet-chips">
+            <button type="button" class="chip-btn" data-bj-bet="10">10</button>
+            <button type="button" class="chip-btn" data-bj-bet="25">25</button>
+            <button type="button" class="chip-btn" data-bj-bet="50">50</button>
+            <button type="button" class="chip-btn" data-bj-bet="100">100</button>
+            <button type="button" class="chip-btn" data-bj-bet="250">250</button>
+          </div>
+        </div>
+
+        <div class="inline-form" style="margin-left:auto;">
+          <button id="start-btn" class="btn btn-twitch" type="button">Раздать</button>
+          <button id="hit-btn" class="btn btn-primary" type="button" disabled>Ещё</button>
+          <button id="stand-btn" class="btn btn-secondary" type="button" disabled>Хватит</button>
+          <button id="double-btn" class="btn btn-warning" type="button" disabled>Удвоить</button>
+        </div>
+      </div>
+    </section>
   </div>
 
   <script>

@@ -10,6 +10,7 @@ def _bool(value, default=True):
 class BaseConfig:
     SECRET_KEY = os.environ.get("SECRET_KEY", "dev-secret-key-change-me")
     TOKEN_ENCRYPTION_KEY = os.environ.get("TOKEN_ENCRYPTION_KEY", "")
+    MAX_CONTENT_LENGTH = 8 * 1024 * 1024
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     CSRF_ENABLED = _bool(os.environ.get("CSRF_ENABLED"), True)
     DEV_AUTH_ENABLED = _bool(os.environ.get("DEV_AUTH_ENABLED"), True)

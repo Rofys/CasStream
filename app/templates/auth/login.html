@@ -1,17 +1,54 @@
 {% extends "base.html" %}
 {% block title %}Вход — CasStream{% endblock %}
 {% block content %}
-  <h1>Вход</h1>
-  <p>
-    <a class="btn" href="{{ url_for('auth.twitch_login') }}">Войти через Twitch</a>
-  </p>
-  {% if dev_auth_enabled %}
-    <h2>Dev-вход</h2>
-    <div class="dev-login">
-      <a class="btn" href="{{ url_for('auth.dev_login', role='admin') }}">Admin</a>
-      <a class="btn" href="{{ url_for('auth.dev_login', role='streamer') }}">Streamer</a>
-      <a class="btn" href="{{ url_for('auth.dev_login', role='mod') }}">Moderator</a>
-      <a class="btn" href="{{ url_for('auth.dev_login', role='viewer') }}">Viewer</a>
+  <div class="auth-wrapper">
+    <div class="auth-card">
+      <div class="auth-header">
+        <h1>Вход в CasStream</h1>
+        <p>Авторизуйтесь через Twitch, чтобы зарабатывать валюту каналов, открывать кейсы и играть в мини-игры.</p>
+      </div>
+
+      <a class="btn btn-twitch btn-lg btn-full" href="{{ url_for('auth.twitch_login') }}">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path d="M4.265 3L3 6.236v13.223h4.502V21l2.531.001 2.392-2.392h3.655l4.92-4.92V3H4.265zm15.043 9.985l-2.813 2.813h-4.502l-2.391 2.392v-2.392H5.813V4.688h13.495v8.297z"/>
+          <path d="M15.656 7.5h1.688v4.5h-1.688zM11.156 7.5h1.688v4.5h-1.688z"/>
+        </svg>
+        Войти через Twitch
+      </a>
+
+      <p class="muted" style="text-align:center; margin: 14px 0 0;">
+        Реальные деньги на платформе не используются.
+      </p>
+
+      {% if dev_auth_enabled %}
+        <div class="auth-divider">Dev-режим входа</div>
+        <div class="dev-login dev-login-grid">
+          <a class="dev-role-btn" href="{{ url_for('auth.dev_login', role='admin') }}">
+            <span class="dev-role-name">Admin</span>
+            <span class="dev-role-desc">Инвайты, игры, аудит</span>
+          </a>
+          <a class="dev-role-btn" href="{{ url_for('auth.dev_login', role='viewer') }}">
+            <span class="dev-role-name">Viewer</span>
+            <span class="dev-role-desc">Кошельки, игры, кейсы</span>
+          </a>
+          <a class="dev-role-btn" href="{{ url_for('auth.dev_login', role='mod') }}">
+            <span class="dev-role-name">Moderator</span>
+            <span class="dev-role-desc">Очередь выдачи, баланс</span>
+          </a>
+          <a class="dev-role-btn" href="{{ url_for('auth.dev_login', role='streamer') }}">
+            <span class="dev-role-name">Streamer</span>
+            <span class="dev-role-desc">Базовый аккаунт</span>
+          </a>
+          <a class="dev-role-btn dev-role-accent" href="{{ url_for('auth.dev_login', role='streamer2') }}">
+            <span class="dev-role-name">NeonFox (LIVE)</span>
+            <span class="dev-role-desc">Стример 2 • FoxCoin 🦊</span>
+          </a>
+          <a class="dev-role-btn dev-role-emerald" href="{{ url_for('auth.dev_login', role='streamer3') }}">
+            <span class="dev-role-name">CyberWolf</span>
+            <span class="dev-role-desc">Стример 3 • WolfBit ⚡</span>
+          </a>
+        </div>
+      {% endif %}
     </div>
-  {% endif %}
+  </div>
 {% endblock %}

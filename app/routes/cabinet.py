@@ -15,7 +15,9 @@ from app.services.case_service import (
 from app.services.auth_service import get_current_user
 from app.services.economy_service import get_user_wallets, get_wallet_transactions
 from app.services.invite_service import InviteError, create_invite, redeem_invite
-from app.services.streamer_service import update_streamer_profile
+from app.services.streamer_service import update_streamer_appearance, update_streamer_profile
+from app.utils.themes import SLOTS_SKINS, THEME_PRESETS, build_streamer_theme
+from app.utils.uploads import UploadValidationError, save_streamer_image
 from app.services.moderation_service import (
     add_moderator,
     remove_moderator,
@@ -107,6 +109,11 @@ def index():
         currency = Currency.query.filter_by(streamer_id=streamer.id).first()
 
     inventories = UserInventory.query.filter_by(user_id=user.id).order_by(UserInventory.created_at.desc()).all()
+    inventory_streamers = {}
+    if inventories:
+        inv_streamer_ids = {inv.streamer_id for inv in inventories}
+        for st in Streamer.query.filter(Streamer.id.in_(inv_streamer_ids)).all():
+            inventory_streamers[st.id] = st
 
     streamer_cases = []
     redemption_requests = []
@@ -127,7 +134,7 @@ def index():
             "wallet": item["wallet"],
             "streamer": item["streamer"],
             "currency": item["currency"],
-            "transactions": get_wallet_transactions(item["wallet"].id),
+            "transactions": get_wallet_transactions(item["wallet"].id, limit=50),
         })
 
     invite_codes = []
@@ -179,6 +186,7 @@ def index():
         wallet_data=wallet_data,
         game_configs=game_configs,
         inventories=inventories,
+        inventory_streamers=inventory_streamers,
         streamer_cases=streamer_cases,
         redemption_requests=redemption_requests,
         prize_templates=prize_templates,
@@ -192,7 +200,55 @@ def index():
         reward_mappings=reward_mappings,
         twitch_connected=twitch_connected,
         fetched_twitch_rewards=fetched_twitch_rewards,
+        theme_presets=THEME_PRESETS,
+        slots_skins=SLOTS_SKINS,
+        streamer_theme=build_streamer_theme(streamer),
     )
+
+
+@cabinet_bp.route("/streamer/appearance", methods=["POST"])
+@login_required
+@streamer_required
+def update_appearance_route():
+    user = get_current_user()
+    streamer = Streamer.query.filter_by(user_id=user.id, is_active=True).first()
+    if streamer is None:
+        flash("Канал не найден", "error")
+        return redirect(url_for("cabinet.index", tab="streamer"))
+
+    preset = request.form.get("theme_preset")
+    accent_color = request.form.get("accent_color")
+    slots_skin = request.form.get("slots_skin")
+    reset_avatar = request.form.get("reset_avatar") == "1"
+    remove_banner = request.form.get("remove_banner") == "1"
+
+    new_avatar_url = None
+    new_banner_url = None
+    try:
+        avatar_file = request.files.get("avatar_file")
+        if avatar_file and avatar_file.filename:
+            new_avatar_url = save_streamer_image(avatar_file, "avatar")
+        banner_file = request.files.get("banner_file")
+        if banner_file and banner_file.filename:
+            new_banner_url = save_streamer_image(banner_file, "banner")
+
+        update_streamer_appearance(
+            streamer,
+            preset=preset,
+            accent_color=accent_color,
+            slots_skin=slots_skin,
+            new_avatar_url=new_avatar_url,
+            reset_avatar=reset_avatar,
+            new_banner_url=new_banner_url,
+            remove_banner=remove_banner,
+        )
+    except UploadValidationError as exc:
+        flash(str(exc), "error")
+    except Exception:
+        flash("Не удалось обновить оформление канала", "error")
+    else:
+        flash("Оформление канала сохранено", "success")
+    return redirect(url_for("cabinet.index", tab="streamer"))
 
 
 @cabinet_bp.route("/cases/create", methods=["POST"])
