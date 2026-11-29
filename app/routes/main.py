@@ -1,8 +1,10 @@
 from flask import Blueprint, abort, current_app, jsonify, redirect, render_template, request, url_for
 from sqlalchemy import or_, text
+from sqlalchemy.orm import joinedload
 
 from app import db
 from app.models import Case, Streamer, User, UserInventory, Wallet
+from app.services.alert_service import verify_overlay_token
 from app.services.auth_service import get_current_user
 from app.services.case_service import get_case_items_with_chances
 from app.services.economy_service import get_or_create_wallet
@@ -13,13 +15,27 @@ from app.utils.themes import build_streamer_theme
 main_bp = Blueprint("main", __name__)
 
 
-def _twitch_embed_parent() -> str:
-    host = (request.host or "127.0.0.1").split(":")[0].strip()
-    return host or "127.0.0.1"
+def _twitch_embed_parents() -> list[str]:
+    configured = (current_app.config.get("TWITCH_EMBED_PARENTS") or "").strip()
+    parents = []
+    if configured:
+        for part in configured.split(","):
+            host = part.strip().split(":")[0].strip()
+            if host and host not in parents:
+                parents.append(host)
+    if not parents:
+        host = (request.host or "127.0.0.1").split(":")[0].strip() or "127.0.0.1"
+        parents.append(host)
+    return parents
 
 
 def _channel_switcher_data(user) -> list[dict]:
-    streamers = Streamer.query.filter_by(is_active=True).order_by(Streamer.is_live.desc(), Streamer.slug.asc()).all()
+    streamers = (
+        Streamer.query.options(joinedload(Streamer.user), joinedload(Streamer.currency))
+        .filter_by(is_active=True)
+        .order_by(Streamer.is_live.desc(), Streamer.slug.asc())
+        .all()
+    )
     balances = {}
     if user is not None:
         for w in Wallet.query.filter_by(user_id=user.id).all():
@@ -57,7 +73,10 @@ def index():
     q = (request.args.get("q") or "").strip()
     live_only = request.args.get("live") == "1"
 
-    base_active = Streamer.query.filter_by(is_active=True)
+    base_active = Streamer.query.options(
+        joinedload(Streamer.user),
+        joinedload(Streamer.currency),
+    ).filter_by(is_active=True)
     all_active = base_active.order_by(Streamer.is_live.desc(), Streamer.slug.asc()).all()
 
     query = base_active
@@ -154,6 +173,7 @@ def streamer_page(slug):
             })
     dev_auth_enabled = bool(current_app.config.get("DEV_AUTH_ENABLED", False))
 
+    embed_parents = _twitch_embed_parents()
     return render_template(
         "main/streamer_page.html",
         streamer=streamer,
@@ -164,7 +184,25 @@ def streamer_page(slug):
         social_buttons=social_buttons,
         dev_auth_enabled=dev_auth_enabled,
         streamer_theme=build_streamer_theme(streamer),
-        embed_parent=_twitch_embed_parent(),
+        embed_parent=embed_parents[0],
+        embed_parents=embed_parents,
+    )
+
+
+@main_bp.route("/overlay/<slug>")
+def overlay_page(slug):
+    streamer = Streamer.query.filter_by(slug=slug, is_active=True).first()
+    if streamer is None:
+        abort(404)
+    token = request.args.get("token")
+    if not verify_overlay_token(streamer, token):
+        abort(403)
+    events_url = url_for("live_api.overlay_events", slug=streamer.slug, token=token)
+    return render_template(
+        "main/overlay.html",
+        streamer=streamer,
+        streamer_theme=build_streamer_theme(streamer),
+        events_url=events_url,
     )
 
 

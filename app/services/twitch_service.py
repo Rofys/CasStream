@@ -9,6 +9,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app import db
 from app.models import AuditLog, Streamer, TwitchEventLog, TwitchRewardMapping, User
+from app.services.alert_service import emit_stream_alert
 from app.services.economy_service import change_balance, get_or_create_wallet
 from app.utils.crypto import TokenCryptoError, decrypt_token, encrypt_token
 
@@ -649,6 +650,18 @@ def process_eventsub_message(headers, raw_body):
             "twitch_reward_id": reward_id,
             "reward_title": reason_title,
         },
+        commit=False,
+    )
+
+    emit_stream_alert(
+        streamer_id=streamer.id,
+        alert_type="twitch_redeem",
+        title=f"{reason_title} (+{mapping.currency_amount})",
+        subtitle="Баллы канала Twitch",
+        rarity="rare",
+        amount=mapping.currency_amount,
+        actor_name=viewer.display_name or viewer.username,
+        commit=False,
     )
 
     db.session.add(

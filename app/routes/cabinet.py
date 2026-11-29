@@ -1,7 +1,9 @@
 from flask import Blueprint, flash, redirect, render_template, request, session, url_for
+from sqlalchemy.orm import joinedload
 
 from app import db
 from app.models import AuditLog, Streamer, Currency, InviteCode, User, GameConfig, Case, CaseItem, UserInventory, RedemptionRequest, PrizeTemplate, ChannelModerator
+from app.services.alert_service import emit_stream_alert, ensure_overlay_token
 from app.services.case_service import (
     create_case,
     toggle_case,
@@ -16,9 +18,9 @@ from app.services.auth_service import get_current_user
 from app.services.economy_service import get_user_wallets, get_wallet_transactions
 from app.services.invite_service import InviteError, create_invite, redeem_invite
 from app.services.streamer_service import update_streamer_appearance, update_streamer_profile
-from app.utils.audit_format import format_audit_entries
+from app.utils.audit_format import ACTION_META, format_audit_entries
 from app.utils.themes import SLOTS_SKINS, THEME_PRESETS, build_streamer_theme
-from app.utils.uploads import UploadValidationError, save_streamer_image
+from app.utils.uploads import UploadValidationError, remove_uploaded_image, save_streamer_image
 from app.services.moderation_service import (
     add_moderator,
     remove_moderator,
@@ -47,12 +49,16 @@ def index():
     streamer = Streamer.query.filter_by(user_id=user.id).first()
 
     tab = (request.args.get("tab") or request.form.get("tab") or "viewer").strip()
-    moderator_streamers = []
     mod_rows = ChannelModerator.query.filter_by(user_id=user.id).all()
-    for mod in mod_rows:
-        st = Streamer.query.filter_by(id=mod.streamer_id).first()
-        if st is not None and st not in moderator_streamers:
-            moderator_streamers.append(st)
+    mod_streamer_ids = [m.streamer_id for m in mod_rows]
+    moderator_streamers = (
+        Streamer.query.options(joinedload(Streamer.user))
+        .filter(Streamer.id.in_(mod_streamer_ids))
+        .order_by(Streamer.slug.asc())
+        .all()
+        if mod_streamer_ids
+        else []
+    )
     # admins can also moderate any streamer? keep own list only
 
     available_tabs = ["viewer", "inventory"]
@@ -115,7 +121,7 @@ def index():
     inventory_redemptions = {}
     if inventories:
         inv_streamer_ids = {inv.streamer_id for inv in inventories}
-        for st in Streamer.query.filter(Streamer.id.in_(inv_streamer_ids)).all():
+        for st in Streamer.query.options(joinedload(Streamer.user)).filter(Streamer.id.in_(inv_streamer_ids)).all():
             inventory_streamers[st.id] = st
         inv_ids = [inv.id for inv in inventories]
         for req in RedemptionRequest.query.filter(RedemptionRequest.inventory_id.in_(inv_ids)).all():
@@ -123,14 +129,42 @@ def index():
 
     streamer_cases = []
     redemption_requests = []
+    redemption_archive = []
     if streamer is not None:
         streamer_cases = [
             {"case": c, "case_items": get_case_items_with_chances(c.id)}
             for c in Case.query.filter_by(streamer_id=streamer.id).order_by(Case.id.desc()).all()
         ]
-        redemption_requests = RedemptionRequest.query.filter_by(streamer_id=streamer.id, status="pending").order_by(RedemptionRequest.created_at.desc()).all()
+        redemption_requests = (
+            RedemptionRequest.query.options(joinedload(RedemptionRequest.inventory_item))
+            .filter_by(streamer_id=streamer.id, status="pending")
+            .order_by(RedemptionRequest.created_at.desc())
+            .all()
+        )
+        redemption_archive = (
+            RedemptionRequest.query.options(joinedload(RedemptionRequest.inventory_item))
+            .filter(
+                RedemptionRequest.streamer_id == streamer.id,
+                RedemptionRequest.status.in_(["completed", "rejected"]),
+            )
+            .order_by(RedemptionRequest.processed_at.desc(), RedemptionRequest.id.desc())
+            .limit(30)
+            .all()
+        )
     elif user.global_role == "admin":
-        redemption_requests = RedemptionRequest.query.filter_by(status="pending").order_by(RedemptionRequest.created_at.desc()).all()
+        redemption_requests = (
+            RedemptionRequest.query.options(joinedload(RedemptionRequest.inventory_item))
+            .filter_by(status="pending")
+            .order_by(RedemptionRequest.created_at.desc())
+            .all()
+        )
+        redemption_archive = (
+            RedemptionRequest.query.options(joinedload(RedemptionRequest.inventory_item))
+            .filter(RedemptionRequest.status.in_(["completed", "rejected"]))
+            .order_by(RedemptionRequest.processed_at.desc(), RedemptionRequest.id.desc())
+            .limit(30)
+            .all()
+        )
 
     prize_templates = PrizeTemplate.query.order_by(PrizeTemplate.id.asc()).all()
 
@@ -157,9 +191,12 @@ def index():
     moderators = []
     if streamer is not None:
         mods = ChannelModerator.query.filter_by(streamer_id=streamer.id).all()
+        mod_user_ids = [m.user_id for m in mods]
+        mod_users = {
+            u.id: u for u in User.query.filter(User.id.in_(mod_user_ids)).all()
+        } if mod_user_ids else {}
         for m in mods:
-            mu = db.session.get(User, m.user_id)
-            moderators.append({"mod": m, "user": mu})
+            moderators.append({"mod": m, "user": mod_users.get(m.user_id)})
 
     selected_mod_streamer = None
     if moderator_streamers:
@@ -173,14 +210,81 @@ def index():
             selected_mod_streamer = moderator_streamers[0]
 
     mod_redemption_requests = []
+    mod_redemption_archive = []
     if selected_mod_streamer is not None:
-        mod_redemption_requests = RedemptionRequest.query.filter_by(streamer_id=selected_mod_streamer.id, status="pending").order_by(RedemptionRequest.created_at.desc()).all()
+        mod_redemption_requests = (
+            RedemptionRequest.query.options(joinedload(RedemptionRequest.inventory_item))
+            .filter_by(streamer_id=selected_mod_streamer.id, status="pending")
+            .order_by(RedemptionRequest.created_at.desc())
+            .all()
+        )
+        mod_redemption_archive = (
+            RedemptionRequest.query.options(joinedload(RedemptionRequest.inventory_item))
+            .filter(
+                RedemptionRequest.streamer_id == selected_mod_streamer.id,
+                RedemptionRequest.status.in_(["completed", "rejected"]),
+            )
+            .order_by(RedemptionRequest.processed_at.desc(), RedemptionRequest.id.desc())
+            .limit(30)
+            .all()
+        )
 
-    audit_logs = get_audit_logs(user, streamer_id=(streamer.id if streamer is not None else None), limit=50)
-    audit_entries = format_audit_entries(audit_logs)
+    redemption_user_ids = set()
+    for req in redemption_requests + redemption_archive + mod_redemption_requests + mod_redemption_archive:
+        redemption_user_ids.add(req.user_id)
+        if req.processed_by_id:
+            redemption_user_ids.add(req.processed_by_id)
+    redemption_users = (
+        {u.id: u for u in User.query.filter(User.id.in_(redemption_user_ids)).all()}
+        if redemption_user_ids
+        else {}
+    )
+
+    streamer_audit_logs = (
+        AuditLog.query.filter_by(streamer_id=streamer.id)
+        .order_by(AuditLog.created_at.desc())
+        .limit(50)
+        .all()
+        if streamer is not None
+        else []
+    )
+    streamer_audit_entries = format_audit_entries(streamer_audit_logs)
+
+    audit_action_filter = (request.args.get("audit_action") or "").strip()
+    try:
+        audit_page = max(1, int(request.args.get("audit_page") or 1))
+    except (TypeError, ValueError):
+        audit_page = 1
+    audit_per_page = 25
+    admin_audit_logs = []
+    admin_audit_total = 0
+    admin_audit_pages = 1
+    if user.global_role == "admin":
+        audit_q = AuditLog.query
+        if audit_action_filter:
+            audit_q = audit_q.filter(AuditLog.action == audit_action_filter)
+        admin_audit_total = audit_q.count()
+        admin_audit_pages = max(1, (admin_audit_total + audit_per_page - 1) // audit_per_page)
+        if audit_page > admin_audit_pages:
+            audit_page = admin_audit_pages
+        admin_audit_logs = (
+            audit_q.order_by(AuditLog.created_at.desc())
+            .offset((audit_page - 1) * audit_per_page)
+            .limit(audit_per_page)
+            .all()
+        )
+    admin_audit_entries = format_audit_entries(admin_audit_logs)
+
+    audit_logs = admin_audit_logs if tab == "admin" else streamer_audit_logs
+    audit_entries = admin_audit_entries if tab == "admin" else streamer_audit_entries
     reward_mappings = list_reward_mappings(streamer.id) if streamer is not None else []
     twitch_connected = bool(streamer is not None and streamer.twitch_access_token_enc)
     fetched_twitch_rewards = session.get("twitch_fetched_rewards", []) if streamer is not None else []
+    overlay_url = (
+        url_for("main.overlay_page", slug=streamer.slug, token=streamer.overlay_token, _external=True)
+        if streamer is not None and streamer.overlay_token
+        else None
+    )
 
     return render_template(
         "cabinet/index.html",
@@ -198,22 +302,71 @@ def index():
         inventory_redemptions=inventory_redemptions,
         streamer_cases=streamer_cases,
         redemption_requests=redemption_requests,
+        redemption_archive=redemption_archive,
+        redemption_users=redemption_users,
         prize_templates=prize_templates,
         tab=tab,
         available_tabs=available_tabs,
         moderator_streamers=moderator_streamers,
         selected_mod_streamer=selected_mod_streamer,
         mod_redemption_requests=mod_redemption_requests,
+        mod_redemption_archive=mod_redemption_archive,
         moderators=moderators,
         audit_logs=audit_logs,
         audit_entries=audit_entries,
+        streamer_audit_entries=streamer_audit_entries,
+        admin_audit_entries=admin_audit_entries,
+        audit_action_filter=audit_action_filter,
+        audit_page=audit_page,
+        audit_pages=admin_audit_pages,
+        audit_total=admin_audit_total,
+        audit_action_choices=sorted(ACTION_META.items(), key=lambda item: item[1][0]),
         reward_mappings=reward_mappings,
         twitch_connected=twitch_connected,
         fetched_twitch_rewards=fetched_twitch_rewards,
         theme_presets=THEME_PRESETS,
         slots_skins=SLOTS_SKINS,
         streamer_theme=build_streamer_theme(streamer),
+        overlay_url=overlay_url,
     )
+
+
+@cabinet_bp.route("/streamer/overlay-token", methods=["POST"])
+@login_required
+@streamer_required
+def manage_overlay_token_route():
+    user = get_current_user()
+    streamer = Streamer.query.filter_by(user_id=user.id, is_active=True).first()
+    if streamer is None:
+        flash("Канал не найден", "error")
+        return redirect(url_for("cabinet.index", tab="streamer"))
+    regenerate = request.form.get("regenerate") == "1" or bool(streamer.overlay_token)
+    ensure_overlay_token(streamer, regenerate=regenerate, commit=True)
+    flash("OBS-ссылка оверлея обновлена", "success")
+    return redirect(url_for("cabinet.index", tab="streamer"))
+
+
+@cabinet_bp.route("/streamer/overlay-test", methods=["POST"])
+@login_required
+@streamer_required
+def test_overlay_alert_route():
+    user = get_current_user()
+    streamer = Streamer.query.filter_by(user_id=user.id, is_active=True).first()
+    if streamer is None:
+        flash("Канал не найден", "error")
+        return redirect(url_for("cabinet.index", tab="streamer"))
+    ensure_overlay_token(streamer, regenerate=False, commit=False)
+    emit_stream_alert(
+        streamer_id=streamer.id,
+        alert_type="test",
+        title="Тестовое уведомление OBS!",
+        subtitle=f"Канал @{streamer.slug} подключён к оверлею",
+        rarity="epic",
+        actor_name=user.display_name or user.username,
+        commit=True,
+    )
+    flash("Тестовый алерт отправлен в OBS-оверлей", "success")
+    return redirect(url_for("cabinet.index", tab="streamer"))
 
 
 @cabinet_bp.route("/streamer/appearance", methods=["POST"])
@@ -253,8 +406,12 @@ def update_appearance_route():
             remove_banner=remove_banner,
         )
     except UploadValidationError as exc:
+        remove_uploaded_image(new_avatar_url)
+        remove_uploaded_image(new_banner_url)
         flash(str(exc), "error")
     except Exception:
+        remove_uploaded_image(new_avatar_url)
+        remove_uploaded_image(new_banner_url)
         flash("Не удалось обновить оформление канала", "error")
     else:
         flash("Оформление канала сохранено", "success")

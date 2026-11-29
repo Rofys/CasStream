@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 
 from app import db
 from app.models import GameConfig, BlackjackSession
+from app.services.alert_service import emit_stream_alert
 from app.services.economy_service import change_balance, InsufficientFundsError, get_or_create_wallet
 
 
@@ -65,10 +66,13 @@ def is_blackjack(hand):
     return len(hand or []) == 2 and hand_value(hand) == 21
 
 
-def _get_active_session(user_id, streamer_id):
-    return BlackjackSession.query.filter_by(
+def _get_active_session(user_id, streamer_id, for_update=False):
+    query = BlackjackSession.query.filter_by(
         user_id=user_id, streamer_id=streamer_id, status="active"
-    ).first()
+    )
+    if for_update:
+        query = query.with_for_update()
+    return query.first()
 
 
 def _serialize(session, reveal=False):
@@ -114,50 +118,65 @@ def start_game(user_id, streamer_id, bet_amount):
     if bet < cfg.min_bet or bet > cfg.max_bet:
         raise InvalidBetError(f"Ставка должна быть от {cfg.min_bet} до {cfg.max_bet}")
 
-    if _get_active_session(user_id, streamer_id) is not None:
-        raise ActiveSessionExistsError("Уже есть активная партия")
+    try:
+        if _get_active_session(user_id, streamer_id, for_update=True) is not None:
+            raise ActiveSessionExistsError("Уже есть активная партия")
 
-    change_balance(user_id, streamer_id, -bet, "bj_bet")
+        change_balance(user_id, streamer_id, -bet, "bj_bet", commit=False)
 
-    deck = _new_deck()
-    player = [deck.pop(), deck.pop()]
-    dealer = [deck.pop(), deck.pop()]
+        deck = _new_deck()
+        player = [deck.pop(), deck.pop()]
+        dealer = [deck.pop(), deck.pop()]
 
-    session = BlackjackSession(
-        user_id=user_id,
-        streamer_id=streamer_id,
-        bet_amount=bet,
-        deck_json=deck,
-        player_hand_json=player,
-        dealer_hand_json=dealer,
-        status="active",
-    )
-    db.session.add(session)
-    db.session.commit()
+        session = BlackjackSession(
+            user_id=user_id,
+            streamer_id=streamer_id,
+            bet_amount=bet,
+            deck_json=deck,
+            player_hand_json=player,
+            dealer_hand_json=dealer,
+            status="active",
+        )
+        db.session.add(session)
 
-    # immediate dealer blackjack check / player blackjack
-    player_bj = is_blackjack(player)
-    dealer_bj = is_blackjack(dealer)
+        # immediate dealer blackjack check / player blackjack
+        player_bj = is_blackjack(player)
+        dealer_bj = is_blackjack(dealer)
+        reveal = False
 
-    if player_bj or dealer_bj:
-        if player_bj and dealer_bj:
-            session.status = "push"
-            change_balance(user_id, streamer_id, bet, "bj_refund")
-        elif player_bj:
-            session.status = "blackjack"
-            payout = int(bet * 2.5)
-            change_balance(user_id, streamer_id, payout, "bj_win")
-        else:
-            session.status = "lost"
-        session.updated_at = datetime.now(timezone.utc)
+        if player_bj or dealer_bj:
+            reveal = True
+            if player_bj and dealer_bj:
+                session.status = "push"
+                change_balance(user_id, streamer_id, bet, "bj_refund", commit=False)
+            elif player_bj:
+                session.status = "blackjack"
+                payout = int(bet * 2.5)
+                change_balance(user_id, streamer_id, payout, "bj_win", commit=False)
+                emit_stream_alert(
+                    streamer_id=streamer_id,
+                    alert_type="game_win",
+                    title=f"BLACKJACK! +{payout}",
+                    subtitle=f"Ставка {bet} • Блэкджек",
+                    rarity="epic",
+                    amount=payout,
+                    actor_id=user_id,
+                    commit=False,
+                )
+            else:
+                session.status = "lost"
+            session.updated_at = datetime.now(timezone.utc)
+
         db.session.commit()
-        return _serialize(session, reveal=True)
+    except Exception:
+        db.session.rollback()
+        raise
 
-    return _serialize(session, reveal=False)
+    return _serialize(session, reveal=reveal)
 
 
 def hit(user_id, streamer_id):
-    session = _get_active_session(user_id, streamer_id)
+    session = _get_active_session(user_id, streamer_id, for_update=True)
     if session is None:
         raise NoActiveSessionError("Нет активной партии")
 
@@ -181,76 +200,96 @@ def hit(user_id, streamer_id):
 
 
 def stand(user_id, streamer_id):
-    session = _get_active_session(user_id, streamer_id)
-    if session is None:
-        raise NoActiveSessionError("Нет активной партии")
+    try:
+        session = _get_active_session(user_id, streamer_id, for_update=True)
+        if session is None:
+            raise NoActiveSessionError("Нет активной партии")
 
-    deck = list(session.deck_json or [])
-    dealer = list(session.dealer_hand_json or [])
-    while hand_value(dealer) < 17 and deck:
-        dealer.append(deck.pop())
-    session.deck_json = deck
-    session.dealer_hand_json = dealer
-    session.updated_at = datetime.now(timezone.utc)
+        deck = list(session.deck_json or [])
+        dealer = list(session.dealer_hand_json or [])
+        while hand_value(dealer) < 17 and deck:
+            dealer.append(deck.pop())
+        session.deck_json = deck
+        session.dealer_hand_json = dealer
+        session.updated_at = datetime.now(timezone.utc)
 
-    player_val = hand_value(session.player_hand_json or [])
-    dealer_val = hand_value(dealer)
+        player_val = hand_value(session.player_hand_json or [])
+        dealer_val = hand_value(dealer)
 
-    if dealer_val > 21 or player_val > dealer_val:
-        session.status = "won"
-        change_balance(user_id, streamer_id, session.bet_amount * 2, "bj_win")
-    elif player_val == dealer_val:
-        session.status = "push"
-        change_balance(user_id, streamer_id, session.bet_amount, "bj_refund")
-    else:
-        session.status = "lost"
+        if dealer_val > 21 or player_val > dealer_val:
+            session.status = "won"
+            change_balance(user_id, streamer_id, session.bet_amount * 2, "bj_win", commit=False)
+        elif player_val == dealer_val:
+            session.status = "push"
+            change_balance(user_id, streamer_id, session.bet_amount, "bj_refund", commit=False)
+        else:
+            session.status = "lost"
 
-    db.session.commit()
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        raise
     return _serialize(session, reveal=True)
 
 
 def double(user_id, streamer_id):
-    session = _get_active_session(user_id, streamer_id)
-    if session is None:
-        raise NoActiveSessionError("Нет активной партии")
-    player = list(session.player_hand_json or [])
-    if len(player) != 2:
-        raise InvalidBetError("Удвоение доступно только с двумя картами")
+    try:
+        session = _get_active_session(user_id, streamer_id, for_update=True)
+        if session is None:
+            raise NoActiveSessionError("Нет активной партии")
+        player = list(session.player_hand_json or [])
+        if len(player) != 2:
+            raise InvalidBetError("Удвоение доступно только с двумя картами")
 
-    bet = session.bet_amount
-    change_balance(user_id, streamer_id, -bet, "bj_bet")
-    session.bet_amount = bet * 2
+        bet = session.bet_amount
+        change_balance(user_id, streamer_id, -bet, "bj_bet", commit=False)
+        session.bet_amount = bet * 2
 
-    deck = list(session.deck_json or [])
-    if not deck:
-        raise GameConfigError("Колода пуста")
-    player.append(deck.pop())
-    session.deck_json = deck
-    session.player_hand_json = player
-    session.updated_at = datetime.now(timezone.utc)
+        deck = list(session.deck_json or [])
+        if not deck:
+            raise GameConfigError("Колода пуста")
+        player.append(deck.pop())
+        session.deck_json = deck
+        session.player_hand_json = player
+        session.updated_at = datetime.now(timezone.utc)
 
-    if hand_value(player) > 21:
-        session.status = "lost"
+        if hand_value(player) > 21:
+            session.status = "lost"
+            db.session.commit()
+            return _serialize(session, reveal=False)
+
+        # otherwise stand logic with doubled bet
+        dealer = list(session.dealer_hand_json or [])
+        while hand_value(dealer) < 17 and deck:
+            dealer.append(deck.pop())
+        session.deck_json = deck
+        session.dealer_hand_json = dealer
+
+        player_val = hand_value(player)
+        dealer_val = hand_value(dealer)
+        if dealer_val > 21 or player_val > dealer_val:
+            session.status = "won"
+            payout = session.bet_amount * 2
+            change_balance(user_id, streamer_id, payout, "bj_win", commit=False)
+            if payout >= 500:
+                emit_stream_alert(
+                    streamer_id=streamer_id,
+                    alert_type="game_win",
+                    title=f"Удвоение в Блэкджеке! +{payout}",
+                    subtitle=f"Ставка {session.bet_amount}",
+                    rarity="rare",
+                    amount=payout,
+                    actor_id=user_id,
+                    commit=False,
+                )
+        elif player_val == dealer_val:
+            session.status = "push"
+            change_balance(user_id, streamer_id, session.bet_amount, "bj_refund", commit=False)
+        else:
+            session.status = "lost"
+
         db.session.commit()
-        return _serialize(session, reveal=False)
-
-    # otherwise stand logic with doubled bet
-    dealer = list(session.dealer_hand_json or [])
-    while hand_value(dealer) < 17 and deck:
-        dealer.append(deck.pop())
-    session.deck_json = deck
-    session.dealer_hand_json = dealer
-
-    player_val = hand_value(player)
-    dealer_val = hand_value(dealer)
-    if dealer_val > 21 or player_val > dealer_val:
-        session.status = "won"
-        change_balance(user_id, streamer_id, session.bet_amount * 2, "bj_win")
-    elif player_val == dealer_val:
-        session.status = "push"
-        change_balance(user_id, streamer_id, session.bet_amount, "bj_refund")
-    else:
-        session.status = "lost"
-
-    db.session.commit()
+    except Exception:
+        db.session.rollback()
+        raise
     return _serialize(session, reveal=True)

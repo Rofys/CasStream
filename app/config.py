@@ -19,8 +19,10 @@ class BaseConfig:
     TWITCH_REDIRECT_URI = os.environ.get("TWITCH_REDIRECT_URI", "http://localhost:5000/auth/twitch/callback")
     TWITCH_EVENTSUB_SECRET = os.environ.get("TWITCH_EVENTSUB_SECRET", "")
     TWITCH_EVENTSUB_CALLBACK_URL = os.environ.get("TWITCH_EVENTSUB_CALLBACK_URL", "")
+    TWITCH_EMBED_PARENTS = os.environ.get("TWITCH_EMBED_PARENTS", "")
     TWITCH_WORKER_INTERVAL = int(os.environ.get("TWITCH_WORKER_INTERVAL", "60"))
     ENABLE_BACKGROUND_WORKER = _bool(os.environ.get("ENABLE_BACKGROUND_WORKER"), False)
+    USE_PROXY_FIX = _bool(os.environ.get("USE_PROXY_FIX"), False)
 
 
 class DevelopmentConfig(BaseConfig):
@@ -39,3 +41,4 @@ class ProductionConfig(BaseConfig):
     DEBUG = False
     SQLALCHEMY_DATABASE_URI = os.environ.get("DATABASE_URL")
     DEV_AUTH_ENABLED = _bool(os.environ.get("DEV_AUTH_ENABLED"), False)
+    USE_PROXY_FIX = _bool(os.environ.get("USE_PROXY_FIX"), True)

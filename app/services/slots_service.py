@@ -2,6 +2,7 @@ import random
 
 from app import db
 from app.models import GameConfig
+from app.services.alert_service import emit_stream_alert
 from app.services.economy_service import change_balance, InsufficientFundsError, get_or_create_wallet
 
 PAYLINES = [
@@ -110,69 +111,86 @@ def spin(user_id, streamer_id, bet_amount):
     if bet < cfg.min_bet or bet > cfg.max_bet:
         raise InvalidBetError(f"Ставка должна быть от {cfg.min_bet} до {cfg.max_bet}")
 
-    change_balance(user_id, streamer_id, -bet, "slot_bet")
+    try:
+        wallet, _ = change_balance(user_id, streamer_id, -bet, "slot_bet", commit=False)
 
-    rng = random.SystemRandom()
-    weights = _symbol_weights(cfg)
-    symbols = [s for s, _ in weights]
-    w = [wt for _, wt in weights]
-    payouts = _payouts(cfg)
-    win_chance = _win_chance(cfg)
+        rng = random.SystemRandom()
+        weights = _symbol_weights(cfg)
+        symbols = [s for s, _ in weights]
+        w = [wt for _, wt in weights]
+        payouts = _payouts(cfg)
+        win_chance = _win_chance(cfg)
 
-    rows = 3
-    cols = 3
-    is_win = rng.uniform(0, 100) < win_chance
+        rows = 3
+        cols = 3
+        is_win = rng.uniform(0, 100) < win_chance
 
-    if is_win:
-        win_symbol = rng.choices(symbols, weights=w, k=1)[0]
-        win_line = rng.choice(PAYLINES)
-        grid = [[rng.choices(symbols, weights=w, k=1)[0] for _ in range(cols)] for _ in range(rows)]
-        for r, c in win_line:
-            grid[r][c] = win_symbol
-    else:
-        grid = [[rng.choices(symbols, weights=w, k=1)[0] for _ in range(cols)] for _ in range(rows)]
-        # ensure no 5 payline has 3 identical symbols
-        attempts = 0
-        while attempts < 100:
-            bad = False
-            for line in PAYLINES:
-                line_symbols = [grid[r][c] for r, c in line]
-                if len(set(line_symbols)) == 1:
-                    bad = True
-                    r, c = line[0]
-                    # replace with a different symbol
-                    other = rng.choice([s for s in symbols if s != grid[r][c]] or symbols)
-                    grid[r][c] = other
+        if is_win:
+            win_symbol = rng.choices(symbols, weights=w, k=1)[0]
+            win_line = rng.choice(PAYLINES)
+            grid = [[rng.choices(symbols, weights=w, k=1)[0] for _ in range(cols)] for _ in range(rows)]
+            for r, c in win_line:
+                grid[r][c] = win_symbol
+        else:
+            grid = [[rng.choices(symbols, weights=w, k=1)[0] for _ in range(cols)] for _ in range(rows)]
+            # ensure no 5 payline has 3 identical symbols
+            attempts = 0
+            while attempts < 100:
+                bad = False
+                for line in PAYLINES:
+                    line_symbols = [grid[r][c] for r, c in line]
+                    if len(set(line_symbols)) == 1:
+                        bad = True
+                        r, c = line[0]
+                        # replace with a different symbol
+                        other = rng.choice([s for s in symbols if s != grid[r][c]] or symbols)
+                        grid[r][c] = other
+                        break
+                if not bad:
                     break
-            if not bad:
-                break
-            attempts += 1
-    winning_lines = []
-    total_win = 0
-    for idx, line in enumerate(PAYLINES):
-        line_symbols = [grid[r][c] for r, c in line]
-        if len(set(line_symbols)) == 1:
-            symbol = line_symbols[0]
-            multiplier = int(payouts.get(symbol, 0) or 0)
-            if multiplier > 0:
-                total_win += bet * multiplier
-                winning_lines.append({
-                    "line": idx,
-                    "positions": line,
-                    "symbol": symbol,
-                    "multiplier": multiplier,
-                })
+                attempts += 1
+        winning_lines = []
+        total_win = 0
+        for idx, line in enumerate(PAYLINES):
+            line_symbols = [grid[r][c] for r, c in line]
+            if len(set(line_symbols)) == 1:
+                symbol = line_symbols[0]
+                multiplier = int(payouts.get(symbol, 0) or 0)
+                if multiplier > 0:
+                    total_win += bet * multiplier
+                    winning_lines.append({
+                        "line": idx,
+                        "positions": line,
+                        "symbol": symbol,
+                        "multiplier": multiplier,
+                    })
 
-    if total_win > 0:
-        change_balance(
-            user_id,
-            streamer_id,
-            total_win,
-            "slot_win",
-            metadata={"grid": grid, "lines": winning_lines},
-        )
+        if total_win > 0:
+            wallet, _ = change_balance(
+                user_id,
+                streamer_id,
+                total_win,
+                "slot_win",
+                metadata={"grid": grid, "lines": winning_lines},
+                commit=False,
+            )
+            if total_win >= bet * 5:
+                emit_stream_alert(
+                    streamer_id=streamer_id,
+                    alert_type="game_win",
+                    title=f"Крупный выигрыш в Слотах: +{total_win}",
+                    subtitle=f"Ставка {bet} • ×{total_win // bet if bet else 1}",
+                    rarity="legendary" if total_win >= bet * 10 else "epic",
+                    amount=total_win,
+                    actor_id=user_id,
+                    commit=False,
+                )
 
-    wallet = get_or_create_wallet(user_id, streamer_id)
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        raise
+
     return {
         "grid": grid,
         "winning_lines": winning_lines,

@@ -49,7 +49,7 @@
       {% if streamer.is_live %}
         <div class="twitch-embed-shell" id="twitch-embed-shell">
           <iframe
-            src="https://player.twitch.tv/?channel={{ streamer.user.username }}&parent={{ embed_parent }}&muted=true"
+            src="https://player.twitch.tv/?channel={{ streamer.user.username }}{% for p in embed_parents|default([embed_parent]) %}&parent={{ p }}{% endfor %}&muted=true"
             allowfullscreen
             loading="lazy"
             title="Трансляция {{ display_title }}">

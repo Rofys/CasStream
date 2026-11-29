@@ -1,3 +1,5 @@
+from sqlalchemy.exc import IntegrityError
+
 from app import db
 from app.models import Wallet, Transaction, Streamer, Currency
 
@@ -6,16 +8,33 @@ class InsufficientFundsError(ValueError):
     pass
 
 
-def get_or_create_wallet(user_id, streamer_id):
+def get_or_create_wallet(user_id, streamer_id, commit=True):
     wallet = Wallet.query.filter_by(user_id=user_id, streamer_id=streamer_id).first()
     if wallet is None:
-        wallet = Wallet(user_id=user_id, streamer_id=streamer_id, balance=0)
-        db.session.add(wallet)
-        db.session.commit()
+        try:
+            with db.session.begin_nested():
+                wallet = Wallet(user_id=user_id, streamer_id=streamer_id, balance=0)
+                db.session.add(wallet)
+                db.session.flush()
+            if commit:
+                db.session.commit()
+        except IntegrityError:
+            wallet = Wallet.query.filter_by(user_id=user_id, streamer_id=streamer_id).first()
+            if wallet is None:
+                raise
     return wallet
 
 
-def change_balance(user_id, streamer_id, amount, tx_type, actor_id=None, reason=None, metadata=None):
+def change_balance(
+    user_id,
+    streamer_id,
+    amount,
+    tx_type,
+    actor_id=None,
+    reason=None,
+    metadata=None,
+    commit=True,
+):
     if not isinstance(amount, int) or isinstance(amount, bool):
         try:
             amount = int(amount)
@@ -25,7 +44,18 @@ def change_balance(user_id, streamer_id, amount, tx_type, actor_id=None, reason=
         raise ValueError("Сумма не может быть равна нулю")
 
     try:
-        wallet = get_or_create_wallet(user_id, streamer_id)
+        wallet = (
+            Wallet.query.filter_by(user_id=user_id, streamer_id=streamer_id)
+            .with_for_update()
+            .first()
+        )
+        if wallet is None:
+            get_or_create_wallet(user_id, streamer_id, commit=False)
+            wallet = (
+                Wallet.query.filter_by(user_id=user_id, streamer_id=streamer_id)
+                .with_for_update()
+                .first()
+            )
         if wallet.balance + amount < 0:
             raise InsufficientFundsError("Недостаточно средств")
 
@@ -42,10 +72,12 @@ def change_balance(user_id, streamer_id, amount, tx_type, actor_id=None, reason=
             metadata_json=metadata,
         )
         db.session.add(transaction)
-        db.session.commit()
+        if commit:
+            db.session.commit()
         return wallet, transaction
     except Exception:
-        db.session.rollback()
+        if commit:
+            db.session.rollback()
         raise
 
 

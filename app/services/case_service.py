@@ -13,6 +13,7 @@ from app.models import (
     Currency,
     AuditLog,
 )
+from app.services.alert_service import emit_stream_alert
 from app.services.economy_service import change_balance, get_or_create_wallet
 
 
@@ -193,43 +194,70 @@ def open_case(user_id, streamer_id, case_id):
         raise CaseError("В кейсе нет предметов")
 
     try:
-        change_balance(user_id, streamer_id, -case.price, "case_open", metadata={"case_id": case.id})
+        wallet, _ = change_balance(
+            user_id,
+            streamer_id,
+            -case.price,
+            "case_open",
+            metadata={"case_id": case.id},
+            commit=False,
+        )
+
+        rng = random.SystemRandom()
+        weights = []
+        for i in items:
+            try:
+                weight = int(i.weight)
+            except (TypeError, ValueError):
+                weight = 1
+            if weight <= 0:
+                weight = 1
+            weights.append(weight)
+        chosen = rng.choices(items, weights=weights, k=1)[0]
+
+        inventory_id = None
+        if chosen.item_type == "currency":
+            amount = chosen.currency_amount or 0
+            if amount <= 0:
+                raise CaseError("Некорректная сумма валюты")
+            wallet, _ = change_balance(
+                user_id,
+                streamer_id,
+                amount,
+                "case_currency_win",
+                metadata={"case_id": case.id, "case_item_id": chosen.id},
+                commit=False,
+            )
+        else:
+            inv = UserInventory(
+                user_id=user_id,
+                streamer_id=streamer_id,
+                case_item_id=chosen.id,
+                item_title_snapshot=chosen.title,
+                item_rarity_snapshot=chosen.rarity,
+                status="in_inventory",
+            )
+            db.session.add(inv)
+            db.session.flush()
+            inventory_id = inv.id
+
+        if chosen.rarity in ("epic", "legendary"):
+            emit_stream_alert(
+                streamer_id=streamer_id,
+                alert_type="case_drop",
+                title=chosen.title,
+                subtitle=f"Кейс «{case.title}»",
+                rarity=chosen.rarity,
+                amount=chosen.currency_amount if chosen.item_type == "currency" else None,
+                actor_id=user_id,
+                commit=False,
+            )
+
+        db.session.commit()
     except Exception:
+        db.session.rollback()
         raise
 
-    rng = random.SystemRandom()
-    weights = []
-    for i in items:
-        try:
-            weight = int(i.weight)
-        except (TypeError, ValueError):
-            weight = 1
-        if weight <= 0:
-            weight = 1
-        weights.append(weight)
-    chosen = rng.choices(items, weights=weights, k=1)[0]
-
-    inventory_id = None
-    if chosen.item_type == "currency":
-        amount = chosen.currency_amount or 0
-        if amount <= 0:
-            raise CaseError("Некорректная сумма валюты")
-        change_balance(user_id, streamer_id, amount, "case_currency_win", metadata={"case_id": case.id, "case_item_id": chosen.id})
-    else:
-        inv = UserInventory(
-            user_id=user_id,
-            streamer_id=streamer_id,
-            case_item_id=chosen.id,
-            item_title_snapshot=chosen.title,
-            item_rarity_snapshot=chosen.rarity,
-            status="in_inventory",
-        )
-        db.session.add(inv)
-        db.session.flush()
-        inventory_id = inv.id
-
-    db.session.commit()
-    wallet = get_or_create_wallet(user_id, streamer_id)
     return {
         "item": {
             "id": chosen.id,
@@ -260,6 +288,15 @@ def activate_prize(user_id, inventory_id, user_comment=""):
         status="pending",
     )
     db.session.add(redemption)
+    emit_stream_alert(
+        streamer_id=inv.streamer_id,
+        alert_type="redemption",
+        title=inv.item_title_snapshot,
+        subtitle=(user_comment or "").strip() or "Новая заявка на выдачу награды",
+        rarity=inv.item_rarity_snapshot,
+        actor_id=user_id,
+        commit=False,
+    )
     db.session.commit()
     return redemption
 
@@ -307,7 +344,15 @@ def process_redemption(actor_user, request_id, action, processor_comment="", ref
                     if case is not None:
                         case_price = case.price or 0
             if case_price > 0:
-                change_balance(req.user_id, req.streamer_id, case_price, "prize_refund", actor_id=actor_user.id, reason=processor_comment)
+                change_balance(
+                    req.user_id,
+                    req.streamer_id,
+                    case_price,
+                    "prize_refund",
+                    actor_id=actor_user.id,
+                    reason=processor_comment,
+                    commit=False,
+                )
             req.refunded = True
 
     db.session.add(AuditLog(

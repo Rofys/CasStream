@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OBS Overlay — @{{ streamer.slug }}</title>
+  <style>
+    :root {
+      --accent: {{ streamer_theme.accent }};
+      --secondary: {{ streamer_theme.accent_secondary }};
+      --glow: {{ streamer_theme.accent_glow }};
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background: transparent !important;
+      overflow: hidden;
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      color: #f4f4f8;
+    }
+    .overlay-stage {
+      position: fixed;
+      inset: 24px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-start;
+      pointer-events: none;
+    }
+    .alert-card {
+      min-width: 340px;
+      max-width: 560px;
+      padding: 18px 24px;
+      border-radius: 16px;
+      background: rgba(16, 16, 22, 0.92);
+      border: 2px solid var(--accent);
+      box-shadow: 0 18px 45px rgba(0, 0, 0, 0.6), 0 0 28px var(--glow);
+      backdrop-filter: blur(8px);
+      text-align: center;
+      opacity: 0;
+      transform: translateY(-22px) scale(0.95);
+      transition: opacity 0.35s ease, transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .alert-card.is-visible {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+    .alert-card.rarity-legendary { border-color: #f59e0b; box-shadow: 0 18px 45px rgba(0,0,0,0.65), 0 0 34px rgba(245,158,11,0.55); }
+    .alert-card.rarity-epic { border-color: #a855f7; box-shadow: 0 18px 45px rgba(0,0,0,0.65), 0 0 30px rgba(168,85,247,0.5); }
+    .alert-card.rarity-rare { border-color: #3b82f6; }
+    .alert-badge {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      background: rgba(255, 255, 255, 0.1);
+      color: #fff;
+      margin-bottom: 8px;
+    }
+    .alert-actor {
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--accent);
+      margin-bottom: 4px;
+    }
+    .alert-title {
+      font-size: 22px;
+      font-weight: 800;
+      line-height: 1.25;
+      margin: 0 0 6px;
+    }
+    .alert-subtitle {
+      font-size: 14px;
+      color: #c2c2d0;
+      margin: 0;
+    }
+  </style>
+</head>
+<body>
+  <div class="overlay-stage">
+    <div class="alert-card" id="alert-card" aria-live="polite">
+      <div class="alert-badge" id="alert-badge">Событие</div>
+      <div class="alert-actor" id="alert-actor"></div>
+      <h1 class="alert-title" id="alert-title"></h1>
+      <p class="alert-subtitle" id="alert-subtitle"></p>
+    </div>
+  </div>
+  <script>
+    (function () {
+      const eventsUrl = {{ events_url|tojson }};
+      const card = document.getElementById("alert-card");
+      const badgeEl = document.getElementById("alert-badge");
+      const actorEl = document.getElementById("alert-actor");
+      const titleEl = document.getElementById("alert-title");
+      const subEl = document.getElementById("alert-subtitle");
+
+      const TYPE_LABELS = {
+        case_drop: "Редкий дроп из кейса",
+        game_win: "Крупный выигрыш",
+        redemption: "Заявка на награду",
+        twitch_redeem: "Баллы Twitch",
+        test: "Тест оверлея"
+      };
+
+      let afterId = null;
+      const queue = [];
+      let showing = false;
+
+      function showNext() {
+        if (showing || queue.length === 0) return;
+        showing = true;
+        const ev = queue.shift();
+
+        card.className = "alert-card" + (ev.rarity ? " rarity-" + ev.rarity : "");
+        badgeEl.textContent = TYPE_LABELS[ev.alert_type] || "Событие";
+        actorEl.textContent = ev.actor_name || "";
+        actorEl.style.display = ev.actor_name ? "block" : "none";
+        titleEl.textContent = ev.title || "";
+        subEl.textContent = ev.subtitle || "";
+        subEl.style.display = ev.subtitle ? "block" : "none";
+
+        requestAnimationFrame(function () {
+          card.classList.add("is-visible");
+        });
+
+        setTimeout(function () {
+          card.classList.remove("is-visible");
+          setTimeout(function () {
+            showing = false;
+            showNext();
+          }, 420);
+        }, 5200);
+      }
+
+      async function poll() {
+        try {
+          const url = afterId === null ? eventsUrl : (eventsUrl + "&after_id=" + encodeURIComponent(afterId));
+          const res = await fetch(url, { cache: "no-store" });
+          if (res.ok) {
+            const data = await res.json();
+            if (typeof data.latest_id === "number") {
+              afterId = data.latest_id;
+            }
+            if (Array.isArray(data.events)) {
+              data.events.forEach(function (ev) { queue.push(ev); });
+              showNext();
+            }
+          }
+        } catch (err) {
+          // ignore transient network errors in OBS
+        }
+      }
+
+      poll();
+      setInterval(poll, 2500);
+    })();
+  </script>
+</body>
+</html>

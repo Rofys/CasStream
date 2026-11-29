@@ -138,4 +138,71 @@
   ```bash
   .venv/bin/python -m pytest -q
   ```
-  *(Актуально на момент передачи: **55 passed**).*
+  *(Актуально на момент передачи Шага 8: 55 passed; после Шага 10: **71 passed**).*
+
+---
+
+## 3. Обновление для Frontend-разработчика (после Backend Шага 10 и ревизии `Design`)
+
+В ветке `feature/backend-post-design` поверх `Design` добавлены бэкенд-доработки, OBS-оверлей алертов и live-уведомления. При дальнейшей стилизации и доработке интерфейса важно учитывать следующие контракты:
+
+### Миграция БД при локальном обновлении
+Добавлена новая Alembic-миграция `migrations/versions/a3d1e8f0c214_add_overlay_token_and_stream_alerts.py` (поверх `9c4a7b2e1d03`). После `git pull` нужно выполнить:
+```bash
+flask db upgrade
+```
+
+### Страница стримера (`app/templates/main/streamer_page.html`)
+- Для `<iframe>` Twitch-плеера теперь передаётся список `embed_parents` (из `TWITCH_EMBED_PARENTS` или `request.host` за `ProxyFix`) и `embed_parent` (первый домен). В `src` генерируется `&parent={{ p }}` для каждого домена — сохраняйте цикл `{% for p in embed_parents|default([embed_parent]) %}` при редактировании шаблона.
+
+### OBS-оверлей стрима (`GET /overlay/<slug>?token=...` и `app/templates/main/overlay.html`)
+- Добавлена автономная страница [overlay.html](app/templates/main/overlay.html) с прозрачным фоном для OBS Browser Source.
+- Бэкенд-роут получения событий:
+  - `GET /api/overlay/<slug>/events?token=<overlay_token>&after_id=<id>` (опционально `&replay=1`).
+  - Ответ (`200`):
+    ```json
+    {
+      "latest_id": 15,
+      "events": [
+        {
+          "id": 15,
+          "alert_type": "case_drop | game_win | redemption | twitch_redeem | test",
+          "title": "Сигна от стримера",
+          "subtitle": "Кейс «Ночной кейс Fox»",
+          "rarity": "epic | legendary | rare | null",
+          "amount": 500,
+          "actor_name": "Dev Viewer",
+          "created_at": "2026-11-29T19:00:00+00:00"
+        }
+      ]
+    }
+    ```
+- При первом запросе без `after_id` сервер возвращает текущий `latest_id` и пустой `events: []`, чтобы оверлей при подключении не проигрывал старую историю.
+- **Где можно улучшить UI/анимации:** `overlay.html` сейчас использует базовый встроенный CSS и очередь показов по 5.2 сек — фронтенд может смело дорабатывать дизайн карточки, шрифты, звуки или выводить разные эффекты под `alert_type` и `rarity`, не меняя контракт `eventsUrl` / `after_id`.
+
+### Личный кабинет (`app/templates/cabinet/index.html`)
+1. **Новые переменные контекста:**
+   - `redemption_users` (`dict[int, User]`) — словарь зрителей и обработавших модераторов/стримеров для вывода `@username` и `display_name` вместо `#user_id`.
+   - `redemption_archive` / `mod_redemption_archive` (`list[RedemptionRequest]`) — последние 30 обработанных заявок (`completed`, `rejected`) для вкладок `redemptions` и `moderator`.
+   - `streamer_audit_entries` и `admin_audit_entries` — разделённые журналы (чтобы у админа с собственным каналом админский журнал оставался глобальным), плюс `audit_action_filter`, `audit_action_choices`, `audit_page`, `audit_pages`, `audit_total`.
+   - `overlay_url` (`str | None`) — готовая ссылка для OBS Browser Source.
+2. **Новые маршруты и формы (не переименовывать `name` / `id`):**
+   - `POST /cabinet/streamer/overlay-token` (`cabinet.manage_overlay_token_route`, поле `regenerate="0"|"1"`).
+   - `POST /cabinet/streamer/overlay-test` (`cabinet.test_overlay_alert_route`).
+   - Поле инпута для копирования: `#obs-overlay-url`.
+3. **Живые уведомления о новых заявках:**
+   - Эндпоинт `GET /api/cabinet/redemptions/pending` возвращает:
+     ```json
+     {
+       "streamer_pending_count": 2,
+       "mod_pending_count": 1,
+       "total_pending_count": 3,
+       "latest": [
+         { "id": 10, "title": "Сигна", "rarity": "epic", "viewer": "@dev_viewer", "comment": "..." }
+       ]
+     }
+     ```
+   - Бейдж счётчика во вкладке «Очередь выдачи» имеет `id="redemptions-tab-badge"` — polling обновляет его динамически и при росте `total_pending_count` показывает `CasToast` с кнопкой перехода и проигрывает `CasSound.playWin()`. Не удаляйте `#redemptions-tab-badge` при редизайне вкладок.
+4. **Локальный запуск и автотесты:**
+   - В `base.html` и `catalog.html` по-прежнему нельзя использовать подстроку `hidden` в классах, `id` и атрибутах (`test_step3_economy_catalog.py` и `test_step9_customization.py`).
+   - В `.env.example` добавлены `TWITCH_EMBED_PARENTS` и `USE_PROXY_FIX`. На macOS порт `5000` может быть занят системным AirPlay Receiver — в этом случае удобно запускать сервер на порту `5001` (`flask run --port 5001`) и открывать сайт именно через `http://localhost:5001` (чтобы совпадала OAuth-сессия и `TWITCH_REDIRECT_URI`).

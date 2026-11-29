@@ -30,7 +30,7 @@
     {% if 'redemptions' in available_tabs %}
       <a class="tab {% if tab == 'redemptions' %}active{% endif %}" href="{{ url_for('cabinet.index', tab='redemptions') }}">
         Очередь выдачи
-        {% if redemption_requests %}<span class="tab-count tab-count-warn">{{ redemption_requests|length }}</span>{% endif %}
+        <span class="tab-count tab-count-warn" id="redemptions-tab-badge" {% if not redemption_requests %}style="display:none;"{% endif %}>{{ redemption_requests|length }}</span>
       </a>
     {% endif %}
     {% if 'admin' in available_tabs %}
@@ -267,15 +267,23 @@
         {% if mod_redemption_requests %}
           <div class="table-wrap">
             <table>
-              <thead><tr><th>Награда</th><th>ID зрителя</th><th>Комментарий</th><th>Действия</th></tr></thead>
+              <thead><tr><th>Награда</th><th>Зритель</th><th>Комментарий</th><th>Действия</th></tr></thead>
               <tbody data-expandable-list data-initial="5" data-step="10">
                 {% for req in mod_redemption_requests %}
+                  {% set viewer_u = redemption_users.get(req.user_id) if redemption_users else None %}
                   <tr>
                     <td>
                       <strong style="display:block; margin-bottom:4px;">{{ req.inventory_item.item_title_snapshot if req.inventory_item else "Награда" }}</strong>
-                      <span class="badge rarity-pill-{{ req.inventory_item.item_rarity_snapshot if req.inventory_item else 'common' }}">{{ req.inventory_item.item_rarity_snapshot if req.inventory_item else '' }}</span>
+                      <span class="badge rarity-pill-{{ req.inventory_item.item_rarity_snapshot if req.inventory_item else 'common' }}">{{ rarity_labels.get(req.inventory_item.item_rarity_snapshot, req.inventory_item.item_rarity_snapshot) if req.inventory_item else '' }}</span>
                     </td>
-                    <td class="tabular">#{{ req.user_id }}</td>
+                    <td>
+                      {% if viewer_u %}
+                        <strong>{{ viewer_u.display_name or viewer_u.username }}</strong>
+                        <div class="muted" style="font-size:0.78rem;">@{{ viewer_u.username }}</div>
+                      {% else %}
+                        <span class="tabular">#{{ req.user_id }}</span>
+                      {% endif %}
+                    </td>
                     <td>{{ req.user_comment or "—" }}</td>
                     <td>
                       <div class="inline-form">
@@ -308,6 +316,46 @@
           <p class="muted" style="margin:0;">Активных заявок нет.</p>
         {% endif %}
       </div>
+
+      {% if mod_redemption_archive %}
+        <div class="card">
+          <div class="card-header">
+            <h2>Архив обработанных заявок: @{{ selected_mod_streamer.slug }}</h2>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Награда</th><th>Зритель</th><th>Статус</th><th>Ответ / Дата</th></tr></thead>
+              <tbody data-expandable-list data-initial="5" data-step="10">
+                {% for req in mod_redemption_archive %}
+                  {% set viewer_u = redemption_users.get(req.user_id) if redemption_users else None %}
+                  {% set proc_u = redemption_users.get(req.processed_by_id) if (redemption_users and req.processed_by_id) else None %}
+                  <tr>
+                    <td>
+                      <strong>{{ req.inventory_item.item_title_snapshot if req.inventory_item else "Награда" }}</strong>
+                    </td>
+                    <td>
+                      {% if viewer_u %}@{{ viewer_u.username }}{% else %}#{{ req.user_id }}{% endif %}
+                    </td>
+                    <td>
+                      <span class="badge {% if req.status == 'completed' %}badge-success{% else %}badge-danger{% endif %}">
+                        {{ "Выполнено" if req.status == "completed" else "Отклонено" }}
+                      </span>
+                      {% if req.refunded %}<span class="badge badge-warning">Возврат</span>{% endif %}
+                    </td>
+                    <td>
+                      <div>{{ req.processor_comment or "—" }}</div>
+                      <div class="muted tabular" style="font-size:0.76rem;">
+                        {% if proc_u %}@{{ proc_u.username }} • {% endif %}
+                        {{ req.processed_at.strftime('%d.%m %H:%M') if req.processed_at else '' }}
+                      </div>
+                    </td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      {% endif %}
 
       <div class="card">
         <div class="card-header">
@@ -460,6 +508,34 @@
           <button type="submit" class="btn btn-primary">Сохранить оформление</button>
         </div>
       </form>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <h2>OBS-оверлей алертов стрима</h2>
+        <span class="badge {% if overlay_url %}badge-success{% else %}badge-offline{% endif %}">
+          {{ "Готов к OBS" if overlay_url else "Не настроен" }}
+        </span>
+      </div>
+      <p class="muted" style="margin-top:0;">Добавьте эту секретную ссылку как <strong>Browser Source</strong> в OBS Studio, чтобы показывать алерты о редких дропах, крупных выигрышах и активациях наград в реальном времени.</p>
+      {% if overlay_url %}
+        <div class="inline-form" style="margin-bottom:12px;">
+          <input type="text" id="obs-overlay-url" value="{{ overlay_url }}" readonly style="flex:1; min-width:260px; font-family:var(--font-mono);">
+          <button type="button" class="btn btn-secondary btn-sm" onclick="copyTextValue('obs-overlay-url', 'OBS-ссылка скопирована')">Копировать</button>
+          <a class="btn btn-ghost btn-sm" href="{{ overlay_url }}" target="_blank" rel="noopener noreferrer">Открыть окно ↗</a>
+        </div>
+      {% endif %}
+      <div class="inline-form">
+        <form method="post" action="{{ url_for('cabinet.manage_overlay_token_route') }}" style="display:inline">
+          <input type="hidden" name="regenerate" value="{{ '1' if overlay_url else '0' }}">
+          <button type="submit" class="btn btn-primary btn-sm">
+            {{ "Перевыпустить OBS-токен" if overlay_url else "Сгенерировать OBS-ссылку" }}
+          </button>
+        </form>
+        <form method="post" action="{{ url_for('cabinet.test_overlay_alert_route') }}" style="display:inline">
+          <button type="submit" class="btn btn-secondary btn-sm">Отправить тестовый алерт</button>
+        </form>
+      </div>
     </div>
 
     <div class="card">
@@ -737,9 +813,10 @@
       {% if redemption_requests %}
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Награда</th><th>ID зрителя</th><th>Комментарий</th><th>Действия</th></tr></thead>
+            <thead><tr><th>Награда</th><th>Зритель</th><th>Комментарий</th><th>Действия</th></tr></thead>
             <tbody data-expandable-list data-initial="5" data-step="10">
               {% for req in redemption_requests %}
+                {% set viewer_u = redemption_users.get(req.user_id) if redemption_users else None %}
                 <tr>
                   <td>
                     <strong style="display:block; margin-bottom:4px;">{{ req.inventory_item.item_title_snapshot if req.inventory_item else "Награда" }}</strong>
@@ -747,7 +824,14 @@
                       {{ rarity_labels.get(req.inventory_item.item_rarity_snapshot, req.inventory_item.item_rarity_snapshot) if req.inventory_item else '' }}
                     </span>
                   </td>
-                  <td class="tabular">#{{ req.user_id }}</td>
+                  <td>
+                    {% if viewer_u %}
+                      <strong>{{ viewer_u.display_name or viewer_u.username }}</strong>
+                      <div class="muted" style="font-size:0.78rem;">@{{ viewer_u.username }}</div>
+                    {% else %}
+                      <span class="tabular">#{{ req.user_id }}</span>
+                    {% endif %}
+                  </td>
                   <td>{{ req.user_comment or "—" }}</td>
                   <td>
                     <div class="inline-form">
@@ -778,6 +862,48 @@
         </div>
       {% else %}
         <p class="muted" style="margin:0;">Заявок в очереди пока нет.</p>
+      {% endif %}
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <h2>Архив выданных и отклонённых заявок</h2>
+      </div>
+      {% if redemption_archive %}
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Награда</th><th>Зритель</th><th>Статус</th><th>Ответ / Дата</th></tr></thead>
+            <tbody data-expandable-list data-initial="5" data-step="10">
+              {% for req in redemption_archive %}
+                {% set viewer_u = redemption_users.get(req.user_id) if redemption_users else None %}
+                {% set proc_u = redemption_users.get(req.processed_by_id) if (redemption_users and req.processed_by_id) else None %}
+                <tr>
+                  <td>
+                    <strong>{{ req.inventory_item.item_title_snapshot if req.inventory_item else "Награда" }}</strong>
+                  </td>
+                  <td>
+                    {% if viewer_u %}@{{ viewer_u.username }}{% else %}#{{ req.user_id }}{% endif %}
+                  </td>
+                  <td>
+                    <span class="badge {% if req.status == 'completed' %}badge-success{% else %}badge-danger{% endif %}">
+                      {{ "Выполнено" if req.status == "completed" else "Отклонено" }}
+                    </span>
+                    {% if req.refunded %}<span class="badge badge-warning">Возврат</span>{% endif %}
+                  </td>
+                  <td>
+                    <div>{{ req.processor_comment or "—" }}</div>
+                    <div class="muted tabular" style="font-size:0.76rem;">
+                      {% if proc_u %}@{{ proc_u.username }} • {% endif %}
+                      {{ req.processed_at.strftime('%d.%m %H:%M') if req.processed_at else '' }}
+                    </div>
+                  </td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}
+        <p class="muted" style="margin:0;">Обработанных заявок пока нет.</p>
       {% endif %}
     </div>
   {% endif %}
@@ -893,13 +1019,23 @@
     <div class="card">
       <div class="card-header">
         <h2>Глобальный журнал аудита</h2>
+        <form class="inline-form" method="get" action="{{ url_for('cabinet.index') }}">
+          <input type="hidden" name="tab" value="admin">
+          <select name="audit_action" style="min-width:200px;">
+            <option value="">Все события</option>
+            {% for action_key, meta in audit_action_choices %}
+              <option value="{{ action_key }}" {% if audit_action_filter == action_key %}selected{% endif %}>{{ meta[0] }}</option>
+            {% endfor %}
+          </select>
+          <button type="submit" class="btn btn-secondary btn-sm">Фильтр</button>
+        </form>
       </div>
-      {% if audit_entries %}
+      {% if admin_audit_entries %}
         <div class="table-wrap">
           <table>
             <thead><tr><th>Дата</th><th>Событие</th><th>Кто / Канал</th><th>Описание события</th></tr></thead>
-            <tbody data-expandable-list data-initial="5" data-step="10">
-              {% for log in audit_entries %}
+            <tbody>
+              {% for log in admin_audit_entries %}
                 <tr>
                   <td class="muted tabular">{{ log.created_at.strftime('%d.%m %H:%M') if log.created_at else '' }}</td>
                   <td><span class="badge {{ log.badge_class }}">{{ log.label }}</span></td>
@@ -921,6 +1057,19 @@
             </tbody>
           </table>
         </div>
+        {% if audit_pages > 1 %}
+          <div class="expand-list-bar" style="margin-top:12px;">
+            <span class="expand-list-meta">Страница {{ audit_page }} из {{ audit_pages }} (всего {{ audit_total }})</span>
+            <div class="expand-list-actions">
+              {% if audit_page > 1 %}
+                <a class="btn btn-secondary btn-sm" href="{{ url_for('cabinet.index', tab='admin', audit_action=audit_action_filter, audit_page=audit_page-1) }}">← Назад</a>
+              {% endif %}
+              {% if audit_page < audit_pages %}
+                <a class="btn btn-secondary btn-sm" href="{{ url_for('cabinet.index', tab='admin', audit_action=audit_action_filter, audit_page=audit_page+1) }}">Вперёд →</a>
+              {% endif %}
+            </div>
+          </div>
+        {% endif %}
       {% else %}
         <p class="muted" style="margin:0;">Записей нет.</p>
       {% endif %}
@@ -997,6 +1146,14 @@
           if (window.CasToast) window.CasToast.show("success", "Код " + code + " скопирован");
         });
       }
+    }
+
+    function copyTextValue(inputId, msg) {
+      const el = document.getElementById(inputId);
+      if (!el || !navigator.clipboard || !navigator.clipboard.writeText) return;
+      navigator.clipboard.writeText(el.value).then(function () {
+        if (window.CasToast) window.CasToast.show("success", msg || "Скопировано");
+      });
     }
 
     async function loadTwitchRewardsAjax() {
@@ -1080,6 +1237,44 @@
           }
         });
       });
+
+      {% if streamer or moderator_streamers %}
+      (function () {
+        const badge = document.getElementById("redemptions-tab-badge");
+        let lastTotal = {{ (redemption_requests|length if streamer else 0) + (mod_redemption_requests|length if moderator_streamers else 0) }};
+        const redemptionsUrl = "{{ url_for('cabinet.index', tab='redemptions' if streamer else 'moderator') }}";
+
+        async function pollRedemptions() {
+          try {
+            const res = await fetch("/api/cabinet/redemptions/pending", { cache: "no-store" });
+            if (!res.ok) return;
+            const data = await res.json();
+            if (badge && typeof data.streamer_pending_count === "number") {
+              badge.textContent = String(data.streamer_pending_count);
+              badge.style.display = data.streamer_pending_count > 0 ? "inline-flex" : "none";
+            }
+            if (typeof data.total_pending_count === "number" && data.total_pending_count > lastTotal) {
+              if (window.CasSound) window.CasSound.playWin();
+              if (window.CasToast) {
+                window.CasToast.show(
+                  "info",
+                  "Поступила новая заявка на выдачу награды (" + data.total_pending_count + " в очереди)",
+                  6500,
+                  { href: redemptionsUrl, label: "Открыть очередь" }
+                );
+              }
+            }
+            if (typeof data.total_pending_count === "number") {
+              lastTotal = data.total_pending_count;
+            }
+          } catch (err) {
+            // ignore transient polling errors
+          }
+        }
+
+        setInterval(pollRedemptions, 15000);
+      })();
+      {% endif %}
     });
   </script>
 {% endblock %}

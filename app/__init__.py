@@ -39,6 +39,11 @@ def create_app(config_name=None):
     }
     app.config.from_object(config_map.get(config_name, DevelopmentConfig))
 
+    if app.config.get("USE_PROXY_FIX"):
+        from werkzeug.middleware.proxy_fix import ProxyFix
+
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_port=1)
+
     db.init_app(app)
     migrate.init_app(app, db)
 
@@ -50,6 +55,7 @@ def create_app(config_name=None):
     from app.routes.api.games import games_api_bp
     from app.routes.api.cases import cases_api_bp
     from app.routes.api.twitch import twitch_api_bp
+    from app.routes.api.live import live_api_bp
 
     app.register_blueprint(main_bp)
     app.register_blueprint(auth_bp)
@@ -57,6 +63,7 @@ def create_app(config_name=None):
     app.register_blueprint(games_api_bp)
     app.register_blueprint(cases_api_bp)
     app.register_blueprint(twitch_api_bp)
+    app.register_blueprint(live_api_bp)
 
     from app.services.auth_service import get_current_user
     from app.utils.csrf import init_csrf

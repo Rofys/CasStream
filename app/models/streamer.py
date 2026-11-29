@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import String, Boolean, DateTime, ForeignKey, Integer, Text, JSON, UniqueConstraint
+from sqlalchemy import BigInteger, String, Boolean, DateTime, ForeignKey, Integer, Text, JSON, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app import db
@@ -29,6 +29,7 @@ class Streamer(db.Model):
     banner_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     custom_avatar_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     theme_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    overlay_token: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
     user: Mapped["User"] = relationship("User", back_populates="streamer")
@@ -77,4 +78,18 @@ class TwitchEventLog(db.Model):
     streamer_id: Mapped[int | None] = mapped_column(ForeignKey("streamers.id"), nullable=True)
     status: Mapped[str] = mapped_column(String(30), nullable=False)
     payload_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class StreamAlert(db.Model):
+    __tablename__ = "stream_alerts"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    streamer_id: Mapped[int] = mapped_column(ForeignKey("streamers.id"), nullable=False, index=True)
+    alert_type: Mapped[str] = mapped_column(String(30), nullable=False)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    subtitle: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    rarity: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    amount: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    actor_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
