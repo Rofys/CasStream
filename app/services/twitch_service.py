@@ -759,13 +759,42 @@ def update_redemption_status(streamer, reward_id, redemption_id, status):
     return resp.json().get("data", [])
 
 
+def _should_sync_twitch_reward(streamer, mapping) -> bool:
+    return bool(
+        mapping is not None
+        and mapping.managed_by_app
+        and streamer is not None
+        and streamer.twitch_access_token_enc
+        and streamer.user is not None
+        and streamer.user.twitch_id
+        and not str(streamer.user.twitch_id).startswith("dev_")
+    )
+
+
 def toggle_reward_mapping(streamer, mapping_id, actor_user=None):
     if streamer is None:
         raise TwitchError("Стример не найден")
     mapping = db.session.get(TwitchRewardMapping, mapping_id)
     if mapping is None or mapping.streamer_id != streamer.id:
         raise TwitchError("Привязка награды не найдена")
-    mapping.is_active = not mapping.is_active
+
+    new_active = not mapping.is_active
+    if _should_sync_twitch_reward(streamer, mapping):
+        resp = _twitch_streamer_request(
+            streamer,
+            "PATCH",
+            TWITCH_HELIX_REWARDS_URL,
+            params={
+                "broadcaster_id": str(streamer.user.twitch_id),
+                "id": mapping.twitch_reward_id,
+            },
+            json={"is_enabled": new_active},
+        )
+        if resp.status_code == 404:
+            raise TwitchError("Награда не найдена на Twitch (возможно, удалена на канале)")
+        resp.raise_for_status()
+
+    mapping.is_active = new_active
     db.session.add(
         AuditLog(
             actor_id=actor_user.id if actor_user else streamer.user_id,
@@ -784,6 +813,20 @@ def delete_reward_mapping(streamer, mapping_id, actor_user=None):
     mapping = db.session.get(TwitchRewardMapping, mapping_id)
     if mapping is None or mapping.streamer_id != streamer.id:
         raise TwitchError("Привязка награды не найдена")
+
+    if _should_sync_twitch_reward(streamer, mapping):
+        resp = _twitch_streamer_request(
+            streamer,
+            "DELETE",
+            TWITCH_HELIX_REWARDS_URL,
+            params={
+                "broadcaster_id": str(streamer.user.twitch_id),
+                "id": mapping.twitch_reward_id,
+            },
+        )
+        if resp.status_code != 404:
+            resp.raise_for_status()
+
     reward_id = mapping.twitch_reward_id
     db.session.delete(mapping)
     db.session.add(

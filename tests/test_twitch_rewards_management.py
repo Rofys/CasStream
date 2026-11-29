@@ -370,3 +370,71 @@ def test_eventsub_fulfills_managed_reward_when_viewer_logged_in(client, app, mon
 
     assert len(patch_calls) == 1
     assert patch_calls[0]["json"] == {"status": "FULFILLED"}
+
+
+def test_toggle_and_delete_sync_managed_twitch_rewards(client, app, monkeypatch):
+    app.config["TWITCH_CLIENT_ID"] = "cid_sync"
+    uid, st_id = _make_connected_streamer(app, twitch_id="400700", slug="sync_chan")
+    with app.app_context():
+        st = db.session.get(Streamer, st_id)
+        managed = upsert_reward_mapping(
+            st,
+            "rew-managed-1",
+            100,
+            reward_title="Managed Reward",
+            twitch_cost=100,
+            managed_by_app=True,
+        )
+        external = upsert_reward_mapping(
+            st,
+            "rew-ext-1",
+            200,
+            reward_title="External Reward",
+            twitch_cost=200,
+            managed_by_app=False,
+        )
+        managed_id, external_id = managed.id, external.id
+
+    patch_calls = []
+    delete_calls = []
+
+    def fake_patch(url, **kwargs):
+        patch_calls.append({"url": url, "params": kwargs.get("params"), "json": kwargs.get("json")})
+        return _make_response({"data": [{"id": kwargs["params"]["id"], **kwargs["json"]}]})
+
+    def fake_delete(url, **kwargs):
+        delete_calls.append({"url": url, "params": kwargs.get("params")})
+        return _make_response({}, status_code=204)
+
+    monkeypatch.setattr("app.services.twitch_service.requests.patch", fake_patch)
+    monkeypatch.setattr("app.services.twitch_service.requests.delete", fake_delete)
+
+    with client.session_transaction() as sess:
+        sess["user_id"] = uid
+
+    # Toggle managed -> disables on Twitch too
+    r1 = client.post(f"/cabinet/twitch/rewards/{managed_id}/toggle")
+    assert r1.status_code == 302
+    assert len(patch_calls) == 1
+    assert patch_calls[0]["params"]["id"] == "rew-managed-1"
+    assert patch_calls[0]["json"] == {"is_enabled": False}
+
+    # Toggle external -> local only, no Twitch API call
+    r2 = client.post(f"/cabinet/twitch/rewards/{external_id}/toggle")
+    assert r2.status_code == 302
+    assert len(patch_calls) == 1
+
+    # Delete managed -> deletes on Twitch too
+    r3 = client.post(f"/cabinet/twitch/rewards/{managed_id}/delete")
+    assert r3.status_code == 302
+    assert len(delete_calls) == 1
+    assert delete_calls[0]["params"]["id"] == "rew-managed-1"
+
+    # Delete external -> local only
+    r4 = client.post(f"/cabinet/twitch/rewards/{external_id}/delete")
+    assert r4.status_code == 302
+    assert len(delete_calls) == 1
+
+    with app.app_context():
+        assert db.session.get(TwitchRewardMapping, managed_id) is None
+        assert db.session.get(TwitchRewardMapping, external_id) is None
