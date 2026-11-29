@@ -124,14 +124,17 @@ Dev-вход доступен при `DEV_AUTH_ENABLED=True` (кнопки на 
     - [x] OAuth scope `channel:manage:redemptions`, поля `twitch_cost` и `managed_by_app` в `TwitchRewardMapping` (миграция `b7e4c1d2f908`).
     - [x] Создание наград Twitch прямо из кабинета (`POST /cabinet/twitch/rewards/create`, `POST /api/twitch/rewards/create`), изменение номинала (баллы Twitch и/или начисление валюты: `POST /cabinet/twitch/rewards/<id>/update`, `PATCH /api/twitch/rewards/<id>`).
     - [x] Автоматическое создание 3 базовых наград пополнения баланса (`+100`, `+500`, `+1000`) при подключении Twitch-канала или кнопкой в кабинете (`ensure_default_topup_rewards`) с проверкой дубликатов на канале Twitch и в привязках БД.
+    - [x] Синхронизация включения/выключения (`PATCH is_enabled`) и удаления (`DELETE`) наград с Twitch для `managed_by_app=True`.
     - [x] Автоматический возврат баллов на Twitch (`PATCH /helix/channel_points/custom_rewards/redemptions`, статус `CANCELED`), если зритель, активировавший награду, ещё не авторизован на платформе CasStream (и автоподтверждение `FULFILLED` после успешного начисления для наград, созданных приложением).
+  - [x] Бэкенд-укрепление (hardening): строгая проверка OAuth `state`, безопасный парсинг параметров инвайта, сохранение `overlay_token` при `regenerate="0"`, `with_for_update()` и откаты транзакций в `case_service` / `invite_service` / `twitch_service`, учёт `decks` и `blackjack_payout` из `GameConfig` в блэкджеке, разделение `400`/`403`/`500` в JSON API.
 
 - [ ] Шаг 11: Полное подключение к Twitch и боевое тестирование (**зона Backend / DevOps**)
   - [x] Регистрация Twitch-приложения (`TWITCH_CLIENT_ID`, `TWITCH_CLIENT_SECRET`) и проверка боевого OAuth-логина локально (`http://localhost:5001/auth/twitch/callback`).
-  - [ ] Настройка HTTPS-домена и `TWITCH_EVENTSUB_CALLBACK_URL` для приёма реальных EventSub-вебхуков.
+  - [x] Локальная проверка приёма EventSub через HTTPS-туннель `ngrok` (`TWITCH_EVENTSUB_CALLBACK_URL`, статус подписки `enabled`, автосоздание и синхронизация 3 наград на канале).
+  - [ ] Настройка постоянного HTTPS-домена и `TWITCH_EVENTSUB_CALLBACK_URL` на продакшн-сервере.
   - [x] Подключение `ProxyFix` (`USE_PROXY_FIX`) и `TWITCH_EMBED_PARENTS` для корректной работы встроенного Twitch-плеера и OAuth за Nginx/Cloudflare.
   - [ ] Выделенный фоновый процесс `flask twitch-worker` в продакшне (`gunicorn -w 4` с `ENABLE_BACKGROUND_WORKER=False` в веб-воркерах) + S3/volume для `app/static/uploads/`.
-  - [ ] Сквозное тестирование реального цикла: баллы канала Twitch → EventSub вебхук → начисление валюты → игра/кейс → выдача награды, а также проверка перехода на PostgreSQL (`DATABASE_URL`).
+  - [ ] Сквозное тестирование реального цикла на проде (включая PostgreSQL `DATABASE_URL`): баллы канала Twitch → EventSub вебхук → начисление/возврат → игра/кейс → выдача награды.
 
 - [ ] Шаг 12: Новые мини-игры и социальные механики (**зона Backend + Frontend**)
   - [ ] **Краш (Crash):** растущий множитель с серверной фиксацией точки краша, кэшаутом и историей коэффициентов.
@@ -142,5 +145,5 @@ Dev-вход доступен при `DEV_AUTH_ENABLED=True` (кнопки на 
 ## Статус команды (2 разработчика)
 
 - **Frontend / Design (выполнено в ветке `Design`):** Шаги 7 и 9 реализованы (дизайн-система, анимации, звуки, частицы, ретро-скин слотов, кастомизация тем/баннеров/аватарок, переключатель валют в играх, open-source SVG карты и иконки, `BACKEND_TIPS.md`).
-- **Backend (выполнено в ветке `feature/backend-post-design`):** Шаг 10 + пост-Design оптимизации, `ProxyFix` / `TWITCH_EMBED_PARENTS`, атомарность транзакций, OBS-оверлей, архив заявок, live-уведомления, автоназначение `dev_mod`, очистка старых алертов, фиксы CSS кнопок/поиска и сквозная проверка в Playwright Chromium (**72 passed**).
-- **Следующие задачи:** Шаг 11 (боевой деплой с Twitch-ключами, S3/volume, `gunicorn` + `flask twitch-worker`, проверка PostgreSQL) и Шаг 12 (новые мини-игры, лидерборд, промокоды, бонусы), а при необходимости — визуальная полировка нового `overlay.html` на стороне Frontend.
+- **Backend (выполнено в ветке `feature/backend-post-design`):** Шаг 10 + пост-Design оптимизации, `ProxyFix` / `TWITCH_EMBED_PARENTS`, атомарность транзакций и hardening, OBS-оверлей, архив заявок, live-уведомления, автоназначение `dev_mod`, очистка старых алертов, управление наградами Twitch из кабинета (3 базовые + кастомные + изменение номинала + sync toggle/delete + автовозврат незалогиненным зрителям), локальная проверка EventSub через `ngrok`, а также Playwright Chromium E2E (**26/26**) и pytest (**83 passed**).
+- **Следующие задачи:** на стороне Frontend — полировка новых форм/статусов наград Twitch в `cabinet/index.html` и визуальная полировка `overlay.html` (см. `FRONTEND_HANDOFF.md`); на стороне Backend/DevOps — Шаг 11 (постоянный HTTPS-домен, S3/volume, `gunicorn` + `flask twitch-worker`, PostgreSQL) и Шаг 12 (новые мини-игры, лидерборд, промокоды, бонусы).
