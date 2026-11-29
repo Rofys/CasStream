@@ -49,9 +49,10 @@
 ## 4. Производительность и улучшения API/кабинета
 
 ### Что уже сделано на бэкенде в `Design`
-- В [cabinet.py](app/routes/cabinet.py) лимит транзакций на кошелёк поднят до `limit=50` (под UI-раскрытие «первые 5 + Раскрыть больше по 10»).
-- Для инвентаря добавлен словарь `inventory_streamers` (`Streamer.id.in_(...)`), чтобы в карточках инвентаря показывать канал стримера без N+1 запросов.
-- В [main.py](app/routes/main.py) добавлен `_channel_switcher_data(user)` для переключателя валюты/стримера прямо в играх и кейсах.
+- В [cabinet.py](app/routes/cabinet.py) лимит транзакций на кошелёк поднят до `limit=50` (под UI-раскрытие в `.wallet-tx-details`: «История операций (N)» → первые 5 + Раскрыть больше по 10).
+- Для инвентаря добавлен словарь `inventory_streamers` (`Streamer.id.in_(...)`), чтобы в карточках инвентаря показывать канал стримера без N+1 запросов; сам инвентарь и очередь выдачи вынесены в отдельные вкладки `/cabinet?tab=inventory` (`inventory_ready_count`) и `/cabinet?tab=redemptions` (доступ для стримеров).
+- В [main.py](app/routes/main.py) добавлены `_channel_switcher_data(user)` (переключатель валюты/стримера в играх и кейсах), фильтр `live=1` и подборка последних наград зрителей + сводная статистика платформы на `/`.
+- Добавлен форматтер человекочитаемого русского аудита [app/utils/audit_format.py](app/utils/audit_format.py) для админского и канального журналов (с сохранением исходного JSON под спойлером).
 
 ### Что стоит доработать на бэкенде дальше
 1. **Оптимизация запросов (N+1):** в `_channel_switcher_data(user)` и каталоге `/` стоит добавить `options(joinedload(Streamer.user), joinedload(Streamer.currency))`, чтобы при росте числа стримеров не плодить запросы на каждую строку.
@@ -73,4 +74,4 @@
 - В [app/services/auth_service.py](app/services/auth_service.py) добавлены аккаунты `streamer2` (`@neonfox`, `FoxCoin 🦊`) и `streamer3` (`@cyberwolf`, `WolfBit ⚡`), а в [app/cli.py](app/cli.py) — команда `flask seed-dev`.
 - Обязательно проверять, что в продакшне `DEV_AUTH_ENABLED=False` (`ProductionConfig`), чтобы роуты `/auth/dev/<role>` не работали на боевом сервере.
 - В каталоге `/` ([base.html](app/templates/base.html), [catalog.html](app/templates/main/catalog.html)) действует автотест `tests/test_step3_economy_catalog.py`, проверяющий `"hidden" not in html.lower()` — не используйте подстроку `hidden` в классах, id и атрибутах этих шаблонов.
-- Добавлен набор тестов [tests/test_step9_customization.py](tests/test_step9_customization.py); все тесты проходят: **59 passed**.
+- Добавлен набор тестов [tests/test_step9_customization.py](tests/test_step9_customization.py); все тесты проекта проходят: **65 passed**.
