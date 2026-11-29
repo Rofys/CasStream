@@ -1,6 +1,6 @@
-from flask import Blueprint, abort, redirect, render_template, request, url_for, current_app
+from flask import Blueprint, abort, jsonify, redirect, render_template, request, url_for, current_app
 
-from sqlalchemy import or_
+from sqlalchemy import or_, text
 
 from app import db
 from app.models import Streamer, User, Case
@@ -11,6 +11,15 @@ from app.utils.decorators import login_required
 from app.utils.socials import build_social_url
 
 main_bp = Blueprint("main", __name__)
+
+
+@main_bp.route("/health")
+def health():
+    try:
+        db.session.execute(text("SELECT 1"))
+    except Exception:
+        return jsonify({"status": "error"}), 500
+    return jsonify({"status": "ok"}), 200
 
 
 @main_bp.route("/")

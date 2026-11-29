@@ -52,12 +52,38 @@ Dev-вход доступен при `DEV_AUTH_ENABLED=True` (кнопки на 
 
 - [x] Шаг 6: Вкладки Личного кабинета по ролям, модераторы, ручная корректировка баланса, аудит-логи, тесты.
 
-- [ ] Шаг 7: Качественный редизайн и полировка UI/UX
-  - [ ] Шаг 7.1 — Дизайн-система и основные страницы: `base.html`, `style.css`, Каталог (`/`), Страница стримера (`/s/<slug>`), страница входа (`/auth/login`), единая тёмная стилистика, карточки, кнопки, toast-уведомления.
-  - [ ] Шаг 7.2 — Личный кабинет (`/cabinet`): редизайн вкладок ролей, читаемые таблицы (транзакции, аудит), карточки инвентаря и очереди выдачи, удобный конструктор кейсов.
-  - [ ] Шаг 7.3 — Слоты (`/s/<slug>/slots`): кастомные векторные/неоновые символы, плавная прокрутка барабанов с разгоном и отскоком, подсветка победных линий, вспышки/частицы на выигрыш, бегущий счётчик.
-  - [ ] Шаг 7.4 — Блэкджек (`/s/<slug>/blackjack`): игровое сукно, 3D-переворот карт с кастомной рубашкой, анимация раздачи, фишки ставок и чистый HUD с очками.
-  - [ ] Шаг 7.5 — Кейсы, звуки и финальная полировка (`/s/<slug>/cases`): плавная рулетка кейсов с замедлением, свечение по редкости, общий звуковой модуль (Web Audio API с кнопкой Mute) на все игры, проверка адаптива.
+- [ ] Шаг 7: Качественный редизайн и полировка UI/UX (**зона Frontend**)
+  - [ ] Шаг 7.1 — Дизайн-система и основные страницы:
+    - Обновить `app/templates/base.html` и `app/static/css/style.css` (единая тёмная тема Twitch/Discord, типографика, кнопки, бейджи, карточки, адаптив).
+    - Редизайн каталога (`app/templates/main/catalog.html`): акцент на LIVE-карточках (`streamer.is_live`, `streamer.stream_title`), поиск.
+    - Редизайн страницы стримера (`app/templates/main/streamer_page.html`): шапка канала, `is_live` / `stream_title`, соцсети, баланс и карточки активностей.
+    - Редизайн страницы входа (`app/templates/auth/login.html`): заметная кнопка «Войти через Twitch» (`/auth/twitch`) + блок Dev-входа при `dev_auth_enabled`.
+    - Улучшение toast-уведомлений в `app/static/js/app.js`.
+  - [ ] Шаг 7.2 — Личный кабинет (`app/templates/cabinet/index.html`):
+    - Редизайн вкладок ролей (`viewer`, `moderator`, `streamer`, `admin`).
+    - Читаемые таблицы транзакций (включая `twitch_redeem` начисления) и аудит-логов, карточки инвентаря (с модалкой/формой активации через `POST /api/inventory/<id>/activate` без перезагрузок или с toast) и очереди выдачи.
+    - Удобный конструктор кейсов (шаблоны, веса, проценты выпадения, toggle).
+    - Стилизация нового блока «Интеграция с Twitch и награды за баллы канала» (использует переменные `twitch_connected`, `reward_mappings`, `fetched_twitch_rewards`, ссылку `/auth/twitch/connect`, кнопки `/cabinet/twitch/rewards/fetch`, `/cabinet/twitch/eventsub/subscribe` и формы `/cabinet/twitch/rewards/save`, `/toggle`, `/delete`; также доступен JSON API `GET /api/twitch/rewards`).
+    - При работе с кастомными JS-запросами `fetch` в `app/static/js/app.js` уже настроена автоматическая подстановка заголовка `X-CSRFToken` из `<meta name="csrf-token">`.
+  - [ ] Шаг 7.3 — Слоты (`app/templates/games/slots.html`, `app/static/js/slots.js`):
+    - Кастомные векторные/неоновые символы, плавная прокрутка барабанов с разгоном и отскоком, подсветка победных линий, вспышки/частицы на выигрыш, бегущий счётчик баланса/выигрыша, блокировка кнопок на время `fetch`.
+  - [ ] Шаг 7.4 — Блэкджек (`app/templates/games/blackjack.html`, `app/static/js/blackjack.js`):
+    - Игровое сукно, 3D-переворот карт с кастомной рубашкой, анимация раздачи, фишки ставок, чистый HUD с очками и восстановлением активной партии через `/api/s/<slug>/games/blackjack/state`.
+  - [ ] Шаг 7.5 — Кейсы, звуки и финальная полировка (`app/templates/cases/channel_cases.html`, `app/static/js/cases.js`):
+    - Заменить `alert()` на плавную ленту-рулетку открытия кейса с замедлением и свечением по редкости (`common`, `rare`, `epic`, `legendary`).
+    - Добавить общий звуковой модуль (Web Audio API с кнопкой Mute, например `app/static/js/sound.js`) на все игры и кейсы.
+    - Проверить адаптив на мобильных и десктопных разрешениях.
 
-- [ ] Шаг 8: Интеграция с Twitch (боевой OAuth, EventSub для автозачисления валюты за баллы канала и фоновое обновление статуса LIVE).
-PY
+- [x] Шаг 8: Интеграция с Twitch (**выполнено на Backend**).
+  - [x] Шифрование OAuth-токенов (`app/utils/crypto.py`) и конфиги (`TWITCH_EVENTSUB_SECRET`, `TOKEN_ENCRYPTION_KEY`, `TWITCH_WORKER_INTERVAL`, `ENABLE_BACKGROUND_WORKER`)
+  - [x] Боевой Twitch OAuth со `state`-защитой и подключением канала стримера (`/auth/twitch/connect`, сохранение зашифрованных токенов в `Streamer`)
+  - [x] `TwitchService` (`app/services/twitch_service.py`), модель `TwitchEventLog` (миграция `fcc3ff4de654`), загрузка наград канала (`GET /api/twitch/rewards`, `/cabinet/twitch/rewards/fetch`) и CRUD `TwitchRewardMapping` в кабинете (`/cabinet/twitch/rewards/*`)
+  - [x] EventSub вебхук (`POST /api/twitch/eventsub`) с проверкой подписи `Twitch-Eventsub-Message-Signature` и идемпотентностью по `Twitch-Eventsub-Message-Id`, плюс автоподписка EventSub (`create_eventsub_subscription`, `/cabinet/twitch/eventsub/subscribe`, `flask twitch-subscribe`)
+  - [x] Фоновый воркер статусов LIVE/OFFLINE и продления токенов (`app/workers/twitch_worker.py`, CLI `flask twitch-sync` / `flask twitch-worker`)
+  - [x] Прод-готовность и безопасность: CSRF-защита (`app/utils/csrf.py`, `CSRF_ENABLED`), healthcheck `GET /health`, `gunicorn` в `requirements.txt`, обновлённый `README.md`
+  - [x] Мок-тесты интеграции (`tests/test_step8_twitch.py`, 55/55 тестов проходят)
+
+## Статус команды (2 разработчика, ветка `feature/steps-7-8`)
+
+- **Backend (готово):** Шаги 1–6 и Шаг 8 полностью реализованы и покрыты тестами (`pytest`). Все API-эндпоинты и серверные формы готовы к подключению в новом UI.
+- **Frontend (в работе):** требуется выполнить Шаг 7 (`7.1`–`7.5`) поверх готовых бэкенд-роутов и шаблонных переменных, не меняя контракты API и названия form-полей.

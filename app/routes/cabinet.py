@@ -1,7 +1,7 @@
-from flask import Blueprint, flash, redirect, render_template, request, url_for
+from flask import Blueprint, flash, redirect, render_template, request, session, url_for
 
 from app import db
-from app.models import Streamer, Currency, InviteCode, User, GameConfig, Case, CaseItem, UserInventory, RedemptionRequest, PrizeTemplate, ChannelModerator
+from app.models import AuditLog, Streamer, Currency, InviteCode, User, GameConfig, Case, CaseItem, UserInventory, RedemptionRequest, PrizeTemplate, ChannelModerator
 from app.services.case_service import (
     create_case,
     toggle_case,
@@ -23,6 +23,14 @@ from app.services.moderation_service import (
     get_audit_logs,
 )
 from app.services.game_service import update_game_config
+from app.services.twitch_service import (
+    create_eventsub_subscription,
+    delete_reward_mapping,
+    fetch_channel_custom_rewards,
+    list_reward_mappings,
+    toggle_reward_mapping,
+    upsert_reward_mapping,
+)
 from app.utils.decorators import admin_required, login_required, streamer_required
 
 cabinet_bp = Blueprint("cabinet", __name__, url_prefix="/cabinet")
@@ -156,6 +164,9 @@ def index():
         mod_redemption_requests = RedemptionRequest.query.filter_by(streamer_id=selected_mod_streamer.id, status="pending").order_by(RedemptionRequest.created_at.desc()).all()
 
     audit_logs = get_audit_logs(user, streamer_id=(streamer.id if streamer is not None else None), limit=50)
+    reward_mappings = list_reward_mappings(streamer.id) if streamer is not None else []
+    twitch_connected = bool(streamer is not None and streamer.twitch_access_token_enc)
+    fetched_twitch_rewards = session.get("twitch_fetched_rewards", []) if streamer is not None else []
 
     return render_template(
         "cabinet/index.html",
@@ -178,6 +189,9 @@ def index():
         mod_redemption_requests=mod_redemption_requests,
         moderators=moderators,
         audit_logs=audit_logs,
+        reward_mappings=reward_mappings,
+        twitch_connected=twitch_connected,
+        fetched_twitch_rewards=fetched_twitch_rewards,
     )
 
 
@@ -291,9 +305,109 @@ def process_redemption_route(request_id):
     else:
         flash("Заявка обработана", "success")
     return redirect(url_for("cabinet.index", tab=request.form.get("tab") or "streamer"))
+
+
+@cabinet_bp.route("/twitch/rewards/fetch", methods=["POST"])
 @login_required
-def settings():
-    return index()
+@streamer_required
+def fetch_twitch_rewards_route():
+    user = get_current_user()
+    streamer = Streamer.query.filter_by(user_id=user.id, is_active=True).first()
+    try:
+        rewards = fetch_channel_custom_rewards(streamer)
+    except Exception as exc:
+        flash(str(exc), "error")
+    else:
+        session["twitch_fetched_rewards"] = [
+            {
+                "id": item.get("id"),
+                "title": item.get("title") or item.get("id"),
+                "cost": item.get("cost"),
+            }
+            for item in rewards
+            if item.get("id")
+        ]
+        flash(f"Загружено наград Twitch: {len(session['twitch_fetched_rewards'])}", "success")
+    return redirect(url_for("cabinet.index", tab="streamer"))
+
+
+@cabinet_bp.route("/twitch/eventsub/subscribe", methods=["POST"])
+@login_required
+@streamer_required
+def subscribe_twitch_eventsub_route():
+    user = get_current_user()
+    streamer = Streamer.query.filter_by(user_id=user.id, is_active=True).first()
+    try:
+        result = create_eventsub_subscription(streamer)
+    except Exception as exc:
+        flash(str(exc), "error")
+    else:
+        if result.get("status") == "already_exists":
+            flash("Подписка EventSub уже существует", "info")
+        else:
+            flash("Подписка EventSub создана", "success")
+    return redirect(url_for("cabinet.index", tab="streamer"))
+
+
+@cabinet_bp.route("/twitch/rewards/save", methods=["POST"])
+@login_required
+@streamer_required
+def save_twitch_reward_route():
+    user = get_current_user()
+    streamer = Streamer.query.filter_by(user_id=user.id, is_active=True).first()
+    twitch_reward_id = (request.form.get("twitch_reward_id") or "").strip()
+    if not twitch_reward_id:
+        twitch_reward_id = (request.form.get("twitch_reward_select") or "").strip()
+    reward_title = (request.form.get("reward_title") or "").strip()
+    if not reward_title and twitch_reward_id:
+        for item in session.get("twitch_fetched_rewards", []):
+            if item.get("id") == twitch_reward_id:
+                reward_title = item.get("title") or ""
+                break
+    currency_amount = request.form.get("currency_amount")
+    try:
+        upsert_reward_mapping(
+            streamer,
+            twitch_reward_id=twitch_reward_id,
+            currency_amount=currency_amount,
+            reward_title=reward_title,
+            actor_user=user,
+        )
+    except Exception as exc:
+        flash(str(exc), "error")
+    else:
+        flash("Награда Twitch сохранена", "success")
+    return redirect(url_for("cabinet.index", tab="streamer"))
+
+
+@cabinet_bp.route("/twitch/rewards/<int:mapping_id>/toggle", methods=["POST"])
+@login_required
+@streamer_required
+def toggle_twitch_reward_route(mapping_id):
+    user = get_current_user()
+    streamer = Streamer.query.filter_by(user_id=user.id, is_active=True).first()
+    try:
+        toggle_reward_mapping(streamer, mapping_id, actor_user=user)
+    except Exception as exc:
+        flash(str(exc), "error")
+    else:
+        flash("Статус награды обновлён", "success")
+    return redirect(url_for("cabinet.index", tab="streamer"))
+
+
+@cabinet_bp.route("/twitch/rewards/<int:mapping_id>/delete", methods=["POST"])
+@login_required
+@streamer_required
+def delete_twitch_reward_route(mapping_id):
+    user = get_current_user()
+    streamer = Streamer.query.filter_by(user_id=user.id, is_active=True).first()
+    try:
+        delete_reward_mapping(streamer, mapping_id, actor_user=user)
+    except Exception as exc:
+        flash(str(exc), "error")
+    else:
+        flash("Награда Twitch удалена", "success")
+    return redirect(url_for("cabinet.index", tab="streamer"))
 
 @cabinet_bp.route("/games/update", methods=["POST"])
 @login_required
