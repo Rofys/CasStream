@@ -279,6 +279,9 @@ def test_alembic_migrations_upgrade_cleanly(tmp_path, monkeypatch):
         streamer_cols = {c["name"] for c in insp.get_columns("streamers")}
         assert "overlay_token" in streamer_cols
         assert "theme_json" in streamer_cols
+        reward_cols = {c["name"] for c in insp.get_columns("twitch_reward_mappings")}
+        assert "twitch_cost" in reward_cols
+        assert "managed_by_app" in reward_cols
         db.engine.dispose()
 
 

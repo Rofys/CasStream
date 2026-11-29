@@ -551,7 +551,7 @@
       <div class="twitch-connect-panel">
         <div>
           <strong>OAuth-подключение и EventSub</strong>
-          <p class="muted" style="margin:4px 0 0;">Подключите Twitch-аккаунт со scope <code>channel:read:redemptions</code>, чтобы автоматически начислять валюту за баллы канала.</p>
+          <p class="muted" style="margin:4px 0 0;">Подключите Twitch-аккаунт со scope <code>channel:manage:redemptions</code>, чтобы создавать награды на канале, начислять валюту и автоматически возвращать баллы незарегистрированным зрителям.</p>
         </div>
         <div class="inline-form">
           <a class="btn btn-twitch btn-sm" href="{{ url_for('auth.twitch_connect') }}">Подключить Twitch-канал</a>
@@ -560,12 +560,30 @@
               <button type="submit" class="btn btn-secondary btn-sm">Загрузить награды с Twitch</button>
             </form>
             <button type="button" class="btn btn-ghost btn-sm" id="live-fetch-rewards-btn" onclick="loadTwitchRewardsAjax()">Обновить список (API)</button>
+            <form method="post" action="{{ url_for('cabinet.create_default_twitch_rewards_route') }}" style="display:inline">
+              <button type="submit" class="btn btn-secondary btn-sm">
+                {% if missing_default_rewards %}
+                  Создать базовые награды ({{ missing_default_rewards|length }} из {{ default_topup_rewards|length }})
+                {% else %}
+                  Проверить 3 базовые награды
+                {% endif %}
+              </button>
+            </form>
             <form method="post" action="{{ url_for('cabinet.subscribe_twitch_eventsub_route') }}" style="display:inline">
               <button type="submit" class="btn btn-primary btn-sm">Активировать EventSub-подписку</button>
             </form>
           {% endif %}
         </div>
       </div>
+
+      {% if twitch_connected %}
+        <form class="inline-form" method="post" action="{{ url_for('cabinet.create_twitch_reward_route') }}" style="margin-bottom:14px;">
+          <input type="text" name="title" placeholder="Название новой награды на Twitch" maxlength="45" required style="min-width:220px;">
+          <input type="number" name="cost" placeholder="Баллы Twitch" required min="1" style="width:140px;">
+          <input type="number" name="currency_amount" placeholder="Номинал валюты" required min="1" style="width:165px;">
+          <button type="submit" class="btn btn-primary">Создать награду на Twitch</button>
+        </form>
+      {% endif %}
 
       <form class="inline-form" method="post" action="{{ url_for('cabinet.save_twitch_reward_route') }}" style="margin-bottom:16px;">
         <select name="twitch_reward_select" id="twitch-reward-select" {% if not fetched_twitch_rewards %}style="display:none"{% endif %}>
@@ -583,13 +601,28 @@
       {% if reward_mappings %}
         <div class="table-wrap">
           <table>
-            <thead><tr><th>ID награды</th><th>Название</th><th>Начисление</th><th>Статус</th><th>Действия</th></tr></thead>
+            <thead><tr><th>ID награды</th><th>Название</th><th>Баллы / Начисление</th><th>Статус</th><th>Действия</th></tr></thead>
             <tbody data-expandable-list data-initial="5" data-step="10">
               {% for m in reward_mappings %}
                 <tr>
                   <td><code>{{ m.twitch_reward_id }}</code></td>
-                  <td>{{ m.reward_title or '—' }}</td>
-                  <td class="tx-amount-pos">+{{ m.currency_amount }}</td>
+                  <td>
+                    {{ m.reward_title or '—' }}
+                    {% if m.managed_by_app %}
+                      <span class="badge badge-info" title="Создано через CasStream — поддерживается автовозврат и смена стоимости на Twitch">CasStream</span>
+                    {% endif %}
+                  </td>
+                  <td>
+                    <form method="post" action="{{ url_for('cabinet.update_twitch_reward_route', mapping_id=m.id) }}" class="inline-form" style="gap:6px;">
+                      {% if m.managed_by_app %}
+                        <input type="number" name="twitch_cost" value="{{ m.twitch_cost or '' }}" min="1" placeholder="Баллы" title="Стоимость в баллах Twitch" style="width:92px;">
+                      {% elif m.twitch_cost %}
+                        <span class="muted">{{ m.twitch_cost }} баллов →</span>
+                      {% endif %}
+                      <input type="number" name="currency_amount" value="{{ m.currency_amount }}" min="1" required title="Начисление валюты канала" style="width:96px;">
+                      <button type="submit" class="btn btn-secondary btn-sm">Обновить</button>
+                    </form>
+                  </td>
                   <td>
                     <span class="badge {% if m.is_active %}badge-success{% else %}badge-offline{% endif %}">
                       {{ 'Вкл' if m.is_active else 'Выкл' }}

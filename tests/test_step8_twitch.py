@@ -127,6 +127,7 @@ def test_twitch_oauth_login_and_streamer_connect(client, app, monkeypatch):
     conn = client.get("/auth/twitch/connect")
     assert conn.status_code == 302
     assert "channel%3Aread%3Aredemptions" in conn.headers["Location"]
+    assert "channel%3Amanage%3Aredemptions" in conn.headers["Location"]
 
     with client.session_transaction() as sess:
         conn_state = sess["twitch_oauth_state"]
@@ -199,7 +200,8 @@ def test_eventsub_verification_signature_and_redemption_idempotency(client, app)
 
     with app.app_context():
         broadcaster = User(twitch_id="100500", username="broadcaster", display_name="Broadcaster")
-        db.session.add(broadcaster)
+        loyal_viewer = User(twitch_id="777001", username="loyal_viewer", display_name="LoyalViewer")
+        db.session.add_all([broadcaster, loyal_viewer])
         db.session.flush()
         streamer = Streamer(user_id=broadcaster.id, slug="broadcaster", is_active=True)
         db.session.add(streamer)

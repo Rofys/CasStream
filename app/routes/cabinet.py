@@ -29,11 +29,15 @@ from app.services.moderation_service import (
 )
 from app.services.game_service import update_game_config
 from app.services.twitch_service import (
+    DEFAULT_TOPUP_REWARDS,
+    create_channel_custom_reward,
     create_eventsub_subscription,
     delete_reward_mapping,
+    ensure_default_topup_rewards,
     fetch_channel_custom_rewards,
     list_reward_mappings,
     toggle_reward_mapping,
+    update_reward_denomination,
     upsert_reward_mapping,
 )
 from app.utils.decorators import admin_required, login_required, streamer_required
@@ -280,6 +284,14 @@ def index():
     reward_mappings = list_reward_mappings(streamer.id) if streamer is not None else []
     twitch_connected = bool(streamer is not None and streamer.twitch_access_token_enc)
     fetched_twitch_rewards = session.get("twitch_fetched_rewards", []) if streamer is not None else []
+    existing_reward_titles = {
+        (m.reward_title or "").strip().lower() for m in reward_mappings if m.reward_title
+    } | {
+        (r.get("title") or "").strip().lower() for r in fetched_twitch_rewards if r.get("title")
+    }
+    missing_default_rewards = [
+        item for item in DEFAULT_TOPUP_REWARDS if item["title"].strip().lower() not in existing_reward_titles
+    ]
     overlay_url = (
         url_for("main.overlay_page", slug=streamer.slug, token=streamer.overlay_token, _external=True)
         if streamer is not None and streamer.overlay_token
@@ -324,6 +336,8 @@ def index():
         reward_mappings=reward_mappings,
         twitch_connected=twitch_connected,
         fetched_twitch_rewards=fetched_twitch_rewards,
+        default_topup_rewards=DEFAULT_TOPUP_REWARDS,
+        missing_default_rewards=missing_default_rewards,
         theme_presets=THEME_PRESETS,
         slots_skins=SLOTS_SKINS,
         streamer_theme=build_streamer_theme(streamer),
@@ -340,7 +354,7 @@ def manage_overlay_token_route():
     if streamer is None:
         flash("Канал не найден", "error")
         return redirect(url_for("cabinet.index", tab="streamer"))
-    regenerate = request.form.get("regenerate") == "1" or bool(streamer.overlay_token)
+    regenerate = request.form.get("regenerate") == "1"
     ensure_overlay_token(streamer, regenerate=regenerate, commit=True)
     flash("OBS-ссылка оверлея обновлена", "success")
     return redirect(url_for("cabinet.index", tab="streamer"))
@@ -572,6 +586,83 @@ def subscribe_twitch_eventsub_route():
     return redirect(url_for("cabinet.index", tab="streamer"))
 
 
+@cabinet_bp.route("/twitch/rewards/create", methods=["POST"])
+@login_required
+@streamer_required
+def create_twitch_reward_route():
+    user = get_current_user()
+    streamer = Streamer.query.filter_by(user_id=user.id, is_active=True).first()
+    title = (request.form.get("title") or request.form.get("reward_title") or "").strip()
+    cost = request.form.get("cost")
+    currency_amount = request.form.get("currency_amount")
+    prompt = (request.form.get("prompt") or "").strip() or None
+    try:
+        mapping = create_channel_custom_reward(
+            streamer,
+            title=title,
+            cost=cost,
+            currency_amount=currency_amount,
+            prompt=prompt,
+            actor_user=user,
+        )
+    except Exception as exc:
+        flash(str(exc), "error")
+    else:
+        flash(
+            f"Награда «{mapping.reward_title}» создана на Twitch ({mapping.twitch_cost} баллов → +{mapping.currency_amount})",
+            "success",
+        )
+    return redirect(url_for("cabinet.index", tab="streamer"))
+
+
+@cabinet_bp.route("/twitch/rewards/create-defaults", methods=["POST"])
+@login_required
+@streamer_required
+def create_default_twitch_rewards_route():
+    user = get_current_user()
+    streamer = Streamer.query.filter_by(user_id=user.id, is_active=True).first()
+    try:
+        res = ensure_default_topup_rewards(streamer, actor_user=user)
+    except Exception as exc:
+        flash(str(exc), "error")
+    else:
+        created_cnt = len(res.get("created") or [])
+        skipped_cnt = len(res.get("skipped") or [])
+        errors = res.get("errors") or []
+        if created_cnt:
+            flash(f"Создано базовых наград Twitch: {created_cnt} (пропущено как дубликаты: {skipped_cnt})", "success")
+        elif skipped_cnt and not errors:
+            flash("Все 3 базовые награды уже добавлены на канале", "info")
+        elif errors:
+            flash(errors[0].get("error") or "Не удалось создать базовые награды", "error")
+    return redirect(url_for("cabinet.index", tab="streamer"))
+
+
+@cabinet_bp.route("/twitch/rewards/<int:mapping_id>/update", methods=["POST"])
+@login_required
+@streamer_required
+def update_twitch_reward_route(mapping_id):
+    user = get_current_user()
+    streamer = Streamer.query.filter_by(user_id=user.id, is_active=True).first()
+    currency_amount = request.form.get("currency_amount")
+    twitch_cost = request.form.get("twitch_cost")
+    reward_title = request.form.get("reward_title")
+    try:
+        update_reward_denomination(
+            streamer,
+            mapping_id,
+            currency_amount=currency_amount,
+            twitch_cost=twitch_cost,
+            reward_title=reward_title,
+            actor_user=user,
+        )
+    except Exception as exc:
+        flash(str(exc), "error")
+    else:
+        flash("Номинал награды обновлён", "success")
+    return redirect(url_for("cabinet.index", tab="streamer"))
+
+
 @cabinet_bp.route("/twitch/rewards/save", methods=["POST"])
 @login_required
 @streamer_required
@@ -582,10 +673,14 @@ def save_twitch_reward_route():
     if not twitch_reward_id:
         twitch_reward_id = (request.form.get("twitch_reward_select") or "").strip()
     reward_title = (request.form.get("reward_title") or "").strip()
-    if not reward_title and twitch_reward_id:
+    twitch_cost = request.form.get("twitch_cost")
+    if twitch_reward_id and (not reward_title or not twitch_cost):
         for item in session.get("twitch_fetched_rewards", []):
             if item.get("id") == twitch_reward_id:
-                reward_title = item.get("title") or ""
+                if not reward_title:
+                    reward_title = item.get("title") or ""
+                if not twitch_cost and item.get("cost") is not None:
+                    twitch_cost = item.get("cost")
                 break
     currency_amount = request.form.get("currency_amount")
     try:
@@ -594,6 +689,7 @@ def save_twitch_reward_route():
             twitch_reward_id=twitch_reward_id,
             currency_amount=currency_amount,
             reward_title=reward_title,
+            twitch_cost=twitch_cost,
             actor_user=user,
         )
     except Exception as exc:
@@ -662,10 +758,11 @@ def create_invite_route():
     expires_raw = (request.form.get("expires_in_days") or "").strip()
     note = (request.form.get("note") or "").strip() or None
 
-    max_uses = int(max_uses_raw) if max_uses_raw else 1
-    expires_in_days = int(expires_raw) if expires_raw else None
-
     try:
+        max_uses = int(max_uses_raw) if max_uses_raw else 1
+        expires_in_days = int(expires_raw) if expires_raw else None
+        if max_uses < 1:
+            raise ValueError("Количество использований должно быть не меньше 1")
         invite = create_invite(
             user,
             target_twitch_login=target,

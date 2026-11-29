@@ -274,31 +274,39 @@ def open_case(user_id, streamer_id, case_id):
 
 
 def activate_prize(user_id, inventory_id, user_comment=""):
-    inv = db.session.get(UserInventory, inventory_id)
-    if inv is None or inv.user_id != user_id:
-        raise CaseError("Предмет не найден")
-    if inv.status != "in_inventory":
-        raise CaseError("Предмет уже активирован или недоступен")
-    inv.status = "pending"
-    redemption = RedemptionRequest(
-        inventory_id=inv.id,
-        streamer_id=inv.streamer_id,
-        user_id=user_id,
-        user_comment=user_comment,
-        status="pending",
-    )
-    db.session.add(redemption)
-    emit_stream_alert(
-        streamer_id=inv.streamer_id,
-        alert_type="redemption",
-        title=inv.item_title_snapshot,
-        subtitle=(user_comment or "").strip() or "Новая заявка на выдачу награды",
-        rarity=inv.item_rarity_snapshot,
-        actor_id=user_id,
-        commit=False,
-    )
-    db.session.commit()
-    return redemption
+    try:
+        inv = (
+            UserInventory.query.filter_by(id=inventory_id)
+            .with_for_update()
+            .first()
+        )
+        if inv is None or inv.user_id != user_id:
+            raise CaseError("Предмет не найден")
+        if inv.status != "in_inventory":
+            raise CaseError("Предмет уже активирован или недоступен")
+        inv.status = "pending"
+        redemption = RedemptionRequest(
+            inventory_id=inv.id,
+            streamer_id=inv.streamer_id,
+            user_id=user_id,
+            user_comment=user_comment,
+            status="pending",
+        )
+        db.session.add(redemption)
+        emit_stream_alert(
+            streamer_id=inv.streamer_id,
+            alert_type="redemption",
+            title=inv.item_title_snapshot,
+            subtitle=(user_comment or "").strip() or "Новая заявка на выдачу награды",
+            rarity=inv.item_rarity_snapshot,
+            actor_id=user_id,
+            commit=False,
+        )
+        db.session.commit()
+        return redemption
+    except Exception:
+        db.session.rollback()
+        raise
 
 
 def _can_manage_streamer(actor_user, streamer_id):
@@ -312,54 +320,67 @@ def _can_manage_streamer(actor_user, streamer_id):
 
 
 def process_redemption(actor_user, request_id, action, processor_comment="", refund=False):
-    req = db.session.get(RedemptionRequest, request_id)
-    if req is None:
-        raise CaseError("Заявка не найдена")
-    if req.status != "pending":
-        raise CaseError("Заявка уже обработана")
-    if not _can_manage_streamer(actor_user, req.streamer_id):
-        raise CaseAccessError("Нет прав на обработку заявки")
     if action not in ("complete", "reject"):
         raise CaseError("Неверное действие")
 
-    inv = db.session.get(UserInventory, req.inventory_id)
-    req.processed_by_id = actor_user.id
-    req.processor_comment = processor_comment
-    req.processed_at = _utcnow()
+    try:
+        req = (
+            RedemptionRequest.query.filter_by(id=request_id)
+            .with_for_update()
+            .first()
+        )
+        if req is None:
+            raise CaseError("Заявка не найдена")
+        if req.status != "pending":
+            raise CaseError("Заявка уже обработана")
+        if not _can_manage_streamer(actor_user, req.streamer_id):
+            raise CaseAccessError("Нет прав на обработку заявки")
 
-    if action == "complete":
-        req.status = "completed"
-        if inv is not None:
-            inv.status = "completed"
-    else:
-        req.status = "rejected"
-        if inv is not None:
-            inv.status = "rejected"
-        if refund:
-            case_price = 0
-            if inv is not None and inv.case_item_id is not None:
-                case_item = db.session.get(CaseItem, inv.case_item_id)
-                if case_item is not None:
-                    case = db.session.get(Case, case_item.case_id)
-                    if case is not None:
-                        case_price = case.price or 0
-            if case_price > 0:
-                change_balance(
-                    req.user_id,
-                    req.streamer_id,
-                    case_price,
-                    "prize_refund",
-                    actor_id=actor_user.id,
-                    reason=processor_comment,
-                    commit=False,
-                )
-            req.refunded = True
+        inv = (
+            UserInventory.query.filter_by(id=req.inventory_id)
+            .with_for_update()
+            .first()
+        )
+        req.processed_by_id = actor_user.id
+        req.processor_comment = processor_comment
+        req.processed_at = _utcnow()
 
-    db.session.add(AuditLog(
-        actor_id=actor_user.id,
-        streamer_id=req.streamer_id,
-        action="redemption_processed",
-        details_json={"request_id": req.id, "action": action, "refund": bool(refund)},
-    ))
-    db.session.commit()
-    return req
+        if action == "complete":
+            req.status = "completed"
+            if inv is not None:
+                inv.status = "completed"
+        else:
+            req.status = "rejected"
+            if inv is not None:
+                inv.status = "rejected"
+            if refund:
+                case_price = 0
+                if inv is not None and inv.case_item_id is not None:
+                    case_item = db.session.get(CaseItem, inv.case_item_id)
+                    if case_item is not None:
+                        case = db.session.get(Case, case_item.case_id)
+                        if case is not None:
+                            case_price = case.price or 0
+                if case_price > 0:
+                    change_balance(
+                        req.user_id,
+                        req.streamer_id,
+                        case_price,
+                        "prize_refund",
+                        actor_id=actor_user.id,
+                        reason=processor_comment,
+                        commit=False,
+                    )
+                req.refunded = True
+
+        db.session.add(AuditLog(
+            actor_id=actor_user.id,
+            streamer_id=req.streamer_id,
+            action="redemption_processed",
+            details_json={"request_id": req.id, "action": action, "refund": bool(refund)},
+        ))
+        db.session.commit()
+        return req
+    except Exception:
+        db.session.rollback()
+        raise

@@ -70,7 +70,7 @@ def create_invite(admin_user, target_twitch_login=None, max_uses=1, expires_in_d
 
 def redeem_invite(user, code):
     try:
-        invite = InviteCode.query.filter_by(code=code).first()
+        invite = InviteCode.query.filter_by(code=code).with_for_update().first()
         if invite is None:
             raise InviteError("Код не найден")
 

@@ -34,8 +34,11 @@ def slots_spin_route(slug):
     bet = data.get("bet")
     try:
         result = slots_spin(user.id, streamer.id, bet)
-    except Exception as exc:
+    except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
+    except Exception:
+        current_app.logger.exception("Unexpected error in slots_spin_route")
+        return jsonify({"error": "Внутренняя ошибка сервера"}), 500
     return jsonify(result)
 
 
@@ -63,8 +66,11 @@ def blackjack_start_route(slug):
     bet = data.get("bet")
     try:
         state = start_game(user.id, streamer.id, bet)
-    except Exception as exc:
+    except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
+    except Exception:
+        current_app.logger.exception("Unexpected error in blackjack_start_route")
+        return jsonify({"error": "Внутренняя ошибка сервера"}), 500
     return jsonify(state)
 
 
@@ -77,8 +83,11 @@ def blackjack_hit_route(slug):
     user = get_current_user()
     try:
         state = hit(user.id, streamer.id)
-    except Exception as exc:
+    except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
+    except Exception:
+        current_app.logger.exception("Unexpected error in blackjack_hit_route")
+        return jsonify({"error": "Внутренняя ошибка сервера"}), 500
     return jsonify(state)
 
 
@@ -91,8 +100,11 @@ def blackjack_stand_route(slug):
     user = get_current_user()
     try:
         state = stand(user.id, streamer.id)
-    except Exception as exc:
+    except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
+    except Exception:
+        current_app.logger.exception("Unexpected error in blackjack_stand_route")
+        return jsonify({"error": "Внутренняя ошибка сервера"}), 500
     return jsonify(state)
 
 
@@ -105,6 +117,9 @@ def blackjack_double_route(slug):
     user = get_current_user()
     try:
         state = double(user.id, streamer.id)
-    except Exception as exc:
+    except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
+    except Exception:
+        current_app.logger.exception("Unexpected error in blackjack_double_route")
+        return jsonify({"error": "Внутренняя ошибка сервера"}), 500
     return jsonify(state)

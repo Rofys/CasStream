@@ -15,9 +15,12 @@ ACTION_META = {
     "twitch_eventsub_subscribed": ("EventSub подключён", "badge-success"),
     "twitch_eventsub_revoked": ("EventSub отозван", "badge-danger"),
     "twitch_reward_mapping_saved": ("Награда Twitch сохранена", "badge-info"),
+    "twitch_reward_created": ("Создана награда Twitch", "badge-success"),
+    "twitch_reward_updated": ("Изменена награда Twitch", "badge-info"),
     "twitch_reward_mapping_toggled": ("Статус награды Twitch", "badge-info"),
     "twitch_reward_mapping_deleted": ("Удалена награда Twitch", "badge-danger"),
     "twitch_reward_redeemed": ("Баллы Twitch", "badge-success"),
+    "twitch_reward_refunded": ("Возврат баллов Twitch", "badge-warning"),
 }
 
 
@@ -86,6 +89,19 @@ def _describe_action(action: str, d: dict, users_by_id: dict, streamers_by_id: d
         amt = d.get("currency_amount", 0)
         return f"Привязана награда Twitch «{title}» (+{amt} валюты)."
 
+    if action == "twitch_reward_created":
+        title = d.get("reward_title") or d.get("twitch_reward_id") or "награда"
+        cost = d.get("twitch_cost", 0)
+        amt = d.get("currency_amount", 0)
+        return f"На канале Twitch создана награда «{title}» ({cost} баллов → +{amt} валюты)."
+
+    if action == "twitch_reward_updated":
+        title = d.get("reward_title") or d.get("twitch_reward_id") or "награда"
+        cost = d.get("twitch_cost")
+        amt = d.get("currency_amount", 0)
+        cost_part = f"{cost} баллов → " if cost is not None else ""
+        return f"Обновлён номинал награды «{title}» ({cost_part}+{amt} валюты)."
+
     if action == "twitch_reward_mapping_toggled":
         state = "включена" if d.get("is_active") else "выключена"
         return f"Привязка награды #{d.get('mapping_id')} {state}."
@@ -99,6 +115,11 @@ def _describe_action(action: str, d: dict, users_by_id: dict, streamers_by_id: d
         who = f"@{viewer.username}" if viewer else f"#{vid}"
         amt = d.get("amount", 0)
         return f"Зритель {who} получил +{amt} валюты за награду за баллы Twitch."
+
+    if action == "twitch_reward_refunded":
+        login = d.get("viewer_login") or d.get("viewer_twitch_id") or "неизвестный зритель"
+        status = "баллы возвращены на Twitch" if d.get("refunded") else "возврат не выполнен"
+        return f"Зритель @{login} не авторизован на платформе — {status}."
 
     return f"Системное событие ({action})."
 

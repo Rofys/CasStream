@@ -209,3 +209,44 @@ flask db upgrade
    - Команда `flask seed-dev` теперь автоматически назначает `dev_mod` модератором канала `@neonfox`, а `url_for('cabinet.index')` генерирует `/cabinet` без лишнего слэша на конце.
    - В `base.html` и `catalog.html` по-прежнему нельзя использовать подстроку `hidden` в классах, `id` и атрибутах (`test_step3_economy_catalog.py` и `test_step9_customization.py`).
    - В `.env.example` добавлены `TWITCH_EMBED_PARENTS` и `USE_PROXY_FIX`. На macOS порт `5000` может быть занят системным AirPlay Receiver — в этом случае удобно запускать сервер на порту `5001` (`flask run --port 5001`) и открывать сайт именно через `http://localhost:5001` (чтобы совпадала OAuth-сессия и `TWITCH_REDIRECT_URI`).
+
+---
+
+## 4. Обновление для Frontend-разработчика: Награды Twitch из кабинета и автовозврат
+
+На бэкенде реализовано создание и редактирование наград за баллы канала Twitch прямо из Личного кабинета стримера, автосоздание 3 базовых наград и возврат баллов незалогиненным зрителям.
+
+### Миграция БД и изменения в модели
+- Добавлена Alembic-миграция `migrations/versions/b7e4c1d2f908_add_twitch_reward_cost_and_managed_flag.py` (поверх `a3d1e8f0c214`). Выполните `flask db upgrade`.
+- В `TwitchRewardMapping` добавлены поля:
+  - `twitch_cost` (`int | None`) — стоимость награды в баллах Twitch.
+  - `managed_by_app` (`bool`) — `True`, если награда создана из CasStream (такие награды можно редактировать по стоимости на Twitch и отменять/возвращать с них баллы через API Twitch).
+
+### OAuth-подключение и 3 базовые награды
+- `/auth/twitch/connect` теперь запрашивает scope `channel:manage:redemptions` (в дополнение к `user:read:email` и `channel:read:redemptions`).
+- При успешном подключении канала в `/auth/twitch/callback` автоматически вызывается `ensure_default_topup_rewards()`:
+  1. `Пополнение баланса +100` (`100` баллов Twitch → `+100` валюты)
+  2. `Пополнение баланса +500` (`500` баллов Twitch → `+500` валюты)
+  3. `Пополнение баланса +1000` (`1000` баллов Twitch → `+1000` валюты)
+- Перед созданием каждой награды выполняется проверка дубликатов (без учёта регистра названия) как по привязкам `TwitchRewardMapping`, так и по уже существующим наградам на Twitch-канале — повторно награды не создаются.
+
+### Автовозврат баллов незалогиненным зрителям
+- Если зритель активирует награду на Twitch, но его `twitch_id` ещё не привязан к аккаунту на платформе CasStream (зритель ни разу не входил через `/auth/twitch`):
+  - Баланс не начисляется и «призрачный» пользователь не создаётся.
+  - Для наград, созданных из CasStream (`managed_by_app=True` / статус заявки `UNFULFILLED`), сервер автоматически вызывает Twitch Helix `PATCH /helix/channel_points/custom_rewards/redemptions` со статусом `CANCELED` — Twitch возвращает баллы канала обратно зрителю.
+  - В аудит-лог пишется событие `twitch_reward_refunded`, а в UI при подключении канала / создании наград важно подсказывать зрителю, что для получения валюты нужен вход на CasStream через Twitch.
+
+### Новые шаблонные переменные и маршруты для `app/templates/cabinet/index.html`
+- Переменные контекста вкладки `streamer`:
+  - `default_topup_rewards` — список из 3 пресетов (`key`, `title`, `cost`, `currency_amount`, `prompt`).
+  - `missing_default_rewards` — подмножество пресетов, которых ещё нет в привязках/загруженном списке.
+- HTML-формы (не переименовывайте `name="..."` и `action`):
+  - **Создать награду на Twitch:** `POST /cabinet/twitch/rewards/create` (`cabinet.create_twitch_reward_route`)
+    - Поля: `title` (до 45 символов, обязательное), `cost` (`int >= 1`, баллы Twitch), `currency_amount` (`int >= 1`, начисление валюты канала), `prompt` (опционально).
+  - **Создать / проверить 3 базовые награды:** `POST /cabinet/twitch/rewards/create-defaults` (`cabinet.create_default_twitch_rewards_route`)
+  - **Изменить номинал награды:** `POST /cabinet/twitch/rewards/<mapping_id>/update` (`cabinet.update_twitch_reward_route`)
+    - Поля: `currency_amount` (`int >= 1`), `twitch_cost` (`int >= 1`, только если `m.managed_by_app == True`), `reward_title` (опционально, до 45 символов).
+- JSON API (для возможного перевода форм в `cabinet/index.html` на AJAX без перезагрузки):
+  - `POST /api/twitch/rewards/create` — тело `{"title": "...", "cost": 250, "currency_amount": 250}` → `201 {"mapping": {...}}` (или `409` если награда с таким названием уже есть на канале, `400` при ошибке валидации).
+  - `POST /api/twitch/rewards/create-defaults` → `200 {"created": [...], "skipped": [...], "errors": [...]}`.
+  - `PATCH /api/twitch/rewards/<mapping_id>` — тело `{"currency_amount": 300, "twitch_cost": 250, "reward_title": "..."}` → `200 {"mapping": {...}}`.

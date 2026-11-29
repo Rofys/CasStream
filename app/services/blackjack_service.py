@@ -37,8 +37,28 @@ def _get_blackjack_config():
     return cfg
 
 
-def _new_deck():
-    deck = RANKS * 4
+def _decks_count(cfg):
+    config = cfg.config_json or {}
+    try:
+        decks = int(config.get("decks", 1))
+    except (TypeError, ValueError):
+        decks = 1
+    return max(1, min(8, decks))
+
+
+def _blackjack_payout_multiplier(cfg):
+    config = cfg.config_json or {}
+    try:
+        ratio = float(config.get("blackjack_payout", 1.5))
+    except (TypeError, ValueError):
+        ratio = 1.5
+    if ratio <= 0:
+        ratio = 1.5
+    return 1.0 + ratio
+
+
+def _new_deck(decks=1):
+    deck = RANKS * (4 * max(1, int(decks)))
     random.SystemRandom().shuffle(deck)
     return deck
 
@@ -124,7 +144,7 @@ def start_game(user_id, streamer_id, bet_amount):
 
         change_balance(user_id, streamer_id, -bet, "bj_bet", commit=False)
 
-        deck = _new_deck()
+        deck = _new_deck(decks=_decks_count(cfg))
         player = [deck.pop(), deck.pop()]
         dealer = [deck.pop(), deck.pop()]
 
@@ -151,7 +171,7 @@ def start_game(user_id, streamer_id, bet_amount):
                 change_balance(user_id, streamer_id, bet, "bj_refund", commit=False)
             elif player_bj:
                 session.status = "blackjack"
-                payout = int(bet * 2.5)
+                payout = int(bet * _blackjack_payout_multiplier(cfg))
                 change_balance(user_id, streamer_id, payout, "bj_win", commit=False)
                 emit_stream_alert(
                     streamer_id=streamer_id,
@@ -176,27 +196,29 @@ def start_game(user_id, streamer_id, bet_amount):
 
 
 def hit(user_id, streamer_id):
-    session = _get_active_session(user_id, streamer_id, for_update=True)
-    if session is None:
-        raise NoActiveSessionError("Нет активной партии")
+    try:
+        session = _get_active_session(user_id, streamer_id, for_update=True)
+        if session is None:
+            raise NoActiveSessionError("Нет активной партии")
 
-    deck = list(session.deck_json or [])
-    if not deck:
-        raise GameConfigError("Колода пуста")
-    card = deck.pop()
-    player = list(session.player_hand_json or [])
-    player.append(card)
-    session.deck_json = deck
-    session.player_hand_json = player
-    session.updated_at = datetime.now(timezone.utc)
+        deck = list(session.deck_json or [])
+        if not deck:
+            raise GameConfigError("Колода пуста")
+        card = deck.pop()
+        player = list(session.player_hand_json or [])
+        player.append(card)
+        session.deck_json = deck
+        session.player_hand_json = player
+        session.updated_at = datetime.now(timezone.utc)
 
-    if hand_value(player) > 21:
-        session.status = "lost"
+        if hand_value(player) > 21:
+            session.status = "lost"
+
         db.session.commit()
         return _serialize(session, reveal=False)
-
-    db.session.commit()
-    return _serialize(session, reveal=False)
+    except Exception:
+        db.session.rollback()
+        raise
 
 
 def stand(user_id, streamer_id):

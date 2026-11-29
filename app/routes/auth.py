@@ -11,7 +11,12 @@ from app.services.auth_service import (
     twitch_callback,
 )
 from app.models import Streamer
-from app.services.twitch_service import TwitchAuthError, TwitchError, create_eventsub_subscription
+from app.services.twitch_service import (
+    TwitchAuthError,
+    TwitchError,
+    create_eventsub_subscription,
+    ensure_default_topup_rewards,
+)
 from app.utils.decorators import login_required, streamer_required
 
 auth_bp = Blueprint("auth", __name__, url_prefix="/auth")
@@ -61,7 +66,7 @@ def twitch_connect():
     try:
         url = twitch_auth_url(
             state=state,
-            scopes=["user:read:email", "channel:read:redemptions"],
+            scopes=["user:read:email", "channel:read:redemptions", "channel:manage:redemptions"],
         )
     except TwitchAuthError as exc:
         flash(str(exc), "error")
@@ -74,7 +79,7 @@ def twitch_callback_route():
     expected_state = session.pop("twitch_oauth_state", None)
     oauth_mode = session.pop("twitch_oauth_mode", "login")
     req_state = request.args.get("state")
-    if expected_state and req_state != expected_state:
+    if not expected_state or req_state != expected_state:
         flash("Ошибка проверки OAuth state", "error")
         return redirect(url_for("auth.login"))
 
@@ -120,6 +125,14 @@ def twitch_callback_route():
     login_user(user)
     if connect_mode:
         streamer = Streamer.query.filter_by(user_id=user.id, is_active=True).first()
+        if streamer is not None:
+            try:
+                defaults_res = ensure_default_topup_rewards(streamer, actor_user=user)
+                created_cnt = len(defaults_res.get("created") or [])
+                if created_cnt > 0:
+                    flash(f"На Twitch-канале автоматически создано базовых наград: {created_cnt}", "success")
+            except Exception:
+                pass
         if (
             streamer is not None
             and current_app.config.get("TWITCH_EVENTSUB_CALLBACK_URL")

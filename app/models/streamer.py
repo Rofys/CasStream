@@ -65,6 +65,8 @@ class TwitchRewardMapping(db.Model):
     twitch_reward_id: Mapped[str] = mapped_column(String(100), nullable=False)
     reward_title: Mapped[str | None] = mapped_column(String(255), nullable=True)
     currency_amount: Mapped[int] = mapped_column(Integer, nullable=False)
+    twitch_cost: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    managed_by_app: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 

@@ -16,11 +16,40 @@ from app.utils.crypto import TokenCryptoError, decrypt_token, encrypt_token
 TWITCH_TOKEN_URL = "https://id.twitch.tv/oauth2/token"
 TWITCH_HELIX_STREAMS_URL = "https://api.twitch.tv/helix/streams"
 TWITCH_HELIX_REWARDS_URL = "https://api.twitch.tv/helix/channel_points/custom_rewards"
+TWITCH_HELIX_REDEMPTIONS_URL = "https://api.twitch.tv/helix/channel_points/custom_rewards/redemptions"
 TWITCH_HELIX_EVENTSUB_URL = "https://api.twitch.tv/helix/eventsub/subscriptions"
+
+DEFAULT_TOPUP_REWARDS = [
+    {
+        "key": "small",
+        "title": "Пополнение баланса +100",
+        "cost": 100,
+        "currency_amount": 100,
+        "prompt": "Начисление 100 валюты канала в CasStream (нужен вход на платформу через Twitch).",
+    },
+    {
+        "key": "medium",
+        "title": "Пополнение баланса +500",
+        "cost": 500,
+        "currency_amount": 500,
+        "prompt": "Начисление 500 валюты канала в CasStream (нужен вход на платформу через Twitch).",
+    },
+    {
+        "key": "large",
+        "title": "Пополнение баланса +1000",
+        "cost": 1000,
+        "currency_amount": 1000,
+        "prompt": "Начисление 1000 валюты канала в CasStream (нужен вход на платформу через Twitch).",
+    },
+]
 
 
 class TwitchError(ValueError):
     """Domain error for Twitch integration."""
+
+
+class TwitchRewardExistsError(TwitchError):
+    """Raised when a custom reward with the same title already exists on the channel."""
 
 
 class TwitchAuthError(TwitchError):
@@ -245,7 +274,8 @@ def sync_streamers_live_status():
     return {"checked": len(eligible), "live": live_count, "offline": offline_count}
 
 
-def fetch_channel_custom_rewards(streamer):
+def _twitch_streamer_request(streamer, method, url, **kwargs):
+    """Executes an authenticated Twitch Helix request on behalf of a streamer with 401 refresh retry."""
     if streamer is None or streamer.user is None or not streamer.user.twitch_id:
         raise TwitchError("К аккаунту не привязан Twitch ID")
     client_id = current_app.config.get("TWITCH_CLIENT_ID", "")
@@ -253,22 +283,32 @@ def fetch_channel_custom_rewards(streamer):
     if not access_token:
         raise TwitchAuthError("Twitch-канал не авторизован")
 
-    def _request(token):
-        return requests.get(
-            TWITCH_HELIX_REWARDS_URL,
-            headers={
-                "Client-Id": client_id,
-                "Authorization": f"Bearer {token}",
-            },
-            params={"broadcaster_id": streamer.user.twitch_id},
-            timeout=10,
-        )
+    extra_headers = dict(kwargs.pop("headers", {}) or {})
 
-    resp = _request(access_token)
+    def _send(token):
+        headers = {
+            "Client-Id": client_id,
+            "Authorization": f"Bearer {token}",
+            **extra_headers,
+        }
+        req_fn = getattr(requests, method.lower())
+        return req_fn(url, headers=headers, timeout=10, **kwargs)
+
+    resp = _send(access_token)
     if resp.status_code == 401 and streamer.twitch_refresh_token_enc:
         refresh_streamer_token(streamer)
         access_token, _ = get_streamer_tokens(streamer)
-        resp = _request(access_token)
+        resp = _send(access_token)
+    return resp
+
+
+def fetch_channel_custom_rewards(streamer):
+    resp = _twitch_streamer_request(
+        streamer,
+        "GET",
+        TWITCH_HELIX_REWARDS_URL,
+        params={"broadcaster_id": streamer.user.twitch_id},
+    )
     resp.raise_for_status()
     return resp.json().get("data", [])
 
@@ -360,7 +400,15 @@ def list_reward_mappings(streamer_id):
     )
 
 
-def upsert_reward_mapping(streamer, twitch_reward_id, currency_amount, reward_title=None, actor_user=None):
+def upsert_reward_mapping(
+    streamer,
+    twitch_reward_id,
+    currency_amount,
+    reward_title=None,
+    actor_user=None,
+    twitch_cost=None,
+    managed_by_app=None,
+):
     if streamer is None:
         raise TwitchError("Стример не найден")
     reward_id = (twitch_reward_id or "").strip()
@@ -372,6 +420,15 @@ def upsert_reward_mapping(streamer, twitch_reward_id, currency_amount, reward_ti
         raise TwitchError("Количество валюты должно быть целым числом")
     if amount <= 0:
         raise TwitchError("Количество валюты должно быть больше 0")
+
+    cost_clean = None
+    if twitch_cost is not None and str(twitch_cost).strip() != "":
+        try:
+            cost_clean = int(twitch_cost)
+        except (TypeError, ValueError):
+            raise TwitchError("Стоимость в баллах Twitch должна быть целым числом")
+        if cost_clean < 1 or cost_clean > 1_000_000_000:
+            raise TwitchError("Стоимость в баллах Twitch должна быть от 1 до 1 000 000 000")
 
     title_clean = (reward_title or "").strip() or None
     mapping = TwitchRewardMapping.query.filter_by(
@@ -385,6 +442,8 @@ def upsert_reward_mapping(streamer, twitch_reward_id, currency_amount, reward_ti
             twitch_reward_id=reward_id,
             reward_title=title_clean,
             currency_amount=amount,
+            twitch_cost=cost_clean,
+            managed_by_app=bool(managed_by_app) if managed_by_app is not None else False,
             is_active=True,
         )
         db.session.add(mapping)
@@ -392,6 +451,10 @@ def upsert_reward_mapping(streamer, twitch_reward_id, currency_amount, reward_ti
         mapping.currency_amount = amount
         if title_clean is not None:
             mapping.reward_title = title_clean
+        if cost_clean is not None:
+            mapping.twitch_cost = cost_clean
+        if managed_by_app is not None:
+            mapping.managed_by_app = bool(managed_by_app)
         mapping.is_active = True
 
     db.session.add(
@@ -403,11 +466,297 @@ def upsert_reward_mapping(streamer, twitch_reward_id, currency_amount, reward_ti
                 "twitch_reward_id": reward_id,
                 "reward_title": mapping.reward_title,
                 "currency_amount": amount,
+                "twitch_cost": mapping.twitch_cost,
             },
         )
     )
     db.session.commit()
     return mapping
+
+
+def _find_duplicate_reward(streamer, title, existing_twitch_rewards=None, exclude_mapping_id=None):
+    title_norm = (title or "").strip().lower()
+    if not title_norm:
+        return None
+    for mapping in list_reward_mappings(streamer.id):
+        if exclude_mapping_id is not None and mapping.id == exclude_mapping_id:
+            continue
+        if (mapping.reward_title or "").strip().lower() == title_norm:
+            return {"source": "mapping", "title": mapping.reward_title, "id": mapping.twitch_reward_id}
+    if existing_twitch_rewards is not None:
+        for reward in existing_twitch_rewards:
+            if (reward.get("title") or "").strip().lower() == title_norm:
+                return {"source": "twitch", "title": reward.get("title"), "id": reward.get("id")}
+    return None
+
+
+def create_channel_custom_reward(
+    streamer,
+    title,
+    cost,
+    currency_amount=None,
+    prompt=None,
+    is_enabled=True,
+    background_color=None,
+    actor_user=None,
+    existing_rewards=None,
+):
+    """Creates a Twitch Channel Points custom reward and links it in TwitchRewardMapping."""
+    if streamer is None or streamer.user is None or not streamer.user.twitch_id:
+        raise TwitchError("К аккаунту не привязан Twitch ID")
+    if str(streamer.user.twitch_id).startswith("dev_"):
+        raise TwitchError("Нельзя создавать награды Twitch для dev-аккаунта")
+
+    title_clean = (title or "").strip()
+    if not title_clean:
+        raise TwitchError("Название награды обязательно")
+    if len(title_clean) > 45:
+        raise TwitchError("Название награды Twitch не должно превышать 45 символов")
+
+    try:
+        cost_val = int(cost)
+    except (TypeError, ValueError):
+        raise TwitchError("Стоимость в баллах Twitch должна быть целым числом")
+    if cost_val < 1 or cost_val > 1_000_000_000:
+        raise TwitchError("Стоимость в баллах Twitch должна быть от 1 до 1 000 000 000")
+
+    if currency_amount is None or str(currency_amount).strip() == "":
+        amount_val = cost_val
+    else:
+        try:
+            amount_val = int(currency_amount)
+        except (TypeError, ValueError):
+            raise TwitchError("Номинал валюты должен быть целым числом")
+    if amount_val <= 0:
+        raise TwitchError("Номинал валюты должен быть больше 0")
+
+    if existing_rewards is None:
+        existing_rewards = fetch_channel_custom_rewards(streamer)
+
+    dup = _find_duplicate_reward(streamer, title_clean, existing_twitch_rewards=existing_rewards)
+    if dup is not None:
+        raise TwitchRewardExistsError(f"Награда «{title_clean}» уже добавлена на канале")
+
+    payload = {
+        "title": title_clean,
+        "cost": cost_val,
+        "is_enabled": bool(is_enabled),
+        "should_redemptions_skip_request_queue": False,
+    }
+    if prompt and str(prompt).strip():
+        payload["prompt"] = str(prompt).strip()[:200]
+    if background_color and str(background_color).strip():
+        payload["background_color"] = str(background_color).strip()
+
+    resp = _twitch_streamer_request(
+        streamer,
+        "POST",
+        TWITCH_HELIX_REWARDS_URL,
+        params={"broadcaster_id": str(streamer.user.twitch_id)},
+        json=payload,
+    )
+    if resp.status_code == 400:
+        try:
+            err_msg = (resp.json() or {}).get("message") or ""
+        except Exception:
+            err_msg = ""
+        if "CREATE_CUSTOM_REWARD_DUPLICATE_REWARD" in err_msg or "duplicate" in err_msg.lower():
+            raise TwitchRewardExistsError(f"Награда «{title_clean}» уже существует на канале Twitch")
+        raise TwitchError(err_msg or "Twitch отклонил создание награды")
+    resp.raise_for_status()
+
+    items = resp.json().get("data", [])
+    if not items or not items[0].get("id"):
+        raise TwitchError("Twitch не вернул созданную награду")
+    created = items[0]
+    if isinstance(existing_rewards, list):
+        existing_rewards.append(created)
+
+    reward_id = str(created["id"])
+    created_title = created.get("title") or title_clean
+    created_cost = int(created.get("cost") or cost_val)
+
+    mapping = TwitchRewardMapping(
+        streamer_id=streamer.id,
+        twitch_reward_id=reward_id,
+        reward_title=created_title,
+        currency_amount=amount_val,
+        twitch_cost=created_cost,
+        managed_by_app=True,
+        is_active=bool(created.get("is_enabled", is_enabled)),
+    )
+    db.session.add(mapping)
+    db.session.add(
+        AuditLog(
+            actor_id=actor_user.id if actor_user else streamer.user_id,
+            streamer_id=streamer.id,
+            action="twitch_reward_created",
+            details_json={
+                "twitch_reward_id": reward_id,
+                "reward_title": created_title,
+                "twitch_cost": created_cost,
+                "currency_amount": amount_val,
+            },
+        )
+    )
+    db.session.commit()
+    return mapping
+
+
+def ensure_default_topup_rewards(streamer, actor_user=None):
+    """Creates the 3 predefined balance top-up rewards on Twitch if not already present on the channel."""
+    existing_rewards = fetch_channel_custom_rewards(streamer)
+    created = []
+    skipped = []
+    errors = []
+
+    for preset in DEFAULT_TOPUP_REWARDS:
+        title = preset["title"]
+        dup = _find_duplicate_reward(streamer, title, existing_twitch_rewards=existing_rewards)
+        if dup is not None:
+            skipped.append(title)
+            continue
+        try:
+            mapping = create_channel_custom_reward(
+                streamer,
+                title=title,
+                cost=preset["cost"],
+                currency_amount=preset["currency_amount"],
+                prompt=preset.get("prompt"),
+                actor_user=actor_user,
+                existing_rewards=existing_rewards,
+            )
+            created.append(mapping)
+        except TwitchRewardExistsError:
+            skipped.append(title)
+        except Exception as exc:
+            db.session.rollback()
+            errors.append({"title": title, "error": str(exc)})
+
+    return {"created": created, "skipped": skipped, "errors": errors}
+
+
+def update_reward_denomination(
+    streamer,
+    mapping_id,
+    currency_amount=None,
+    twitch_cost=None,
+    reward_title=None,
+    actor_user=None,
+):
+    """Updates reward nominal (Twitch cost and/or CasStream currency payout)."""
+    if streamer is None:
+        raise TwitchError("Стример не найден")
+    mapping = db.session.get(TwitchRewardMapping, mapping_id)
+    if mapping is None or mapping.streamer_id != streamer.id:
+        raise TwitchError("Привязка награды не найдена")
+
+    new_amount = mapping.currency_amount
+    if currency_amount is not None and str(currency_amount).strip() != "":
+        try:
+            new_amount = int(currency_amount)
+        except (TypeError, ValueError):
+            raise TwitchError("Номинал валюты должен быть целым числом")
+        if new_amount <= 0:
+            raise TwitchError("Номинал валюты должен быть больше 0")
+
+    new_cost = mapping.twitch_cost
+    cost_changed = False
+    if twitch_cost is not None and str(twitch_cost).strip() != "":
+        try:
+            parsed_cost = int(twitch_cost)
+        except (TypeError, ValueError):
+            raise TwitchError("Стоимость в баллах Twitch должна быть целым числом")
+        if parsed_cost < 1 or parsed_cost > 1_000_000_000:
+            raise TwitchError("Стоимость в баллах Twitch должна быть от 1 до 1 000 000 000")
+        if parsed_cost != mapping.twitch_cost:
+            new_cost = parsed_cost
+            cost_changed = True
+
+    new_title = mapping.reward_title
+    title_changed = False
+    if reward_title is not None and str(reward_title).strip() != "":
+        clean_title = str(reward_title).strip()
+        if len(clean_title) > 45:
+            raise TwitchError("Название награды Twitch не должно превышать 45 символов")
+        if clean_title != mapping.reward_title:
+            new_title = clean_title
+            title_changed = True
+
+    if cost_changed and not mapping.managed_by_app:
+        raise TwitchError(
+            "Изменение стоимости баллов Twitch доступно только для наград, созданных из кабинета CasStream"
+        )
+
+    if mapping.managed_by_app and (cost_changed or title_changed):
+        if title_changed:
+            existing_rewards = fetch_channel_custom_rewards(streamer)
+            dup = _find_duplicate_reward(
+                streamer,
+                new_title,
+                existing_twitch_rewards=existing_rewards,
+                exclude_mapping_id=mapping.id,
+            )
+            if dup is not None:
+                raise TwitchRewardExistsError(f"Награда «{new_title}» уже существует на канале")
+        patch_body = {}
+        if cost_changed:
+            patch_body["cost"] = new_cost
+        if title_changed:
+            patch_body["title"] = new_title
+        resp = _twitch_streamer_request(
+            streamer,
+            "PATCH",
+            TWITCH_HELIX_REWARDS_URL,
+            params={
+                "broadcaster_id": str(streamer.user.twitch_id),
+                "id": mapping.twitch_reward_id,
+            },
+            json=patch_body,
+        )
+        resp.raise_for_status()
+
+    mapping.currency_amount = new_amount
+    mapping.twitch_cost = new_cost
+    mapping.reward_title = new_title
+
+    db.session.add(
+        AuditLog(
+            actor_id=actor_user.id if actor_user else streamer.user_id,
+            streamer_id=streamer.id,
+            action="twitch_reward_updated",
+            details_json={
+                "mapping_id": mapping.id,
+                "twitch_reward_id": mapping.twitch_reward_id,
+                "reward_title": mapping.reward_title,
+                "twitch_cost": mapping.twitch_cost,
+                "currency_amount": mapping.currency_amount,
+            },
+        )
+    )
+    db.session.commit()
+    return mapping
+
+
+def update_redemption_status(streamer, reward_id, redemption_id, status):
+    """Updates a Twitch Channel Points redemption status to FULFILLED or CANCELED (refunds points)."""
+    if status not in ("FULFILLED", "CANCELED"):
+        raise TwitchError("Недопустимый статус заявки Twitch")
+    if not reward_id or not redemption_id:
+        raise TwitchError("Не указан ID награды или заявки Twitch")
+    resp = _twitch_streamer_request(
+        streamer,
+        "PATCH",
+        TWITCH_HELIX_REDEMPTIONS_URL,
+        params={
+            "id": str(redemption_id),
+            "broadcaster_id": str(streamer.user.twitch_id),
+            "reward_id": str(reward_id),
+        },
+        json={"status": status},
+    )
+    resp.raise_for_status()
+    return resp.json().get("data", [])
 
 
 def toggle_reward_mapping(streamer, mapping_id, actor_user=None):
@@ -483,21 +832,6 @@ def verify_eventsub_signature(headers, raw_body, secret=None, max_age_seconds=60
         hashlib.sha256,
     ).hexdigest()
     return hmac.compare_digest(expected, signature.lower())
-
-
-def _find_or_create_twitch_viewer(twitch_user_id, user_login, user_name):
-    viewer = User.query.filter_by(twitch_id=str(twitch_user_id)).first()
-    if viewer is None:
-        login = (user_login or f"twitch_{twitch_user_id}").strip()
-        viewer = User(
-            twitch_id=str(twitch_user_id),
-            username=login,
-            display_name=(user_name or login).strip(),
-            global_role="user",
-        )
-        db.session.add(viewer)
-        db.session.commit()
-    return viewer
 
 
 def process_eventsub_message(headers, raw_body):
@@ -601,11 +935,56 @@ def process_eventsub_message(headers, raw_body):
         db.session.commit()
         return {"type": "notification", "status": "ignored"}
 
-    viewer = _find_or_create_twitch_viewer(
-        viewer_twitch_id,
-        event.get("user_login"),
-        event.get("user_name"),
-    )
+    viewer = User.query.filter_by(twitch_id=viewer_twitch_id).first()
+    if viewer is None:
+        refunded = False
+        refund_error = None
+        if redemption_id and streamer.twitch_access_token_enc:
+            try:
+                update_redemption_status(streamer, reward_id, redemption_id, "CANCELED")
+                refunded = True
+            except Exception as exc:
+                refund_error = str(exc)
+
+        event_log = TwitchEventLog(
+            message_id=message_id,
+            event_type=sub_type,
+            streamer_id=streamer.id,
+            status="refunded" if refunded else "refund_failed",
+            payload_json=payload,
+        )
+        db.session.add(event_log)
+        try:
+            db.session.flush()
+        except IntegrityError:
+            db.session.rollback()
+            return {"type": "notification", "status": "duplicate"}
+
+        db.session.add(
+            AuditLog(
+                actor_id=None,
+                streamer_id=streamer.id,
+                action="twitch_reward_refunded",
+                details_json={
+                    "message_id": message_id,
+                    "redemption_id": redemption_id,
+                    "twitch_reward_id": reward_id,
+                    "viewer_twitch_id": viewer_twitch_id,
+                    "viewer_login": event.get("user_login"),
+                    "refunded": refunded,
+                    "reason": "viewer_not_logged_in",
+                    "error": refund_error,
+                },
+            )
+        )
+        db.session.commit()
+        return {
+            "type": "notification",
+            "status": "refunded" if refunded else "refund_failed",
+            "refunded": refunded,
+            "reason": "viewer_not_logged_in",
+        }
+
     if viewer.is_banned:
         db.session.add(
             TwitchEventLog(
@@ -637,48 +1016,58 @@ def process_eventsub_message(headers, raw_body):
         return {"type": "notification", "status": "duplicate"}
 
     reason_title = mapping.reward_title or reward_title or reward_id
-    wallet, _ = change_balance(
-        user_id=viewer.id,
-        streamer_id=streamer.id,
-        amount=mapping.currency_amount,
-        tx_type="twitch_redeem",
-        actor_id=viewer.id,
-        reason=f"Twitch: {reason_title}",
-        metadata={
-            "eventsub_message_id": message_id,
-            "redemption_id": redemption_id,
-            "twitch_reward_id": reward_id,
-            "reward_title": reason_title,
-        },
-        commit=False,
-    )
-
-    emit_stream_alert(
-        streamer_id=streamer.id,
-        alert_type="twitch_redeem",
-        title=f"{reason_title} (+{mapping.currency_amount})",
-        subtitle="Баллы канала Twitch",
-        rarity="rare",
-        amount=mapping.currency_amount,
-        actor_name=viewer.display_name or viewer.username,
-        commit=False,
-    )
-
-    db.session.add(
-        AuditLog(
-            actor_id=viewer.id,
+    try:
+        wallet, _ = change_balance(
+            user_id=viewer.id,
             streamer_id=streamer.id,
-            action="twitch_reward_redeemed",
-            details_json={
-                "message_id": message_id,
+            amount=mapping.currency_amount,
+            tx_type="twitch_redeem",
+            actor_id=viewer.id,
+            reason=f"Twitch: {reason_title}",
+            metadata={
+                "eventsub_message_id": message_id,
                 "redemption_id": redemption_id,
                 "twitch_reward_id": reward_id,
-                "amount": mapping.currency_amount,
-                "viewer_id": viewer.id,
+                "reward_title": reason_title,
             },
+            commit=False,
         )
-    )
-    db.session.commit()
+
+        emit_stream_alert(
+            streamer_id=streamer.id,
+            alert_type="twitch_redeem",
+            title=f"{reason_title} (+{mapping.currency_amount})",
+            subtitle="Баллы канала Twitch",
+            rarity="rare",
+            amount=mapping.currency_amount,
+            actor_name=viewer.display_name or viewer.username,
+            commit=False,
+        )
+
+        db.session.add(
+            AuditLog(
+                actor_id=viewer.id,
+                streamer_id=streamer.id,
+                action="twitch_reward_redeemed",
+                details_json={
+                    "message_id": message_id,
+                    "redemption_id": redemption_id,
+                    "twitch_reward_id": reward_id,
+                    "amount": mapping.currency_amount,
+                    "viewer_id": viewer.id,
+                },
+            )
+        )
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        raise
+
+    if mapping.managed_by_app and redemption_id and streamer.twitch_access_token_enc:
+        try:
+            update_redemption_status(streamer, reward_id, redemption_id, "FULFILLED")
+        except Exception:
+            pass
 
     return {
         "type": "notification",
