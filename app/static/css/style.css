@@ -348,7 +348,7 @@ h3 {
 
 /* Buttons */
 .btn,
-button[type="submit"],
+:where(button[type="submit"]),
 .btn-primary {
   display: inline-flex;
   align-items: center;
@@ -370,13 +370,13 @@ button[type="submit"],
 }
 
 .btn:hover:not(:disabled),
-button[type="submit"]:hover:not(:disabled) {
+:where(button[type="submit"]):hover:not(:disabled) {
   background: var(--accent-hover);
   box-shadow: 0 4px 16px rgba(145, 70, 255, 0.35);
 }
 
 .btn:active:not(:disabled),
-button[type="submit"]:active:not(:disabled) {
+:where(button[type="submit"]):active:not(:disabled) {
   transform: translateY(1px);
 }
 
@@ -836,13 +836,20 @@ tbody tr:hover {
   align-items: center;
   gap: 8px;
   flex: 1;
-  max-width: 420px;
-  min-width: 260px;
+  max-width: 460px;
+  min-width: min(320px, 100%);
 }
 
 .search-input-wrap {
   position: relative;
   flex: 1;
+  min-width: 230px;
+}
+
+@media (max-width: 520px) {
+  .search-input-wrap {
+    min-width: 0;
+  }
 }
 
 .search-input-wrap svg {
