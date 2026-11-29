@@ -9,6 +9,7 @@ THEME_PRESETS = {
         "accent_secondary": "#5865f2",
         "bg_tint": "#1a1129",
         "slots_skin": "neon",
+        "pattern": "/static/vendor/patterns/grid-dots.svg",
     },
     "cyber_crimson": {
         "label": "Кибер-Кримсон",
@@ -16,6 +17,7 @@ THEME_PRESETS = {
         "accent_secondary": "#ff7b54",
         "bg_tint": "#261018",
         "slots_skin": "cyber",
+        "pattern": "/static/vendor/patterns/diagonal-mesh.svg",
     },
     "emerald_arcade": {
         "label": "Изумрудная Аркада",
@@ -23,6 +25,7 @@ THEME_PRESETS = {
         "accent_secondary": "#06b6d4",
         "bg_tint": "#0d221c",
         "slots_skin": "neon",
+        "pattern": "/static/vendor/patterns/arcade-chevrons.svg",
     },
     "solar_gold": {
         "label": "Золотой Джекпот",
@@ -30,6 +33,7 @@ THEME_PRESETS = {
         "accent_secondary": "#ef4444",
         "bg_tint": "#24190b",
         "slots_skin": "gold",
+        "pattern": "/static/vendor/patterns/diagonal-mesh.svg",
     },
     "ice_cyan": {
         "label": "Ледяной Неон",
@@ -37,6 +41,15 @@ THEME_PRESETS = {
         "accent_secondary": "#6366f1",
         "bg_tint": "#0c1d29",
         "slots_skin": "cyber",
+        "pattern": "/static/vendor/patterns/grid-dots.svg",
+    },
+    "retro_indigo": {
+        "label": "Ретро Индиго",
+        "accent": "#6c5ce7",
+        "accent_secondary": "#dcd6c8",
+        "bg_tint": "#171429",
+        "slots_skin": "retro",
+        "pattern": "/static/vendor/patterns/arcade-chevrons.svg",
     },
 }
 
@@ -44,6 +57,7 @@ SLOTS_SKINS = {
     "neon": "Неоновый аркадный",
     "gold": "Золотой люкс",
     "cyber": "Кибер-матрица",
+    "retro": "Ретро-автомат (Vintage)",
 }
 
 
@@ -127,5 +141,6 @@ def build_streamer_theme(streamer) -> dict:
         "accent_glow": accent_glow,
         "bg_tint": bg_tint,
         "slots_skin": slots_skin,
+        "pattern": base.get("pattern", "/static/vendor/patterns/grid-dots.svg"),
         "css_vars": css_vars,
     }

@@ -29,7 +29,7 @@
     warning: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 3.2L17.5 16.5H2.5L10 3.2z" stroke-linejoin="round"/><path d="M10 8.5v3.5M10 14h.01" stroke-linecap="round"/></svg>',
   };
 
-  function showToast(category, message, durationMs) {
+  function showToast(category, message, durationMs, action) {
     const container = document.getElementById("toast-container");
     if (!container || !message) return;
 
@@ -42,9 +42,21 @@
     iconWrap.className = "toast-icon";
     iconWrap.innerHTML = TOAST_ICONS[safeCat] || TOAST_ICONS.info;
 
+    const bodyWrap = document.createElement("div");
+    bodyWrap.className = "toast-body";
+
     const text = document.createElement("span");
     text.className = "toast-message";
     text.textContent = message;
+    bodyWrap.appendChild(text);
+
+    if (action && action.href && action.label) {
+      const actionLink = document.createElement("a");
+      actionLink.className = "toast-action-link";
+      actionLink.href = action.href;
+      actionLink.textContent = action.label;
+      bodyWrap.appendChild(actionLink);
+    }
 
     const close = document.createElement("button");
     close.type = "button";
@@ -54,7 +66,7 @@
 
     const progress = document.createElement("div");
     progress.className = "toast-progress";
-    const ttl = durationMs || 4200;
+    const ttl = durationMs || (action ? 6500 : 4200);
     progress.style.animationDuration = ttl + "ms";
 
     let removed = false;
@@ -69,7 +81,7 @@
 
     close.addEventListener("click", dismiss);
     toast.appendChild(iconWrap);
-    toast.appendChild(text);
+    toast.appendChild(bodyWrap);
     toast.appendChild(close);
     toast.appendChild(progress);
     container.appendChild(toast);
@@ -101,9 +113,18 @@
     requestAnimationFrame(step);
   }
 
+  function syncSwitcherBalance(newBalance) {
+    const sel = document.getElementById("channel-currency-switcher");
+    if (!sel || newBalance === undefined || newBalance === null) return;
+    const opt = sel.options[sel.selectedIndex];
+    if (!opt) return;
+    opt.textContent = opt.textContent.replace(/\(\s*-?[\d\s\u00a0]+\s*\)/, "(" + newBalance + ")");
+  }
+
   window.CasToast = { show: showToast };
   window.showToast = showToast;
   window.CasAnimateNumber = animateValue;
+  window.CasSyncSwitcherBalance = syncSwitcherBalance;
 
   document.addEventListener("DOMContentLoaded", function () {
     if (csrfToken) {

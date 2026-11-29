@@ -16,6 +16,7 @@ from app.services.auth_service import get_current_user
 from app.services.economy_service import get_user_wallets, get_wallet_transactions
 from app.services.invite_service import InviteError, create_invite, redeem_invite
 from app.services.streamer_service import update_streamer_appearance, update_streamer_profile
+from app.utils.audit_format import format_audit_entries
 from app.utils.themes import SLOTS_SKINS, THEME_PRESETS, build_streamer_theme
 from app.utils.uploads import UploadValidationError, save_streamer_image
 from app.services.moderation_service import (
@@ -54,11 +55,11 @@ def index():
             moderator_streamers.append(st)
     # admins can also moderate any streamer? keep own list only
 
-    available_tabs = ["viewer"]
+    available_tabs = ["viewer", "inventory"]
     if moderator_streamers:
         available_tabs.append("moderator")
     if streamer is not None:
-        available_tabs.append("streamer")
+        available_tabs.extend(["streamer", "redemptions"])
     if user.global_role == "admin":
         available_tabs.append("admin")
     if tab not in available_tabs:
@@ -109,11 +110,16 @@ def index():
         currency = Currency.query.filter_by(streamer_id=streamer.id).first()
 
     inventories = UserInventory.query.filter_by(user_id=user.id).order_by(UserInventory.created_at.desc()).all()
+    inventory_ready_count = sum(1 for inv in inventories if inv.status == "in_inventory")
     inventory_streamers = {}
+    inventory_redemptions = {}
     if inventories:
         inv_streamer_ids = {inv.streamer_id for inv in inventories}
         for st in Streamer.query.filter(Streamer.id.in_(inv_streamer_ids)).all():
             inventory_streamers[st.id] = st
+        inv_ids = [inv.id for inv in inventories]
+        for req in RedemptionRequest.query.filter(RedemptionRequest.inventory_id.in_(inv_ids)).all():
+            inventory_redemptions[req.inventory_id] = req
 
     streamer_cases = []
     redemption_requests = []
@@ -171,6 +177,7 @@ def index():
         mod_redemption_requests = RedemptionRequest.query.filter_by(streamer_id=selected_mod_streamer.id, status="pending").order_by(RedemptionRequest.created_at.desc()).all()
 
     audit_logs = get_audit_logs(user, streamer_id=(streamer.id if streamer is not None else None), limit=50)
+    audit_entries = format_audit_entries(audit_logs)
     reward_mappings = list_reward_mappings(streamer.id) if streamer is not None else []
     twitch_connected = bool(streamer is not None and streamer.twitch_access_token_enc)
     fetched_twitch_rewards = session.get("twitch_fetched_rewards", []) if streamer is not None else []
@@ -186,7 +193,9 @@ def index():
         wallet_data=wallet_data,
         game_configs=game_configs,
         inventories=inventories,
+        inventory_ready_count=inventory_ready_count,
         inventory_streamers=inventory_streamers,
+        inventory_redemptions=inventory_redemptions,
         streamer_cases=streamer_cases,
         redemption_requests=redemption_requests,
         prize_templates=prize_templates,
@@ -197,6 +206,7 @@ def index():
         mod_redemption_requests=mod_redemption_requests,
         moderators=moderators,
         audit_logs=audit_logs,
+        audit_entries=audit_entries,
         reward_mappings=reward_mappings,
         twitch_connected=twitch_connected,
         fetched_twitch_rewards=fetched_twitch_rewards,

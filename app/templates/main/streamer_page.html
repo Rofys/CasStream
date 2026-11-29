@@ -7,7 +7,11 @@
     <a class="breadcrumb-link" href="{{ url_for('main.index') }}">← Назад в каталог</a>
 
     <section class="streamer-hero streamer-hero-banner"
-             {% if streamer.banner_url %}style="background-image: linear-gradient(180deg, rgba(14,14,16,0.22) 0%, rgba(14,14,16,0.92) 82%), url('{{ streamer.banner_url }}');"{% endif %}>
+             {% if streamer.banner_url %}
+               style="background-image: linear-gradient(180deg, rgba(11,11,14,0.22) 0%, rgba(11,11,14,0.94) 84%), url('{{ streamer.banner_url }}');"
+             {% else %}
+               style="background-image: url('{{ streamer_theme.pattern }}'), radial-gradient(circle at 85% 20%, var(--accent-glow), transparent 50%), linear-gradient(135deg, var(--channel-tint) 0%, #15151b 75%); background-size: auto, cover, cover;"
+             {% endif %}>
       <div class="streamer-header">
         {% if avatar_src %}
           <img src="{{ avatar_src }}" alt="{{ display_title }}" class="avatar avatar-lg {% if streamer.is_live %}avatar-live-ring{% endif %}">
@@ -89,8 +93,9 @@
         <div class="social-buttons">
           {% for button in social_buttons %}
             <a class="social-button social-{{ button.platform }}" href="{{ button.url }}" target="_blank" rel="noopener noreferrer">
+              <span class="icon-mask" style="--icon: url('{{ url_for('static', filename='vendor/icons/social/' + button.platform + '.svg') }}');"></span>
               <span>{{ button.label }}</span>
-              <span>↗</span>
+              <span class="icon-mask" style="--icon: url('{{ url_for('static', filename='vendor/icons/ui/external-link.svg') }}'); width:13px; height:13px; opacity:0.65;"></span>
             </a>
           {% endfor %}
           {% if not social_buttons %}
@@ -109,10 +114,7 @@
       <div class="activities-grid">
         <a class="activity-card" href="{{ url_for('main.cases_page', slug=streamer.slug) }}">
           <span class="activity-icon">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
-              <path d="M4 9l8-4 8 4v9l-8 4-8-4V9z" stroke-linejoin="round"/>
-              <path d="M4 9l8 4 8-4M12 13v9" stroke-linejoin="round"/>
-            </svg>
+            <img src="{{ url_for('static', filename='vendor/icons/casino/gift.svg') }}" alt="" class="casino-art-icon">
           </span>
           <span class="activity-title">Кейсы</span>
           <span class="muted">Открывайте кейсы с призами от стримера и бонусной валютой.</span>
@@ -121,10 +123,7 @@
 
         <a class="activity-card activity-card-slots" href="{{ url_for('main.slots_page', slug=streamer.slug) }}">
           <span class="activity-icon">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
-              <rect x="3" y="5" width="18" height="14" rx="3"/>
-              <path d="M9 5v14M15 5v14M6 12h1M11.5 12h1M17 12h1" stroke-linecap="round"/>
-            </svg>
+            <img src="{{ url_for('static', filename='vendor/icons/casino/cherries.svg') }}" alt="" class="casino-art-icon">
           </span>
           <span class="activity-title">Слоты</span>
           <span class="muted">Классический барабан 3×3 с 5 линиями выплат и множителями до ×20.</span>
@@ -133,11 +132,7 @@
 
         <a class="activity-card activity-card-bj" href="{{ url_for('main.blackjack_page', slug=streamer.slug) }}">
           <span class="activity-icon">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
-              <rect x="4" y="4" width="11" height="15" rx="2"/>
-              <path d="M15 7h3a2 2 0 012 2v10a2 2 0 01-2 2H9a2 2 0 01-2-2v-1" stroke-linecap="round"/>
-              <path d="M9.5 10l1.5 2-1.5 2-1.5-2 1.5-2z" fill="currentColor"/>
-            </svg>
+            <span class="icon-mask" style="--icon: url('{{ url_for('static', filename='vendor/icons/ui/spade.svg') }}'); width:24px; height:24px;"></span>
           </span>
           <span class="activity-title">Блэкджек</span>
           <span class="muted">Наберите 21 против дилера: добор, стоп и удвоение ставки.</span>

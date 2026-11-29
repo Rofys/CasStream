@@ -34,6 +34,7 @@
         <div class="slot-particles" id="slot-particles"></div>
 
         <div class="slot-cabinet-frame" id="slot-cabinet-frame">
+          <div class="slot-mega-banner" id="slot-mega-banner">MEGA WIN!</div>
           <div id="slot-grid" class="slot-grid">
             <div class="slot-cell"><div class="slot-reel-strip"><div class="slot-symbol-wrap">?</div></div></div>
             <div class="slot-cell"><div class="slot-reel-strip"><div class="slot-symbol-wrap">?</div></div></div>
@@ -49,8 +50,14 @@
         </div>
 
         <div class="slot-status-bar">
-          <p id="result" class="slot-result-text">Выберите ставку и нажмите «Крутить»</p>
-          <span class="muted tabular" id="slot-win-badge"></span>
+          <div>
+            <p id="result" class="slot-result-text">Выберите ставку и нажмите «Крутить»</p>
+            <div class="session-stats-pill" id="slots-session-stats" style="margin-top:6px;">Спинов: 0 • Итог: 0</div>
+          </div>
+          <div style="display:flex; flex-direction:column; align-items:flex-end; gap:4px;">
+            <span class="muted tabular" id="slot-win-badge"></span>
+            <span class="hotkey-hint"><span class="kbd-key">Space</span> крутить</span>
+          </div>
         </div>
 
         <div class="slot-controls">
@@ -65,6 +72,10 @@
               <button type="button" class="chip-btn" data-bet-mult="0.5">1/2</button>
               <button type="button" class="chip-btn" data-bet-mult="2">×2</button>
             </div>
+            <label class="mode-toggle-pill" style="margin-left:auto;" title="Ускоренная остановка барабанов">
+              <input type="checkbox" id="slots-turbo-toggle">
+              <span>Турбо</span>
+            </label>
           </div>
           <button id="spin-btn" class="btn btn-twitch btn-lg btn-full" type="button">Крутить барабан</button>
         </div>
@@ -105,6 +116,7 @@
   <script>
     window.SLOTS_CONFIG = {
       spinUrl: "{{ url_for('games_api.slots_spin_route', slug=streamer.slug) }}",
+      streamerUrl: "{{ url_for('main.streamer_page', slug=streamer.slug) }}",
       slug: "{{ streamer.slug }}"
     };
   </script>

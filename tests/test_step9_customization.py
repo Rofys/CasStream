@@ -139,7 +139,178 @@ def test_inventory_shows_streamer_channel(client, app):
         db.session.commit()
 
     client.get("/auth/dev/viewer")
-    html = client.get("/cabinet?tab=viewer").get_data(as_text=True)
+    html = client.get("/cabinet?tab=inventory").get_data(as_text=True)
     assert "Тестовый приз" in html
     assert "@neonfox" in html
     assert "NeonFox" in html
+
+
+def test_retro_slots_skin_and_preset(client, app):
+    client.get("/auth/dev/streamer2")
+    r = client.post(
+        "/cabinet/streamer/appearance",
+        data={
+            "theme_preset": "retro_indigo",
+            "accent_color": "#6c5ce7",
+            "slots_skin": "retro",
+        },
+    )
+    assert r.status_code in (302, 303)
+    html = client.get("/s/neonfox/slots").get_data(as_text=True)
+    assert "skin-retro" in html
+    assert "Ретро Индиго" in html
+
+
+def test_vendored_assets_and_patterns_rendered(client, app):
+    import os
+    for rel in (
+        "app/static/vendor/cards/ace_of_spades.svg",
+        "app/static/vendor/cards/king_of_hearts.svg",
+        "app/static/vendor/icons/social/twitch.svg",
+        "app/static/vendor/icons/ui/search.svg",
+        "app/static/vendor/icons/casino/cherries.svg",
+        "app/static/vendor/icons/casino/gift.svg",
+        "app/static/vendor/patterns/grid-dots.svg",
+    ):
+        assert os.path.isfile(rel), rel
+
+    with app.app_context():
+        db.create_all()
+        app.test_cli_runner().invoke(args=["seed"])
+        authenticate_dev("streamer2")
+
+    cat_html = client.get("/").get_data(as_text=True)
+    assert "/static/vendor/patterns/" in cat_html
+    assert "hidden" not in cat_html.lower()
+
+    st_html = client.get("/s/neonfox").get_data(as_text=True)
+    assert "/static/vendor/icons/social/twitch.svg" in st_html
+    assert "/static/vendor/icons/casino/gift.svg" in st_html
+
+    client.get("/auth/dev/viewer")
+
+    cases_html = client.get("/s/neonfox/cases").get_data(as_text=True)
+    assert "fast-open-toggle" in cases_html
+    assert "roulette-again-btn" in cases_html
+    assert "particles.js" in cases_html
+    assert "case-item-tooltip" in cases_html
+    assert "cases-session-stats" in cases_html
+
+    slots_html = client.get("/s/neonfox/slots").get_data(as_text=True)
+    assert "slots-turbo-toggle" in slots_html
+    assert "slot-mega-banner" in slots_html
+    assert "slots-session-stats" in slots_html
+
+    bj_html = client.get("/s/neonfox/blackjack").get_data(as_text=True)
+    assert "bj-session-stats" in bj_html
+
+
+def test_inventory_processor_comment_and_filters(client, app):
+    with app.app_context():
+        from app.models import RedemptionRequest, UserInventory
+        db.create_all()
+        app.test_cli_runner().invoke(args=["seed"])
+        authenticate_dev("streamer2")
+        viewer = authenticate_dev("viewer")
+        st = Streamer.query.filter_by(slug="neonfox").first()
+        inv = UserInventory(
+            user_id=viewer.id,
+            streamer_id=st.id,
+            item_title_snapshot="Сигна",
+            item_rarity_snapshot="epic",
+            status="rejected",
+        )
+        db.session.add(inv)
+        db.session.flush()
+        db.session.add(
+            RedemptionRequest(
+                inventory_id=inv.id,
+                streamer_id=st.id,
+                user_id=viewer.id,
+                user_comment="Мой ник FoxFan",
+                status="rejected",
+                processor_comment="Стрим уже закончился",
+                refunded=True,
+            )
+        )
+        db.session.commit()
+
+    client.get("/auth/dev/viewer")
+    html = client.get("/cabinet?tab=inventory").get_data(as_text=True)
+    assert "inv-filter-bar" in html
+    assert "Стрим уже закончился" in html
+    assert "Возврат валюты выполнен" in html
+
+
+def test_admin_global_audit_log_human_readable_ru(client, app):
+    with app.app_context():
+        db.create_all()
+        app.test_cli_runner().invoke(args=["seed"])
+    client.get("/auth/dev/admin")
+    client.post("/cabinet/invite/create", data={"max_uses": "2"})
+    html = client.get("/cabinet?tab=admin").get_data(as_text=True)
+    assert "Создан инвайт-код" in html
+    assert "лимит использований: 2" in html
+    assert "Дополнительная информация (JSON)" in html
+
+
+def test_home_redesign_live_filter_and_drops_exclude_inactive(client, app):
+    with app.app_context():
+        from app.models import User, UserInventory
+        db.create_all()
+        app.test_cli_runner().invoke(args=["seed"])
+        authenticate_dev("streamer2")
+        authenticate_dev("streamer3")
+        viewer = authenticate_dev("viewer")
+        hidden_u = User(username="hidden_chan", display_name="Hidden Chan", global_role="user")
+        db.session.add(hidden_u)
+        db.session.flush()
+        hidden_st = Streamer(user_id=hidden_u.id, slug="hidden_chan", is_live=True, is_active=False)
+        db.session.add(hidden_st)
+        db.session.flush()
+        neon = Streamer.query.filter_by(slug="neonfox").first()
+        db.session.add_all([
+            UserInventory(user_id=viewer.id, streamer_id=neon.id, item_title_snapshot="Видимый дроп", item_rarity_snapshot="legendary", status="in_inventory"),
+            UserInventory(user_id=viewer.id, streamer_id=hidden_st.id, item_title_snapshot="SecretInactiveDrop", item_rarity_snapshot="rare", status="in_inventory"),
+        ])
+        db.session.commit()
+
+    home_html = client.get("/").get_data(as_text=True)
+    assert "Свежие награды зрителей" in home_html
+    assert "Видимый дроп" in home_html
+    assert "SecretInactiveDrop" not in home_html
+    assert "hidden" not in home_html.lower()
+    assert "Как это работает" in home_html
+
+    live_html = client.get("/?live=1").get_data(as_text=True)
+    assert "NeonFox" in live_html
+    assert "CyberWolf" not in live_html
+
+
+def test_cabinet_redemptions_tab_and_collapsible_wallets(client, app):
+    with app.app_context():
+        from app.services.economy_service import change_balance
+        db.create_all()
+        app.test_cli_runner().invoke(args=["seed"])
+        authenticate_dev("streamer2")
+        viewer = authenticate_dev("viewer")
+        st = Streamer.query.filter_by(slug="neonfox").first()
+        change_balance(viewer.id, st.id, 100, "manual_adjust", actor_id=viewer.id, reason="тест")
+        db.session.commit()
+
+    client.get("/auth/dev/viewer")
+    viewer_html = client.get("/cabinet?tab=viewer").get_data(as_text=True)
+    assert "wallet-tx-details" in viewer_html
+    assert "История операций" in viewer_html
+    assert "tab=inventory" in viewer_html
+
+    forbidden = client.get("/cabinet?tab=redemptions")
+    assert forbidden.status_code == 403
+
+    client.get("/auth/dev/streamer2")
+    streamer_html = client.get("/cabinet?tab=streamer").get_data(as_text=True)
+    assert "tab=redemptions" in streamer_html
+
+    redemptions = client.get("/cabinet?tab=redemptions")
+    assert redemptions.status_code == 200
+    assert "Очередь выдачи призов" in redemptions.get_data(as_text=True)

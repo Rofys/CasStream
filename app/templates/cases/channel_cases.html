@@ -17,7 +17,12 @@
       </div>
       <div class="game-hud-right">
         {% include "partials/channel_switcher.html" %}
-        <a class="btn btn-secondary btn-sm" href="{{ url_for('cabinet.index', tab='viewer') }}">Мой инвентарь</a>
+        <div class="session-stats-pill" id="cases-session-stats">Открыто: 0 • Лучший: —</div>
+        <label class="mode-toggle-pill" title="Пропускать долгую прокрутку ленты">
+          <input type="checkbox" id="fast-open-toggle">
+          <span>Быстрое открытие</span>
+        </label>
+        <a class="btn btn-secondary btn-sm" href="{{ url_for('cabinet.index', tab='inventory') }}">Мой инвентарь</a>
         <div class="hud-balance-pill">
           <span class="muted">Баланс:</span>
           <span id="balance">{{ wallet.balance if wallet else 0 }}</span>
@@ -41,13 +46,37 @@
           </div>
 
           <div class="case-items">
+            {% set rarity_icons = {'common': 'gift.svg', 'rare': 'gem.svg', 'epic': 'crown.svg', 'legendary': 'trophy.svg'} %}
+            {% set rarity_names = {'common': 'Обычный', 'rare': 'Редкий', 'epic': 'Эпический', 'legendary': 'Легендарный'} %}
             {% for item in entry['case_items'] %}
-              <div class="case-item rarity-{{ item.rarity }}"
+              {% set icon_name = 'coin.svg' if item.item_type == 'currency' else rarity_icons.get(item.rarity, 'gift.svg') %}
+              <div class="case-item rarity-{{ item.rarity }}" tabindex="0"
                    data-case-item-title="{{ item.title }}"
                    data-case-item-rarity="{{ item.rarity }}"
+                   data-case-item-type="{{ item.item_type }}"
                    data-case-item-chance="{{ item.chance_percent }}">
+                <img src="{{ url_for('static', filename='vendor/icons/casino/' + icon_name) }}" alt="" class="case-item-icon">
                 <span>{{ item.title }}</span>
                 <span class="case-item-chance">({{ item.chance_percent }}%)</span>
+                <div class="case-item-tooltip" role="tooltip">
+                  <span class="case-item-tooltip-title">{{ item.title }}</span>
+                  <div class="case-item-tooltip-meta">
+                    <span>{{ rarity_names.get(item.rarity, item.rarity) }}</span>
+                    <strong class="tabular">Шанс: {{ item.chance_percent }}%</strong>
+                  </div>
+                  <div class="case-item-tooltip-meta" style="margin-bottom:0;">
+                    <span>
+                      {% if item.item_type == 'currency' %}
+                        Мгновенная валюта{% if item.currency_amount %}: +{{ item.currency_amount }}{% endif %}
+                      {% else %}
+                        Приз в инвентарь
+                      {% endif %}
+                    </span>
+                  </div>
+                  {% if item.description %}
+                    <p class="case-item-tooltip-desc">{{ item.description }}</p>
+                  {% endif %}
+                </div>
               </div>
             {% endfor %}
           </div>
@@ -87,12 +116,17 @@
         </div>
 
         <div class="roulette-result-box" id="roulette-result-box">
+          <div class="roulette-reveal-stage">
+            <div class="roulette-godrays" id="roulette-godrays"></div>
+            <div id="roulette-win-icon" class="roulette-win-icon-wrap"></div>
+          </div>
           <span class="badge" id="roulette-win-rarity"></span>
           <h2 id="roulette-win-title" style="margin:10px 0 6px;"></h2>
-          <p class="muted" id="roulette-win-desc" style="margin:0 0 14px;"></p>
+          <p class="muted" id="roulette-win-desc" style="margin:0 0 16px;"></p>
           <div class="inline-form" style="justify-content:center;">
-            <a class="btn btn-secondary btn-sm" href="{{ url_for('cabinet.index', tab='viewer') }}" id="roulette-inv-link">Перейти в инвентарь</a>
-            <button type="button" class="btn btn-primary btn-sm" id="roulette-ok-btn">Отлично!</button>
+            <button type="button" class="btn btn-twitch btn-sm" id="roulette-again-btn">Открыть ещё раз</button>
+            <a class="btn btn-secondary btn-sm" href="{{ url_for('cabinet.index', tab='inventory') }}" id="roulette-inv-link">В инвентарь</a>
+            <button type="button" class="btn btn-ghost btn-sm" id="roulette-ok-btn">Закрыть</button>
           </div>
         </div>
       </div>
@@ -102,6 +136,7 @@
   <script>
     window.CASES_CONFIG = {
       openUrlBase: "/api/s/{{ streamer.slug }}/cases/",
+      streamerUrl: "{{ url_for('main.streamer_page', slug=streamer.slug) }}",
       slug: "{{ streamer.slug }}"
     };
   </script>

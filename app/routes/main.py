@@ -2,7 +2,7 @@ from flask import Blueprint, abort, current_app, jsonify, redirect, render_templ
 from sqlalchemy import or_, text
 
 from app import db
-from app.models import Case, Streamer, User, Wallet
+from app.models import Case, Streamer, User, UserInventory, Wallet
 from app.services.auth_service import get_current_user
 from app.services.case_service import get_case_items_with_chances
 from app.services.economy_service import get_or_create_wallet
@@ -55,7 +55,14 @@ def health():
 @main_bp.route("/")
 def index():
     q = (request.args.get("q") or "").strip()
-    query = Streamer.query.filter_by(is_active=True)
+    live_only = request.args.get("live") == "1"
+
+    base_active = Streamer.query.filter_by(is_active=True)
+    all_active = base_active.order_by(Streamer.is_live.desc(), Streamer.slug.asc()).all()
+
+    query = base_active
+    if live_only:
+        query = query.filter_by(is_live=True)
     if q:
         like = f"%{q}%"
         query = query.join(User, Streamer.user_id == User.id).filter(
@@ -66,8 +73,54 @@ def index():
             )
         )
     streamers = query.order_by(Streamer.is_live.desc(), Streamer.slug.asc()).all()
-    streamer_themes = {st.id: build_streamer_theme(st) for st in streamers}
-    return render_template("main/catalog.html", streamers=streamers, q=q, streamer_themes=streamer_themes)
+    streamer_themes = {st.id: build_streamer_theme(st) for st in all_active}
+
+    featured_streamer = None
+    if not q and all_active:
+        featured_streamer = all_active[0]
+
+    total_cases = (
+        Case.query.join(Streamer, Case.streamer_id == Streamer.id)
+        .filter(Streamer.is_active.is_(True), Case.is_active.is_(True))
+        .count()
+    )
+    platform_stats = {
+        "total_streamers": len(all_active),
+        "live_streamers": sum(1 for s in all_active if s.is_live),
+        "total_cases": total_cases,
+    }
+
+    recent_drops = []
+    if not q:
+        rows = (
+            db.session.query(UserInventory, Streamer, User)
+            .join(Streamer, UserInventory.streamer_id == Streamer.id)
+            .join(User, UserInventory.user_id == User.id)
+            .filter(Streamer.is_active.is_(True))
+            .order_by(UserInventory.created_at.desc())
+            .limit(4)
+            .all()
+        )
+        for inv, st, viewer in rows:
+            recent_drops.append({
+                "title": inv.item_title_snapshot,
+                "rarity": inv.item_rarity_snapshot,
+                "slug": st.slug,
+                "streamer_name": (st.user.display_name or st.user.username) if st.user else st.slug,
+                "viewer_name": viewer.display_name or viewer.username,
+            })
+
+    return render_template(
+        "main/catalog.html",
+        streamers=streamers,
+        q=q,
+        live_only=live_only,
+        streamer_themes=streamer_themes,
+        featured_streamer=featured_streamer,
+        platform_stats=platform_stats,
+        recent_drops=recent_drops,
+        first_active_slug=(all_active[0].slug if all_active else None),
+    )
 
 
 @main_bp.route("/s/<slug>")

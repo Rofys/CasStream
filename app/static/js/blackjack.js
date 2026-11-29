@@ -14,14 +14,42 @@ document.addEventListener("DOMContentLoaded", function () {
   const balanceEl = document.getElementById("balance");
   const deckRemainingEl = document.getElementById("bj-deck-remaining");
   const currentBetEl = document.getElementById("bj-current-bet");
+  const bjStatsEl = document.getElementById("bj-session-stats");
   if (!startBtn || !dealerHandEl || !playerHandEl) return;
 
+  const BJ_STATS_KEY = "casstream_bj_stats_" + ((window.BJ_CONFIG && window.BJ_CONFIG.slug) || "default");
+  let bjStats = { hands: 0, wins: 0, net: 0 };
+  try {
+    const raw = sessionStorage.getItem(BJ_STATS_KEY);
+    if (raw) bjStats = JSON.parse(raw) || bjStats;
+  } catch (e) {}
+
+  function renderBjStats() {
+    if (!bjStatsEl) return;
+    const cls = bjStats.net > 0 ? "session-net-pos" : (bjStats.net < 0 ? "session-net-neg" : "");
+    const sign = bjStats.net > 0 ? "+" : "";
+    bjStatsEl.innerHTML = 'Раздач: <strong>' + bjStats.hands + '</strong> • Побед: <strong>' + bjStats.wins + '</strong> • Итог: <span class="' + cls + '">' + sign + bjStats.net + "</span>";
+  }
+  renderBjStats();
+
   const SUITS = [
-    { symbol: "♠", red: false },
-    { symbol: "♥", red: true },
-    { symbol: "♦", red: true },
-    { symbol: "♣", red: false }
+    { name: "spades", symbol: "♠", red: false },
+    { name: "hearts", symbol: "♥", red: true },
+    { name: "diamonds", symbol: "♦", red: true },
+    { name: "clubs", symbol: "♣", red: false }
   ];
+
+  const RANK_FILE_MAP = {
+    "A": "ace",
+    "J": "jack",
+    "Q": "queen",
+    "K": "king"
+  };
+
+  function getCardSvgPath(rank, suitObj) {
+    const r = RANK_FILE_MAP[String(rank).toUpperCase()] || String(rank);
+    return "/static/vendor/cards/" + r + "_of_" + suitObj.name + ".svg";
+  }
 
   const STATUS_TEXT = {
     active: "Ваш ход: возьмите карту, остановитесь или удвойте ставку",
@@ -58,23 +86,21 @@ document.addEventListener("DOMContentLoaded", function () {
     back.className = "bj-card-face bj-card-back";
 
     const front = document.createElement("div");
-    front.className = "bj-card-face bj-card-front" + (suitObj.red ? " is-red" : "");
+    front.className = "bj-card-face bj-card-front bj-card-front-svg" + (suitObj.red ? " is-red" : "");
 
-    const topCorner = document.createElement("div");
-    topCorner.className = "bj-card-corner";
-    topCorner.innerHTML = "<span>" + rank + "</span><span>" + suitObj.symbol + "</span>";
-
-    const center = document.createElement("div");
-    center.className = "bj-card-center";
-    center.textContent = suitObj.symbol;
-
-    const botCorner = document.createElement("div");
-    botCorner.className = "bj-card-corner bj-card-corner-bottom";
-    botCorner.innerHTML = "<span>" + rank + "</span><span>" + suitObj.symbol + "</span>";
-
-    front.appendChild(topCorner);
-    front.appendChild(center);
-    front.appendChild(botCorner);
+    if (faceUp && rank !== "?") {
+      const img = document.createElement("img");
+      img.className = "bj-card-svg";
+      img.src = getCardSvgPath(rank, suitObj);
+      img.alt = rank + " " + suitObj.symbol;
+      img.draggable = false;
+      front.appendChild(img);
+    } else {
+      const center = document.createElement("div");
+      center.className = "bj-card-center";
+      center.textContent = suitObj.symbol;
+      front.appendChild(center);
+    }
 
     inner.appendChild(back);
     inner.appendChild(front);
@@ -168,14 +194,27 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 
     if (fromAction && state.status !== "active") {
-      if (state.status === "blackjack" || state.status === "won") {
-        if (window.CasSound) window.CasSound.playWin(state.status === "blackjack");
-        if (state.status === "blackjack" && window.CasToast) {
-          window.CasToast.show("success", "Блэкджек! Отличная раздача!");
-        }
+      const betAmt = Number(state.bet_amount) || 0;
+      bjStats.hands += 1;
+      if (state.status === "blackjack") {
+        bjStats.wins += 1;
+        bjStats.net += Math.floor(betAmt * 1.5);
+        if (window.CasSound) window.CasSound.playWin(true);
+        if (window.CasParticles) window.CasParticles.celebrateRarity("legendary", playerHandEl);
+        if (window.CasToast) window.CasToast.show("success", "Блэкджек! Отличная раздача!");
+      } else if (state.status === "won") {
+        bjStats.wins += 1;
+        bjStats.net += betAmt;
+        if (window.CasSound) window.CasSound.playWin(false);
+        if (window.CasParticles) window.CasParticles.burstElement(playerHandEl, { palette: "win", count: 28, speed: 8 });
       } else if (state.status === "lost") {
+        bjStats.net -= betAmt;
         if (window.CasSound) window.CasSound.playLose();
       }
+      try {
+        sessionStorage.setItem(BJ_STATS_KEY, JSON.stringify(bjStats));
+      } catch (e) {}
+      renderBjStats();
     }
 
     if (state.balance !== undefined && balanceEl) {
@@ -185,6 +224,7 @@ document.addEventListener("DOMContentLoaded", function () {
       } else {
         balanceEl.textContent = state.balance;
       }
+      if (window.CasSyncSwitcherBalance) window.CasSyncSwitcherBalance(state.balance);
     }
 
     prevPlayerLen = pCards.length;
@@ -209,8 +249,19 @@ document.addEventListener("DOMContentLoaded", function () {
     try {
       const result = await post(url, body);
       if (!result.res.ok) {
-        resultEl.textContent = result.data.error || "Ошибка";
-        if (window.CasToast) window.CasToast.show("error", result.data.error || "Ошибка");
+        const errMsg = result.data.error || "Ошибка";
+        resultEl.textContent = errMsg;
+        const isFunds = /недостаточно|средств/i.test(errMsg);
+        if (window.CasToast) {
+          window.CasToast.show(
+            isFunds ? "warning" : "error",
+            errMsg,
+            isFunds ? 6500 : 4200,
+            isFunds && window.BJ_CONFIG && window.BJ_CONFIG.streamerUrl
+              ? { label: "На страницу канала (баллы / DEV)", href: window.BJ_CONFIG.streamerUrl }
+              : null
+          );
+        }
         return;
       }
       renderState(result.data, true);
@@ -247,6 +298,23 @@ document.addEventListener("DOMContentLoaded", function () {
 
   doubleBtn.addEventListener("click", function () {
     runAction(window.BJ_CONFIG.doubleUrl);
+  });
+
+  document.addEventListener("keydown", function (e) {
+    if (e.repeat) return;
+    const tag = (document.activeElement && document.activeElement.tagName || "").toUpperCase();
+    if (["INPUT", "TEXTAREA", "SELECT", "BUTTON", "A"].includes(tag)) return;
+    if (e.code === "Space") {
+      e.preventDefault();
+      if (!hitBtn.disabled) hitBtn.click();
+      else if (!startBtn.disabled) startBtn.click();
+    } else if (e.code === "KeyS" && !standBtn.disabled) {
+      e.preventDefault();
+      standBtn.click();
+    } else if (e.code === "KeyD" && !doubleBtn.disabled) {
+      e.preventDefault();
+      doubleBtn.click();
+    }
   });
 
   async function loadState() {

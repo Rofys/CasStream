@@ -51,8 +51,16 @@
 
     <section class="bj-controls-bar">
       <div class="bj-result-banner" id="bj-result-banner">
-        <p id="result" style="margin:0;">Сделайте ставку и начните раздачу</p>
-        <span class="muted tabular" id="bj-status-sub"></span>
+        <div>
+          <p id="result" style="margin:0;">Сделайте ставку и начните раздачу</p>
+          <div class="session-stats-pill" id="bj-session-stats" style="margin-top:6px;">Раздач: 0 • Побед: 0 • Итог: 0</div>
+        </div>
+        <div style="display:flex; flex-direction:column; align-items:flex-end; gap:4px;">
+          <span class="muted tabular" id="bj-status-sub"></span>
+          <span class="hotkey-hint">
+            <span class="kbd-key">Space</span> раздать / ещё • <span class="kbd-key">S</span> хватит • <span class="kbd-key">D</span> ×2
+          </span>
+        </div>
       </div>
 
       <div class="bj-controls">
@@ -84,7 +92,9 @@
       startUrl: "{{ url_for('games_api.blackjack_start_route', slug=streamer.slug) }}",
       hitUrl: "{{ url_for('games_api.blackjack_hit_route', slug=streamer.slug) }}",
       standUrl: "{{ url_for('games_api.blackjack_stand_route', slug=streamer.slug) }}",
-      doubleUrl: "{{ url_for('games_api.blackjack_double_route', slug=streamer.slug) }}"
+      doubleUrl: "{{ url_for('games_api.blackjack_double_route', slug=streamer.slug) }}",
+      streamerUrl: "{{ url_for('main.streamer_page', slug=streamer.slug) }}",
+      slug: "{{ streamer.slug }}"
     };
   </script>
   <script src="{{ url_for('static', filename='js/blackjack.js') }}"></script>

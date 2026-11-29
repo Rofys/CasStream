@@ -1,17 +1,32 @@
 document.addEventListener("DOMContentLoaded", function () {
   const balanceEl = document.getElementById("balance");
   const backdrop = document.getElementById("case-roulette-backdrop");
+  const modalEl = backdrop ? backdrop.querySelector(".roulette-modal") : null;
   const viewport = document.getElementById("roulette-viewport");
   const track = document.getElementById("roulette-track");
   const caseTitleEl = document.getElementById("roulette-case-title");
   const statusLabelEl = document.getElementById("roulette-status-label");
   const resultBox = document.getElementById("roulette-result-box");
+  const godraysEl = document.getElementById("roulette-godrays");
+  const winIconEl = document.getElementById("roulette-win-icon");
   const winRarityEl = document.getElementById("roulette-win-rarity");
   const winTitleEl = document.getElementById("roulette-win-title");
   const winDescEl = document.getElementById("roulette-win-desc");
   const invLinkEl = document.getElementById("roulette-inv-link");
   const closeBtn = document.getElementById("roulette-close-btn");
   const okBtn = document.getElementById("roulette-ok-btn");
+  const againBtn = document.getElementById("roulette-again-btn");
+  const fastToggle = document.getElementById("fast-open-toggle");
+  const casesStatsEl = document.getElementById("cases-session-stats");
+
+  const FAST_OPEN_KEY = "casstream_fast_open";
+  const CASES_STATS_KEY = "casstream_cases_stats_" + ((window.CASES_CONFIG && window.CASES_CONFIG.slug) || "default");
+  const RARITY_RANK = { common: 1, rare: 2, epic: 3, legendary: 4 };
+  let casesStats = { opened: 0, bestRarity: null, bestTitle: "" };
+  try {
+    const raw = sessionStorage.getItem(CASES_STATS_KEY);
+    if (raw) casesStats = JSON.parse(raw) || casesStats;
+  } catch (e) {}
 
   const RARITY_LABELS = {
     common: "Обычный",
@@ -20,8 +35,47 @@ document.addEventListener("DOMContentLoaded", function () {
     legendary: "Легендарный"
   };
 
+  const RARITY_ICONS = {
+    common: "/static/vendor/icons/casino/gift.svg",
+    rare: "/static/vendor/icons/casino/gem.svg",
+    epic: "/static/vendor/icons/casino/crown.svg",
+    legendary: "/static/vendor/icons/casino/trophy.svg"
+  };
+
+  function getItemIconUrl(item) {
+    if (item && item.item_type === "currency") {
+      return "/static/vendor/icons/casino/coin.svg";
+    }
+    return RARITY_ICONS[(item && item.rarity) || "common"] || RARITY_ICONS.common;
+  }
+
+  function renderCasesStats() {
+    if (!casesStatsEl) return;
+    const bestLabel = casesStats.bestRarity ? (RARITY_LABELS[casesStats.bestRarity] || casesStats.bestRarity) : "—";
+    casesStatsEl.innerHTML = 'Открыто: <strong>' + casesStats.opened + '</strong> • Лучший: <strong>' + bestLabel + "</strong>";
+  }
+  renderCasesStats();
+
   let isSpinning = false;
   let tickTimer = null;
+  let activeCaseId = null;
+  let activeCaseTitle = "";
+
+  if (fastToggle) {
+    try {
+      fastToggle.checked = localStorage.getItem(FAST_OPEN_KEY) === "1";
+    } catch (e) {}
+    fastToggle.addEventListener("change", function () {
+      if (window.CasSound) window.CasSound.playClick();
+      try {
+        localStorage.setItem(FAST_OPEN_KEY, fastToggle.checked ? "1" : "0");
+      } catch (e) {}
+    });
+  }
+
+  function isFastOpen() {
+    return Boolean(fastToggle && fastToggle.checked);
+  }
 
   function parseBalance() {
     if (!balanceEl) return 0;
@@ -32,6 +86,7 @@ document.addEventListener("DOMContentLoaded", function () {
     document.querySelectorAll(".open-case-btn").forEach(function (b) {
       b.disabled = disabled;
     });
+    if (againBtn) againBtn.disabled = disabled;
   }
 
   function closeModal() {
@@ -55,6 +110,7 @@ document.addEventListener("DOMContentLoaded", function () {
         pool.push({
           title: el.dataset.caseItemTitle,
           rarity: el.dataset.caseItemRarity || "common",
+          item_type: el.dataset.caseItemType || "prize",
           chance: parseFloat(el.dataset.caseItemChance || "10") || 10
         });
       });
@@ -78,6 +134,12 @@ document.addEventListener("DOMContentLoaded", function () {
     const card = document.createElement("div");
     card.className = "roulette-card rarity-" + rarity;
 
+    const icon = document.createElement("img");
+    icon.className = "roulette-card-icon";
+    icon.src = getItemIconUrl(item);
+    icon.alt = "";
+    icon.draggable = false;
+
     const badge = document.createElement("span");
     badge.className = "badge rarity-pill-" + rarity;
     badge.textContent = RARITY_LABELS[rarity] || rarity;
@@ -86,31 +148,113 @@ document.addEventListener("DOMContentLoaded", function () {
     title.className = "roulette-card-title";
     title.textContent = item.title || "Приз";
 
+    card.appendChild(icon);
     card.appendChild(badge);
     card.appendChild(title);
     return card;
   }
 
-  function runRoulette(caseTitle, pool, wonItem, newBalance) {
+  function showWinnerReveal(wonItem, newBalance) {
+    isSpinning = false;
+    if (tickTimer) cancelAnimationFrame(tickTimer);
+    if (closeBtn) closeBtn.disabled = false;
+    setButtonsDisabled(false);
+
+    const rarity = wonItem.rarity || "common";
+    if (statusLabelEl) statusLabelEl.textContent = "Награда получена!";
+    if (winIconEl) {
+      winIconEl.innerHTML = '<img src="' + getItemIconUrl(wonItem) + '" alt="" class="roulette-win-art">';
+    }
+    if (godraysEl) {
+      godraysEl.className = "roulette-godrays rays-" + rarity;
+    }
+    if (winRarityEl) {
+      winRarityEl.className = "badge rarity-pill-" + rarity;
+      winRarityEl.textContent = RARITY_LABELS[rarity] || rarity;
+    }
+    if (winTitleEl) winTitleEl.textContent = wonItem.title || "Предмет";
+    if (winDescEl) {
+      if (wonItem.item_type === "currency" && wonItem.currency_amount) {
+        winDescEl.textContent = "Начислено на баланс: +" + wonItem.currency_amount + (wonItem.description ? " — " + wonItem.description : "");
+      } else {
+        winDescEl.textContent = wonItem.description || "Приз добавлен в ваш инвентарь. Активируйте его в Личном кабинете!";
+      }
+    }
+    if (invLinkEl) {
+      invLinkEl.style.display = wonItem.item_type === "currency" ? "none" : "inline-flex";
+    }
+    if (resultBox) {
+      resultBox.className = "roulette-result-box is-visible glow-" + rarity;
+    }
+    if (modalEl && (rarity === "epic" || rarity === "legendary")) {
+      modalEl.classList.remove("is-shake");
+      void modalEl.offsetWidth;
+      modalEl.classList.add("is-shake");
+    }
+
+    if (window.CasParticles) {
+      window.CasParticles.celebrateRarity(rarity, winIconEl || resultBox);
+    }
+    if (window.CasSound) window.CasSound.playCaseReveal(rarity);
+    if (window.CasToast) {
+      window.CasToast.show("success", "Выпало: " + (wonItem.title || "предмет"));
+    }
+    if (balanceEl && newBalance !== undefined) {
+      const prevBal = parseBalance();
+      if (window.CasAnimateNumber) {
+        window.CasAnimateNumber(balanceEl, prevBal, newBalance, 450);
+      } else {
+        balanceEl.textContent = newBalance;
+      }
+      if (window.CasSyncSwitcherBalance) window.CasSyncSwitcherBalance(newBalance);
+    }
+
+    casesStats.opened += 1;
+    if (!casesStats.bestRarity || (RARITY_RANK[rarity] || 0) >= (RARITY_RANK[casesStats.bestRarity] || 0)) {
+      casesStats.bestRarity = rarity;
+      casesStats.bestTitle = wonItem.title || "";
+    }
+    try {
+      sessionStorage.setItem(CASES_STATS_KEY, JSON.stringify(casesStats));
+    } catch (e) {}
+    renderCasesStats();
+  }
+
+  function runRoulette(caseTitle, pool, wonItem, newBalance, fastMode) {
     if (!backdrop || !track || !viewport) return;
 
     isSpinning = true;
     if (closeBtn) closeBtn.disabled = true;
+    if (againBtn) againBtn.disabled = true;
     if (caseTitleEl) caseTitleEl.textContent = caseTitle || "Открытие кейса";
-    if (statusLabelEl) statusLabelEl.textContent = "Крутим ленту наград...";
     if (resultBox) {
       resultBox.className = "roulette-result-box";
     }
 
-    const totalCards = 48;
-    const winIndex = 38;
+    if (fastMode) {
+      if (viewport) viewport.style.display = "none";
+      if (statusLabelEl) statusLabelEl.textContent = "Быстрое открытие...";
+      backdrop.classList.add("is-open");
+      setTimeout(function () {
+        showWinnerReveal(wonItem, newBalance);
+      }, 180);
+      return;
+    }
+
+    if (viewport) viewport.style.display = "block";
+    if (statusLabelEl) statusLabelEl.textContent = "Крутим ленту наград...";
+
+    const totalCards = 52;
+    const winIndex = 41;
     track.style.transition = "none";
     track.style.transform = "translate3d(0, 0, 0)";
     track.innerHTML = "";
 
     for (let i = 0; i < totalCards; i++) {
       const entry = (i === winIndex) ? wonItem : pickWeightedRandom(pool, wonItem);
-      track.appendChild(renderRouletteCard(entry));
+      const node = renderRouletteCard(entry);
+      if (i === winIndex) node.dataset.winnerCard = "1";
+      track.appendChild(node);
     }
 
     backdrop.classList.add("is-open");
@@ -122,7 +266,7 @@ document.addEventListener("DOMContentLoaded", function () {
     const jitter = (Math.random() - 0.5) * 44;
     const targetX = -(cardCenter - viewportCenter + jitter);
 
-    const spinDurationMs = 3600;
+    const spinDurationMs = 3800;
     const startTime = performance.now();
     let lastTickStep = 0;
 
@@ -131,7 +275,7 @@ document.addEventListener("DOMContentLoaded", function () {
       const elapsed = performance.now() - startTime;
       const t = Math.min(1, elapsed / spinDurationMs);
       if (window.CasSound && t < 0.96) {
-        const expectedDelay = 60 + Math.pow(t, 2.2) * 260;
+        const expectedDelay = 55 + Math.pow(t, 2.3) * 280;
         if (elapsed - lastTickStep >= expectedDelay) {
           lastTickStep = elapsed;
           window.CasSound.playRouletteTick(t);
@@ -144,80 +288,80 @@ document.addEventListener("DOMContentLoaded", function () {
 
     requestAnimationFrame(function () {
       requestAnimationFrame(function () {
-        track.style.transition = "transform " + (spinDurationMs / 1000) + "s cubic-bezier(0.08, 0.88, 0.18, 1)";
+        track.style.transition = "transform " + (spinDurationMs / 1000) + "s cubic-bezier(0.06, 0.9, 0.14, 1)";
         track.style.transform = "translate3d(" + targetX + "px, 0, 0)";
         tickTimer = requestAnimationFrame(scheduleTick);
       });
     });
 
     setTimeout(function () {
-      isSpinning = false;
-      if (tickTimer) cancelAnimationFrame(tickTimer);
-      if (closeBtn) closeBtn.disabled = false;
+      const winNode = track.querySelector('[data-winner-card="1"]');
+      if (winNode) winNode.classList.add("is-winner-landed");
+      showWinnerReveal(wonItem, newBalance);
+    }, spinDurationMs + 90);
+  }
+
+  async function triggerOpenCase(caseId, caseTitle) {
+    if (isSpinning || !caseId) return;
+    activeCaseId = caseId;
+    activeCaseTitle = caseTitle || "Открытие кейса";
+    setButtonsDisabled(true);
+    if (window.CasSound) window.CasSound.playClick();
+
+    try {
+      const res = await fetch(window.CASES_CONFIG.openUrlBase + caseId + "/open", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" }
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setButtonsDisabled(false);
+        const errMsg = data.error || "Не удалось открыть кейс";
+        const isFunds = /недостаточно|средств/i.test(errMsg);
+        if (window.CasToast) {
+          window.CasToast.show(
+            isFunds ? "warning" : "error",
+            errMsg,
+            isFunds ? 6500 : 4200,
+            isFunds && window.CASES_CONFIG && window.CASES_CONFIG.streamerUrl
+              ? { label: "На страницу канала (баллы / DEV)", href: window.CASES_CONFIG.streamerUrl }
+              : null
+          );
+        }
+        return;
+      }
+      const pool = collectCasePool(caseId);
+      const item = data.item || { title: "Предмет", rarity: "common", item_type: "prize" };
+      runRoulette(activeCaseTitle, pool, item, data.balance, isFastOpen());
+    } catch (e) {
       setButtonsDisabled(false);
-
-      const rarity = wonItem.rarity || "common";
-      if (statusLabelEl) statusLabelEl.textContent = "Выпала награда!";
-      if (winRarityEl) {
-        winRarityEl.className = "badge rarity-pill-" + rarity;
-        winRarityEl.textContent = RARITY_LABELS[rarity] || rarity;
-      }
-      if (winTitleEl) winTitleEl.textContent = wonItem.title || "Предмет";
-      if (winDescEl) {
-        if (wonItem.item_type === "currency" && wonItem.currency_amount) {
-          winDescEl.textContent = "Начислено на баланс: +" + wonItem.currency_amount + (wonItem.description ? " — " + wonItem.description : "");
-        } else {
-          winDescEl.textContent = wonItem.description || "Приз добавлен в ваш инвентарь. Активируйте его в Личном кабинете!";
-        }
-      }
-      if (invLinkEl) {
-        invLinkEl.style.display = wonItem.item_type === "currency" ? "none" : "inline-flex";
-      }
-      if (resultBox) {
-        resultBox.className = "roulette-result-box is-visible glow-" + rarity;
-      }
-
-      if (window.CasSound) window.CasSound.playCaseReveal(rarity);
-      if (window.CasToast) {
-        window.CasToast.show("success", "Выпало: " + (wonItem.title || "предмет"));
-      }
-      if (balanceEl && newBalance !== undefined) {
-        const prevBal = parseBalance();
-        if (window.CasAnimateNumber) {
-          window.CasAnimateNumber(balanceEl, prevBal, newBalance, 450);
-        } else {
-          balanceEl.textContent = newBalance;
-        }
-      }
-    }, spinDurationMs + 80);
+      if (window.CasToast) window.CasToast.show("error", "Ошибка сети");
+    }
   }
 
   document.querySelectorAll(".open-case-btn").forEach(function (btn) {
-    btn.addEventListener("click", async function () {
-      if (isSpinning) return;
-      const caseId = btn.dataset.caseId;
-      const caseTitle = btn.dataset.caseTitle || "Открытие кейса";
-      setButtonsDisabled(true);
-      if (window.CasSound) window.CasSound.playClick();
+    btn.addEventListener("click", function () {
+      triggerOpenCase(btn.dataset.caseId, btn.dataset.caseTitle);
+    });
+  });
 
-      try {
-        const res = await fetch(window.CASES_CONFIG.openUrlBase + caseId + "/open", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" }
-        });
-        const data = await res.json();
-        if (!res.ok) {
-          setButtonsDisabled(false);
-          if (window.CasToast) window.CasToast.show("error", data.error || "Не удалось открыть кейс");
-          return;
-        }
-        const pool = collectCasePool(caseId);
-        const item = data.item || { title: "Предмет", rarity: "common", item_type: "prize" };
-        runRoulette(caseTitle, pool, item, data.balance);
-      } catch (e) {
-        setButtonsDisabled(false);
-        if (window.CasToast) window.CasToast.show("error", "Ошибка сети");
+  if (againBtn) {
+    againBtn.addEventListener("click", function () {
+      if (activeCaseId) {
+        triggerOpenCase(activeCaseId, activeCaseTitle);
       }
     });
+  }
+
+  document.addEventListener("keydown", function (e) {
+    if (!backdrop || !backdrop.classList.contains("is-open") || isSpinning) return;
+    if (e.code === "Escape") {
+      closeModal();
+    } else if ((e.code === "Space" || e.code === "Enter") && againBtn && !againBtn.disabled) {
+      const tag = (document.activeElement && document.activeElement.tagName || "").toUpperCase();
+      if (["INPUT", "TEXTAREA", "SELECT", "A"].includes(tag)) return;
+      e.preventDefault();
+      againBtn.click();
+    }
   });
 });

@@ -5,6 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="csrf-token" content="{{ csrf_token() }}">
   <title>{% block title %}CasStream{% endblock %}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Onest:wght@400;500;600;700;800&family=Unbounded:wght@600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
 <body>
@@ -37,9 +40,11 @@
       <nav class="nav-menu" id="nav-menu">
         <div class="nav-links">
           <a class="nav-link {% if request.endpoint == 'main.index' %}is-active{% endif %}" href="{{ url_for('main.index') }}">
+            <span class="icon-mask" style="--icon: url('{{ url_for('static', filename='vendor/icons/ui/tv.svg') }}');"></span>
             Каталог
           </a>
           <a class="nav-link {% if request.endpoint and request.endpoint.startswith('cabinet.') %}is-active{% endif %}" href="{{ url_for('cabinet.index') }}">
+            <span class="icon-mask" style="--icon: url('{{ url_for('static', filename='vendor/icons/ui/sliders-horizontal.svg') }}');"></span>
             Кабинет
           </a>
         </div>
@@ -47,16 +52,10 @@
         <div class="nav-actions">
           <button type="button" class="btn-icon sound-toggle-btn" data-sound-toggle title="Переключить звук">
             <span data-sound-icon-on>
-              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8">
-                <path d="M3 8v4h3.5l4.5 3.5V4.5L6.5 8H3z" stroke-linejoin="round"/>
-                <path d="M14 7.2a4 4 0 010 5.6M16.3 5a7 7 0 010 10" stroke-linecap="round"/>
-              </svg>
+              <span class="icon-mask" style="--icon: url('{{ url_for('static', filename='vendor/icons/ui/volume-2.svg') }}');"></span>
             </span>
             <span data-sound-icon-off style="display:none">
-              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8">
-                <path d="M3 8v4h3.5l4.5 3.5V4.5L6.5 8H3z" stroke-linejoin="round"/>
-                <path d="M14 8l4 4M18 8l-4 4" stroke-linecap="round"/>
-              </svg>
+              <span class="icon-mask" style="--icon: url('{{ url_for('static', filename='vendor/icons/ui/volume-x.svg') }}');"></span>
             </span>
             <span class="sound-label" data-sound-label>Звук вкл</span>
           </button>
@@ -100,6 +99,7 @@
 
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
   <script src="{{ url_for('static', filename='js/sound.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/particles.js') }}"></script>
   <script src="{{ url_for('static', filename='js/app.js') }}"></script>
   {% block scripts %}{% endblock %}
 </body>

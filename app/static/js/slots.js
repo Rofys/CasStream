@@ -5,24 +5,71 @@ document.addEventListener("DOMContentLoaded", function () {
   const resultEl = document.getElementById("result");
   const balanceEl = document.getElementById("balance");
   const cabinetFrame = document.getElementById("slot-cabinet-frame");
+  const machineCard = document.getElementById("slot-machine-card");
   const paylineSvg = document.getElementById("slot-payline-svg");
   const particlesEl = document.getElementById("slot-particles");
   const winBadgeEl = document.getElementById("slot-win-badge");
+  const megaBannerEl = document.getElementById("slot-mega-banner");
+  const turboToggle = document.getElementById("slots-turbo-toggle");
+  const statsEl = document.getElementById("slots-session-stats");
   if (!spinBtn || !gridEl) return;
 
+  const STATS_KEY = "casstream_slots_stats_" + ((window.SLOTS_CONFIG && window.SLOTS_CONFIG.slug) || "default");
+  let sessionStats = { spins: 0, net: 0 };
+  try {
+    const rawStats = sessionStorage.getItem(STATS_KEY);
+    if (rawStats) sessionStats = JSON.parse(rawStats) || sessionStats;
+  } catch (e) {}
+
+  function renderSessionStats() {
+    if (!statsEl) return;
+    const cls = sessionStats.net > 0 ? "session-net-pos" : (sessionStats.net < 0 ? "session-net-neg" : "");
+    const sign = sessionStats.net > 0 ? "+" : "";
+    statsEl.innerHTML = 'Спинов: <strong>' + sessionStats.spins + '</strong> • Итог: <span class="' + cls + '">' + sign + sessionStats.net + "</span>";
+  }
+  renderSessionStats();
+
+  const TURBO_KEY = "casstream_slots_turbo";
+  if (turboToggle) {
+    try {
+      turboToggle.checked = localStorage.getItem(TURBO_KEY) === "1";
+    } catch (e) {}
+    turboToggle.addEventListener("change", function () {
+      if (window.CasSound) window.CasSound.playClick();
+      try {
+        localStorage.setItem(TURBO_KEY, turboToggle.checked ? "1" : "0");
+      } catch (e) {}
+    });
+  }
+
+  function isTurbo() {
+    return Boolean(turboToggle && turboToggle.checked);
+  }
+
+  const isRetroSkin = machineCard && machineCard.classList.contains("skin-retro");
   const SYMBOLS = ["🍒", "🍋", "🔔", "⭐", "7"];
 
   const SYMBOL_SVG = {
-    "🍒": '<svg class="slot-symbol-svg" viewBox="0 0 64 64" fill="none"><path d="M22 36C22 25 29 17 37 12C35 20 38 28 42 36" stroke="#34d399" stroke-width="3.2" stroke-linecap="round"/><path d="M37 12C43 10 49 12 52 17C46 19 40 17 37 12Z" fill="#34d399"/><circle cx="21" cy="43" r="10.5" fill="url(#cherry-g)" stroke="#ff7a9e" stroke-width="2"/><circle cx="43" cy="44" r="10.5" fill="url(#cherry-g)" stroke="#ff7a9e" stroke-width="2"/><circle cx="17.5" cy="39.5" r="2.6" fill="#fff" fill-opacity="0.6"/><circle cx="39.5" cy="40.5" r="2.6" fill="#fff" fill-opacity="0.6"/><defs><linearGradient id="cherry-g" x1="12" y1="32" x2="52" y2="54" gradientUnits="userSpaceOnUse"><stop stop-color="#ff3366"/><stop offset="1" stop-color="#b91c48"/></linearGradient></defs></svg>',
-    "🍋": '<svg class="slot-symbol-svg" viewBox="0 0 64 64" fill="none"><path d="M15 44C10 34 16 19 30 14C42 10 52 15 52 24C52 37 40 50 26 50C20 50 17 47 15 44Z" fill="url(#lemon-g)" stroke="#fde047" stroke-width="2.2"/><path d="M13 43L10 47M52 19L55 16" stroke="#fde047" stroke-width="3" stroke-linecap="round"/><path d="M24 23C29 20 36 19 41 21" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-opacity="0.65"/><defs><linearGradient id="lemon-g" x1="14" y1="14" x2="50" y2="50" gradientUnits="userSpaceOnUse"><stop stop-color="#fde047"/><stop offset="1" stop-color="#eab308"/></linearGradient></defs></svg>',
-    "🔔": '<svg class="slot-symbol-svg" viewBox="0 0 64 64" fill="none"><path d="M32 10C22 10 17 18 17 29V39L12 46H52L47 39V29C47 18 42 10 32 10Z" fill="url(#bell-g)" stroke="#fcd34d" stroke-width="2.2" stroke-linejoin="round"/><path d="M26 48C26 52 28.7 54 32 54C35.3 54 38 52 38 48" stroke="#fbbf24" stroke-width="3.2" stroke-linecap="round"/><circle cx="32" cy="9" r="3" fill="#fde047"/><defs><linearGradient id="bell-g" x1="16" y1="12" x2="48" y2="48" gradientUnits="userSpaceOnUse"><stop stop-color="#fcd34d"/><stop offset="1" stop-color="#d97706"/></linearGradient></defs></svg>',
-    "⭐": '<svg class="slot-symbol-svg" viewBox="0 0 64 64" fill="none"><path d="M32 8L38.9 22.1L54.5 24.3L43.2 35.3L45.9 50.8L32 43.5L18.1 50.8L20.8 35.3L9.5 24.3L25.1 22.1L32 8Z" fill="url(#star-g)" stroke="#67e8f9" stroke-width="2.2" stroke-linejoin="round"/><defs><linearGradient id="star-g" x1="12" y1="10" x2="52" y2="52" gradientUnits="userSpaceOnUse"><stop stop-color="#38bdf8"/><stop offset="1" stop-color="#818cf8"/></linearGradient></defs></svg>',
-    "7": '<svg class="slot-symbol-svg" viewBox="0 0 64 64" fill="none"><rect x="10" y="10" width="44" height="44" rx="12" fill="rgba(145,70,255,0.18)" stroke="#c084fc" stroke-width="2"/><path d="M20 19H44L29 48" stroke="url(#seven-g)" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/><defs><linearGradient id="seven-g" x1="20" y1="18" x2="44" y2="48" gradientUnits="userSpaceOnUse"><stop stop-color="#f472b6"/><stop offset="0.5" stop-color="#c084fc"/><stop offset="1" stop-color="#fbbf24"/></linearGradient></defs></svg>',
+    "🍒": '<img class="slot-symbol-svg slot-symbol-img" src="/static/vendor/icons/casino/cherries.svg" alt="🍒" draggable="false">',
+    "🍋": '<img class="slot-symbol-svg slot-symbol-img" src="/static/vendor/icons/casino/lemon.svg" alt="🍋" draggable="false">',
+    "🔔": '<img class="slot-symbol-svg slot-symbol-img" src="/static/vendor/icons/casino/bell.svg" alt="🔔" draggable="false">',
+    "⭐": '<img class="slot-symbol-svg slot-symbol-img" src="/static/vendor/icons/casino/star.svg" alt="⭐" draggable="false">',
+    "7": '<svg class="slot-symbol-svg" viewBox="0 0 64 64" fill="none"><rect x="9" y="9" width="46" height="46" rx="11" fill="#1b1430" stroke="#c084fc" stroke-width="2.5"/><path d="M21 20H43L28 47" stroke="url(#seven-g)" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/><defs><linearGradient id="seven-g" x1="20" y1="18" x2="44" y2="48" gradientUnits="userSpaceOnUse"><stop stop-color="#f472b6"/><stop offset="0.5" stop-color="#c084fc"/><stop offset="1" stop-color="#fbbf24"/></linearGradient></defs></svg>',
     "?": '<svg class="slot-symbol-svg" viewBox="0 0 64 64" fill="none"><circle cx="32" cy="32" r="22" stroke="#3e3e48" stroke-width="2.5" stroke-dasharray="5 5"/><path d="M26 25C26 21.7 28.7 19 32 19C35.3 19 38 21.7 38 25C38 28 35.5 29.5 33.5 31C32.4 31.8 32 32.8 32 35" stroke="#9146ff" stroke-width="3.2" stroke-linecap="round"/><circle cx="32" cy="42" r="2.2" fill="#a970ff"/></svg>'
   };
 
+  const RETRO_SYMBOL_SVG = {
+    "🍒": '<svg class="slot-symbol-svg" viewBox="0 0 64 64" fill="none"><path d="M21 35C22 23 29 14 39 10C37 19 39 27 44 35" stroke="#0d0c18" stroke-width="4" stroke-linecap="round"/><path d="M21 35C22 23 29 14 39 10C37 19 39 27 44 35" stroke="#5346a8" stroke-width="2" stroke-linecap="round"/><path d="M39 10L48 13L43 19Z" fill="#5346a8" stroke="#0d0c18" stroke-width="2.4" stroke-linejoin="round"/><circle cx="20" cy="44" r="10.5" fill="#3a2f7a" stroke="#0d0c18" stroke-width="3.4"/><circle cx="44" cy="44" r="10.5" fill="#3a2f7a" stroke="#0d0c18" stroke-width="3.4"/><path d="M15 41C16 38 18 37 21 37" stroke="#e9e4d7" stroke-width="2.4" stroke-linecap="round"/><path d="M39 41C40 38 42 37 45 37" stroke="#e9e4d7" stroke-width="2.4" stroke-linecap="round"/></svg>',
+    "🍋": '<svg class="slot-symbol-svg" viewBox="0 0 64 64" fill="none"><path d="M14 43C10 33 17 18 31 14C42 11 51 16 51 25C51 37 39 49 25 49C19 49 16 46 14 43Z" fill="#4f439e" stroke="#0d0c18" stroke-width="3.5"/><path d="M22 24C28 20 35 19 41 21" stroke="#e9e4d7" stroke-width="2.6" stroke-linecap="round"/><rect x="14" y="45" width="36" height="9" rx="2" fill="#0d0c18"/><text x="32" y="52" text-anchor="middle" fill="#e9e4d7" font-size="7.5" font-weight="900" font-family="serif" letter-spacing="1.5">BAR</text></svg>',
+    "🔔": '<svg class="slot-symbol-svg" viewBox="0 0 64 64" fill="none"><path d="M32 10C22 10 17 18 17 29V39L12 46H52L47 39V29C47 18 42 10 32 10Z" fill="#483d92" stroke="#0d0c18" stroke-width="3.5" stroke-linejoin="round"/><path d="M25 22C25 18 27.5 15.5 31 15" stroke="#e9e4d7" stroke-width="2.4" stroke-linecap="round"/><path d="M26 47C26 51 28.7 53.5 32 53.5C35.3 53.5 38 51 38 47" stroke="#0d0c18" stroke-width="3.5" stroke-linecap="round"/></svg>',
+    "⭐": '<svg class="slot-symbol-svg" viewBox="0 0 64 64" fill="none"><path d="M34 10L40.5 23L55 25L44.5 35L47 49.5L34 42.5L21 49.5L23.5 35L13 25L27.5 23L34 10Z" fill="#0d0c18"/><path d="M31 8L37.5 21L52 23L41.5 33L44 47.5L31 40.5L18 47.5L20.5 33L10 23L24.5 21L31 8Z" fill="#5346a8" stroke="#0d0c18" stroke-width="3" stroke-linejoin="round"/></svg>',
+    "7": '<svg class="slot-symbol-svg" viewBox="0 0 64 64" fill="none"><path d="M18 15H49L32 52H22L38 23H18V15Z" fill="#0d0c18"/><path d="M15 12H46L29 49H19L35 20H15V12Z" fill="#4b3fa0" stroke="#0d0c18" stroke-width="3" stroke-linejoin="round"/></svg>',
+    "?": '<svg class="slot-symbol-svg" viewBox="0 0 64 64" fill="none"><rect x="12" y="12" width="40" height="40" rx="6" fill="#dcd6c8" stroke="#0d0c18" stroke-width="3"/><text x="32" y="42" text-anchor="middle" fill="#2c255e" font-size="30" font-weight="900" font-family="serif">7</text></svg>'
+  };
+
   function getSymbolHtml(sym) {
-    return SYMBOL_SVG[sym] || ('<span style="font-size:32px">' + sym + "</span>");
+    const map = isRetroSkin ? RETRO_SYMBOL_SVG : SYMBOL_SVG;
+    return map[sym] || ('<span style="font-size:32px">' + sym + "</span>");
   }
 
   // Hydrate paytable icons
@@ -66,6 +113,8 @@ document.addEventListener("DOMContentLoaded", function () {
       c.classList.remove("is-winning", "is-landing");
     });
     if (cabinetFrame) cabinetFrame.classList.remove("is-win-flash");
+    if (machineCard) machineCard.classList.remove("is-shake");
+    if (megaBannerEl) megaBannerEl.classList.remove("is-visible");
     if (paylineSvg) paylineSvg.innerHTML = "";
     if (particlesEl) particlesEl.innerHTML = "";
     if (winBadgeEl) winBadgeEl.textContent = "";
@@ -174,20 +223,32 @@ document.addEventListener("DOMContentLoaded", function () {
       if (!res.ok) {
         clearInterval(tickTimer);
         cells.forEach(function (c) { stopCellWithSymbol(c, "?"); });
-        resultEl.textContent = data.error || "Ошибка";
-        if (window.CasToast) window.CasToast.show("error", data.error || "Ошибка спина");
+        const errMsg = data.error || "Ошибка";
+        resultEl.textContent = errMsg;
+        const isFunds = /недостаточно|средств/i.test(errMsg);
+        if (window.CasToast) {
+          window.CasToast.show(
+            isFunds ? "warning" : "error",
+            errMsg,
+            isFunds ? 6500 : 4200,
+            isFunds && window.SLOTS_CONFIG && window.SLOTS_CONFIG.streamerUrl
+              ? { label: "На страницу канала (баллы / DEV)", href: window.SLOTS_CONFIG.streamerUrl }
+              : null
+          );
+        }
         return;
       }
 
       // Staggered reel stops column by column
-      await sleep(240);
+      const turbo = isTurbo();
+      await sleep(turbo ? 80 : 240);
       for (let col = 0; col < 3; col++) {
         for (let row = 0; row < 3; row++) {
           const idx = row * 3 + col;
           stopCellWithSymbol(cells[idx], data.grid[row][col]);
         }
         if (window.CasSound) window.CasSound.playReelStop(col);
-        await sleep(200);
+        await sleep(turbo ? 65 : 200);
       }
       clearInterval(tickTimer);
 
@@ -200,15 +261,48 @@ document.addEventListener("DOMContentLoaded", function () {
           winBadgeEl.textContent = "Линий: " + (data.winning_lines || []).length + (multSum ? " (×" + multSum + ")" : "");
         }
 
+        const winCells = [];
         (data.winning_lines || []).forEach(function (line) {
           (line.positions || []).forEach(function (pos) {
             const idx = pos[0] * 3 + pos[1];
-            if (cells[idx]) cells[idx].classList.add("is-winning");
+            if (cells[idx]) {
+              cells[idx].classList.add("is-winning");
+              if (winCells.indexOf(cells[idx]) === -1) winCells.push(cells[idx]);
+            }
           });
         });
         drawPaylines(data.winning_lines);
         if (cabinetFrame) cabinetFrame.classList.add("is-win-flash");
-        spawnParticles(isBig ? 34 : 18);
+        spawnParticles(isBig ? 36 : 18);
+
+        if (window.CasParticles) {
+          winCells.forEach(function (cellEl, idx) {
+            setTimeout(function () {
+              window.CasParticles.burstElement(cellEl, {
+                palette: isBig ? "legendary" : "win",
+                count: isBig ? 24 : 14,
+                speed: isBig ? 9.5 : 7,
+                lift: 2
+              });
+            }, idx * 40);
+          });
+          if (isBig) {
+            window.CasParticles.celebrateRarity("legendary", cabinetFrame);
+          }
+        }
+
+        if (isBig) {
+          if (megaBannerEl) {
+            megaBannerEl.textContent = "MEGA WIN! +" + data.total_win.toLocaleString("ru-RU");
+            megaBannerEl.classList.add("is-visible");
+          }
+          if (machineCard) {
+            machineCard.classList.remove("is-shake");
+            void machineCard.offsetWidth;
+            machineCard.classList.add("is-shake");
+          }
+        }
+
         if (window.CasSound) window.CasSound.playWin(isBig);
         if (isBig && window.CasToast) {
           window.CasToast.show("success", "Крупный занос! +" + data.total_win);
@@ -225,6 +319,14 @@ document.addEventListener("DOMContentLoaded", function () {
           balanceEl.textContent = data.balance;
         }
       }
+      if (window.CasSyncSwitcherBalance) window.CasSyncSwitcherBalance(data.balance);
+
+      sessionStats.spins += 1;
+      sessionStats.net += (Number(data.total_win) || 0) - bet;
+      try {
+        sessionStorage.setItem(STATS_KEY, JSON.stringify(sessionStats));
+      } catch (e) {}
+      renderSessionStats();
     } catch (e) {
       clearInterval(tickTimer);
       cells.forEach(function (c) { stopCellWithSymbol(c, "?"); });
@@ -234,5 +336,13 @@ document.addEventListener("DOMContentLoaded", function () {
       clearInterval(tickTimer);
       spinBtn.disabled = false;
     }
+  });
+
+  document.addEventListener("keydown", function (e) {
+    if (e.code !== "Space" || e.repeat) return;
+    const tag = (document.activeElement && document.activeElement.tagName || "").toUpperCase();
+    if (["INPUT", "TEXTAREA", "SELECT", "BUTTON", "A"].includes(tag)) return;
+    e.preventDefault();
+    if (!spinBtn.disabled) spinBtn.click();
   });
 });

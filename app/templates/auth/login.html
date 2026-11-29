@@ -9,10 +9,7 @@
       </div>
 
       <a class="btn btn-twitch btn-lg btn-full" href="{{ url_for('auth.twitch_login') }}">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-          <path d="M4.265 3L3 6.236v13.223h4.502V21l2.531.001 2.392-2.392h3.655l4.92-4.92V3H4.265zm15.043 9.985l-2.813 2.813h-4.502l-2.391 2.392v-2.392H5.813V4.688h13.495v8.297z"/>
-          <path d="M15.656 7.5h1.688v4.5h-1.688zM11.156 7.5h1.688v4.5h-1.688z"/>
-        </svg>
+        <span class="icon-mask" style="--icon: url('{{ url_for('static', filename='vendor/icons/social/twitch.svg') }}'); width:18px; height:18px;"></span>
         Войти через Twitch
       </a>
 
