@@ -86,7 +86,7 @@ def _register_error_handlers(app):
                     db.session.rollback()
                     app.logger.exception("Unhandled server error on %s %s", request.method, request.path)
                 if _wants_json_error():
-                    return jsonify({"error": err_title if status_code != 500 else err_title}), status_code
+                    return jsonify({"error": err_title}), status_code
                 return (
                     render_template(
                         "errors/error.html",

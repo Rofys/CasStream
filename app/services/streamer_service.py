@@ -56,23 +56,34 @@ def update_streamer_appearance(
             slots_skin if slots_skin is not None else current.get("slots_skin"),
         )
 
+    files_to_remove = []
+
     if reset_avatar:
-        remove_uploaded_image(streamer.custom_avatar_url)
+        if streamer.custom_avatar_url:
+            files_to_remove.append(streamer.custom_avatar_url)
         streamer.custom_avatar_url = None
     elif new_avatar_url:
         old_url = streamer.custom_avatar_url
         streamer.custom_avatar_url = new_avatar_url
         if old_url and old_url != new_avatar_url:
-            remove_uploaded_image(old_url)
+            files_to_remove.append(old_url)
 
     if remove_banner:
-        remove_uploaded_image(streamer.banner_url)
+        if streamer.banner_url:
+            files_to_remove.append(streamer.banner_url)
         streamer.banner_url = None
     elif new_banner_url:
         old_banner = streamer.banner_url
         streamer.banner_url = new_banner_url
         if old_banner and old_banner != new_banner_url:
-            remove_uploaded_image(old_banner)
+            files_to_remove.append(old_banner)
 
-    db.session.commit()
+    try:
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        raise
+
+    for old_file in files_to_remove:
+        remove_uploaded_image(old_file)
     return streamer

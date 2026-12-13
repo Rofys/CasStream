@@ -25,6 +25,21 @@ class CaseAccessError(PermissionError):
     pass
 
 
+ALLOWED_RARITIES = {"common", "rare", "epic", "legendary"}
+
+
+def _parse_positive_int(value, field_label):
+    if isinstance(value, bool):
+        raise CaseError(f"{field_label} должно быть целым числом")
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError):
+        raise CaseError(f"{field_label} должно быть числом")
+    if parsed <= 0:
+        raise CaseError(f"{field_label} должно быть положительным")
+    return parsed
+
+
 def _utcnow():
     return datetime.now(timezone.utc)
 
@@ -37,15 +52,13 @@ def _get_streamer_case(streamer, case_id):
 
 
 def create_case(streamer, title, price, description="", image_url="", is_active=False):
-    try:
-        price = int(price)
-    except (TypeError, ValueError):
-        raise CaseError("Цена должна быть числом")
-    if price <= 0:
-        raise CaseError("Цена должна быть положительной")
+    clean_title = (title or "").strip()
+    if not clean_title:
+        raise CaseError("Название кейса обязательно")
+    price = _parse_positive_int(price, "Значение цены")
     case = Case(
         streamer_id=streamer.id,
-        title=title,
+        title=clean_title[:255],
         description=description,
         image_url=image_url,
         price=price,
@@ -68,15 +81,12 @@ def update_case(
 ):
     case = _get_streamer_case(streamer, case_id)
     if title is not None:
-        case.title = title
+        clean_title = (title or "").strip()
+        if not clean_title:
+            raise CaseError("Название кейса обязательно")
+        case.title = clean_title[:255]
     if price is not None:
-        try:
-            price = int(price)
-        except (TypeError, ValueError):
-            raise CaseError("Цена должна быть числом")
-        if price <= 0:
-            raise CaseError("Цена должна быть положительной")
-        case.price = price
+        case.price = _parse_positive_int(price, "Значение цены")
     if description is not None:
         case.description = description
     if image_url is not None:
@@ -145,26 +155,24 @@ def delete_case(streamer, case_id, actor_user=None):
 
 def add_case_item(streamer, case_id, title, rarity, item_type, weight, description="", currency_amount=None):
     case = _get_streamer_case(streamer, case_id)
-    try:
-        weight = int(weight)
-    except (TypeError, ValueError):
-        raise CaseError("Вес должен быть числом")
-    if weight <= 0:
-        raise CaseError("Вес должен быть положительным")
+    clean_title = (title or "").strip()
+    if not clean_title:
+        raise CaseError("Название предмета обязательно")
+    clean_rarity = (rarity or "").strip().lower()
+    if clean_rarity not in ALLOWED_RARITIES:
+        raise CaseError("Неверная редкость предмета")
+    weight = _parse_positive_int(weight, "Значение веса")
     if item_type not in ("prize", "currency"):
         raise CaseError("Неверный тип предмета")
     if item_type == "currency":
-        try:
-            currency_amount = int(currency_amount)
-        except (TypeError, ValueError):
-            raise CaseError("Сумма валюты должна быть числом")
-        if currency_amount is None or currency_amount <= 0:
-            raise CaseError("Сумма валюты должна быть положительной")
+        currency_amount = _parse_positive_int(currency_amount, "Сумма валюты")
+    else:
+        currency_amount = None
     item = CaseItem(
         case_id=case.id,
-        title=title,
+        title=clean_title[:255],
         description=description,
-        rarity=rarity,
+        rarity=clean_rarity,
         item_type=item_type,
         currency_amount=currency_amount,
         weight=weight,
@@ -179,12 +187,7 @@ def add_item_from_template(streamer, case_id, template_id, weight=10):
     template = db.session.get(PrizeTemplate, template_id)
     if template is None:
         raise CaseError("Шаблон не найден")
-    try:
-        weight = int(weight)
-    except (TypeError, ValueError):
-        raise CaseError("Вес должен быть числом")
-    if weight <= 0:
-        raise CaseError("Вес должен быть положительным")
+    weight = _parse_positive_int(weight, "Значение веса")
     item = CaseItem(
         case_id=case.id,
         title=template.title,
@@ -207,12 +210,7 @@ def update_case_item_weight(streamer, item_id, new_weight):
     case = db.session.get(Case, item.case_id)
     if case is None or case.streamer_id != streamer.id:
         raise CaseAccessError("Нет доступа к предмету")
-    try:
-        new_weight = int(new_weight)
-    except (TypeError, ValueError):
-        raise CaseError("Вес должен быть числом")
-    if new_weight <= 0:
-        raise CaseError("Вес должен быть положительным")
+    new_weight = _parse_positive_int(new_weight, "Значение веса")
     item.weight = new_weight
     db.session.commit()
     return item
@@ -303,6 +301,7 @@ def open_case(user_id, streamer_id, case_id):
                 case_item_id=chosen.id,
                 item_title_snapshot=chosen.title,
                 item_rarity_snapshot=chosen.rarity,
+                case_price_snapshot=case.price,
                 status="in_inventory",
             )
             db.session.add(inv)
@@ -380,8 +379,10 @@ def activate_prize(user_id, inventory_id, user_comment=""):
 def _can_manage_streamer(actor_user, streamer_id):
     if actor_user.global_role == "admin":
         return True
-    streamer = Streamer.query.filter_by(id=streamer_id).first()
-    if streamer is not None and streamer.user_id == actor_user.id:
+    streamer = Streamer.query.filter_by(id=streamer_id, is_active=True).first()
+    if streamer is None:
+        return False
+    if streamer.user_id == actor_user.id:
         return True
     mod = ChannelModerator.query.filter_by(streamer_id=streamer_id, user_id=actor_user.id).first()
     return mod is not None
@@ -421,31 +422,40 @@ def process_redemption(actor_user, request_id, action, processor_comment="", ref
             req.status = "rejected"
             if inv is not None:
                 inv.status = "rejected"
+            refund_amount = 0
             if refund:
-                case_price = 0
-                if inv is not None and inv.case_item_id is not None:
+                if inv is not None and inv.case_price_snapshot is not None:
+                    refund_amount = inv.case_price_snapshot or 0
+                elif inv is not None and inv.case_item_id is not None:
                     case_item = db.session.get(CaseItem, inv.case_item_id)
                     if case_item is not None:
                         case = db.session.get(Case, case_item.case_id)
                         if case is not None:
-                            case_price = case.price or 0
-                if case_price > 0:
+                            refund_amount = case.price or 0
+                if refund_amount > 0:
                     change_balance(
                         req.user_id,
                         req.streamer_id,
-                        case_price,
+                        refund_amount,
                         "prize_refund",
                         actor_id=actor_user.id,
                         reason=processor_comment,
                         commit=False,
                     )
-                req.refunded = True
+                    req.refunded = True
+                else:
+                    req.refunded = False
 
         db.session.add(AuditLog(
             actor_id=actor_user.id,
             streamer_id=req.streamer_id,
             action="redemption_processed",
-            details_json={"request_id": req.id, "action": action, "refund": bool(refund)},
+            details_json={
+                "request_id": req.id,
+                "action": action,
+                "refund": bool(req.refunded),
+                "refund_amount": refund_amount if (action == "reject" and req.refunded) else 0,
+            },
         ))
         db.session.commit()
         return req

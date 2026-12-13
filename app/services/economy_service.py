@@ -1,4 +1,5 @@
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import joinedload
 
 from app import db
 from app.models import Wallet, Transaction, Streamer, Currency
@@ -35,7 +36,11 @@ def change_balance(
     metadata=None,
     commit=True,
 ):
-    if not isinstance(amount, int) or isinstance(amount, bool):
+    if isinstance(amount, bool):
+        raise ValueError("Сумма должна быть целым числом")
+    if not isinstance(amount, int):
+        if isinstance(amount, float) and not amount.is_integer():
+            raise ValueError("Сумма должна быть целым числом")
         try:
             amount = int(amount)
         except (TypeError, ValueError):
@@ -82,15 +87,17 @@ def change_balance(
 
 
 def get_user_wallets(user_id):
-    wallets = Wallet.query.filter_by(user_id=user_id).all()
+    wallets = (
+        Wallet.query.options(
+            joinedload(Wallet.streamer).joinedload(Streamer.currency)
+        )
+        .filter_by(user_id=user_id)
+        .all()
+    )
     result = []
     for wallet in wallets:
-        streamer = db.session.get(Streamer, wallet.streamer_id)
-        currency = None
-        if streamer is not None and getattr(streamer, "currency", None) is not None:
-            currency = streamer.currency
-        elif streamer is not None:
-            currency = Currency.query.filter_by(streamer_id=streamer.id).first()
+        streamer = wallet.streamer
+        currency = streamer.currency if streamer is not None else None
         result.append({
             "wallet": wallet,
             "streamer": streamer,

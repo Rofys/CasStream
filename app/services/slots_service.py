@@ -98,6 +98,8 @@ def _payouts(cfg):
 
 
 def spin(user_id, streamer_id, bet_amount):
+    if isinstance(bet_amount, bool):
+        raise InvalidBetError("Ставка должна быть целым числом")
     try:
         bet = int(bet_amount)
     except (TypeError, ValueError):

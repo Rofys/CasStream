@@ -1,3 +1,4 @@
+import hmac
 import secrets
 from urllib.parse import urlparse
 
@@ -89,6 +90,7 @@ def dev_login(role):
     if user is None:
         flash("Dev-вход недоступен", "error")
         return redirect(url_for("auth.login"))
+    session.clear()
     login_user(user)
     flash(f"Вы вошли как {user.display_name or user.username}", "success")
     return redirect(_safe_next_url(request.args.get("next")))
@@ -136,7 +138,7 @@ def twitch_callback_route():
     oauth_mode = session.pop("twitch_oauth_mode", "login")
     oauth_next = session.pop("twitch_oauth_next", None)
     req_state = request.args.get("state")
-    if not expected_state or req_state != expected_state:
+    if not expected_state or not req_state or not hmac.compare_digest(str(req_state), str(expected_state)):
         flash("Ошибка проверки OAuth state", "error")
         return redirect(url_for("auth.login"))
 
@@ -179,6 +181,7 @@ def twitch_callback_route():
         flash("Аккаунт заблокирован", "error")
         return redirect(url_for("auth.login"))
 
+    session.clear()
     login_user(user)
     if connect_mode:
         streamer = Streamer.query.filter_by(user_id=user.id, is_active=True).first()
@@ -211,7 +214,7 @@ def twitch_callback_route():
     return redirect(_safe_next_url(oauth_next or request.args.get("next")))
 
 
-@auth_bp.route("/logout")
+@auth_bp.route("/logout", methods=["POST"])
 def logout():
     logout_user()
     flash("Вы вышли из системы", "info")

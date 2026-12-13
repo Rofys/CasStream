@@ -303,3 +303,49 @@ flask db upgrade
    - Все прод-инструкции (VPS Docker + PostgreSQL + Nginx + Certbot, облегчённый режим SQLite и скрипт миграции `deploy/migrate_sqlite_to_postgres.py`) собраны в `DEPLOY.md`.
    - Актуальная база автотестов: **96 passed** (`.venv/bin/python -m pytest -q`).
 
+---
+
+## 6. Обновление для Frontend-разработчика: Исправления по итогам код-ревью (безопасность, `POST /auth/logout`, возврат кейсов и кабинет)
+
+В рамках код-ревью усилены безопасность, валидация, транзакционность и синхронизация миграций БД. Ниже — изменения, которые напрямую касаются вёрстки, шаблонов и JS.
+
+### Миграция БД (обязательно выполнить `flask db upgrade`)
+- Добавлена миграция `migrations/versions/f6c3d8e1a209_add_case_price_snapshot_fk_and_indexes.py` (поверх `e5b2c9a4d112`):
+  - добавлено поле `user_inventory.case_price_snapshot` (снимок цены кейса на момент открытия);
+  - синхронизирован `FK user_inventory.case_item_id -> case_items.id (ON DELETE SET NULL)`;
+  - добавлен `UniqueConstraint` на `twitch_reward_mappings(streamer_id, twitch_reward_id)` и недостающие индексы БД.
+
+### Важные изменения контрактов (что нужно учитывать при вёрстке и редизайне)
+1. **Выход из аккаунта теперь только через `POST /auth/logout` + CSRF (`app/templates/base.html`):**
+   - `GET /auth/logout` больше **не работает** (возвращает `405 Method Not Allowed`) для защиты от Logout CSRF.
+   - В `base.html` ссылка «Выйти» заменена на форму:
+     ```html
+     <form method="post" action="{{ url_for('auth.logout') }}" style="display:inline;margin:0;">
+       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+       <button type="submit" class="btn btn-ghost btn-sm">Выйти</button>
+     </form>
+     ```
+   - При любом редизайне шапки или мобильного меню **не возвращайте** `<a href="{{ url_for('auth.logout') }}">` — кнопка выхода всегда должна отправлять `POST` с `csrf_token`.
+2. **Права модераторов и деактивированных стримеров:**
+   - Модераторы канала (`ChannelModerator`) больше **не могут** добавлять или удалять других модераторов (`POST /cabinet/moderators/add` и `/cabinet/moderators/<id>/remove` доступны только владельцу канала и `admin`). Не добавляйте блок управления модераторами во вкладку `moderator`.
+   - Если у стримера выставлен `is_active=False`, вкладка `streamer` теперь возвращает `403`, а операции с кейсами/модераторами/наградами заблокированы.
+   - При корректировке баланса со вкладки `moderator` (`POST /cabinet/balance/adjust`) редирект теперь сохраняет параметр `?streamer_id=...`, чтобы модератора нескольких каналов не перебрасывало обратно на первый канал.
+3. **Уведомления о заявках для модераторов нескольких каналов (`app/templates/cabinet/index.html`):**
+   - В контекст `cabinet.index` добавлена переменная `mod_total_pending_count` (суммарное число `pending`-заявок по **всем** активным каналам, где пользователь модератор).
+   - В inline-скрипте polling в `cabinet/index.html` `lastTotal` теперь инициализируется через `mod_total_pending_count` (а не `mod_redemption_requests|length`), что убрало ложные тосты при открытии кабинета. Не меняйте обратно на `mod_redemption_requests|length`.
+4. **Возврат средств при отклонении заявки (`refund=1`):**
+   - Возврат валюты теперь опирается на `UserInventory.case_price_snapshot` (цену, фактически уплаченную зрителем при открытии кейса). Изменение цены кейса или удаление кейса/предмета больше не ломает и не искажает возврат.
+   - Если у старой записи нет ни `case_price_snapshot`, ни связанного кейса, `req.refunded` останется `False` (UI не будет ложно показывать «с возвратом», когда возврат равен `0`).
+5. **Валидация форм и JSON API:**
+   - `POST /api/inventory/<inventory_id>/activate`: поле `comment` должно быть строкой (или `null`/отсутствовать), обрезается до **500 символов**; передача не-строки вернёт `400 {"error": "Комментарий должен быть строкой"}`. На инпутах/textarea комментария стоит проставить `maxlength="500"`.
+   - Конструктор кейсов (`POST /cabinet/cases/create`, `/cases/<id>/items/add`): пустой `title` теперь отклоняется, а `rarity` строго валидируется по списку `common | rare | epic | legendary`.
+   - Настройки игр админа (`/cabinet/games/update`): `min_bet` и `max_bet` должны быть `> 0` и `min_bet <= max_bet`.
+   - Инвайт-коды админа (`/cabinet/invite/create`): `expires_in_days` (если заполнен) должен быть `>= 1`.
+6. **Фронтенд JS (`app.js`, `slots.js`, `blackjack.js`):**
+   - В `app/static/js/app.js` проверка same-origin в `fetch`-обёртке усилена через `new URL(url, window.location.origin).origin === window.location.origin` — CSRF-токен гарантированно не утечёт на protocol-relative (`//...`) или внешние URL.
+   - В `app/static/js/slots.js` и `app/static/js/blackjack.js` статистика сессии (`renderSessionStats`, `renderBjStats`) переведена с `innerHTML` на безопасные DOM-узлы (`textContent`), а fallback-символ в `slots.js` экранируется через `escapeHtml()`. При доработке виджетов придерживайтесь этого же правила.
+   - В `app/templates/cabinet/index.html` и `app/routes/cabinet.py` всё ещё остаётся технический долг на будущее: разбить монолитный шаблон (1324 строки) на partials по вкладкам и добавить пагинацию для таблиц пользователей/инвайтов в админке.
+7. **Тесты:**
+   - Добавлен `pytest.ini` (`pythonpath = .`), поэтому теперь работает короткий запуск `.venv/bin/pytest -q` (без `python -m`).
+   - Актуальная база автотестов: **108 passed** (включая новый набор `tests/test_code_review_fixes.py`).
+

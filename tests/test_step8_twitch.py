@@ -166,7 +166,7 @@ def test_reward_mapping_crud_and_rbac(client, app):
     assert r_forbidden.status_code == 403
 
     # Streamer saves, toggles, and deletes mapping
-    client.get("/auth/logout")
+    client.post("/auth/logout")
     client.get("/auth/dev/streamer")
     r_save = client.post("/cabinet/twitch/rewards/save", data={
         "twitch_reward_id": "rew-1",
@@ -543,7 +543,7 @@ def test_reward_isolation_and_admin_ban_audit(client, app):
         assert still.is_active is True
 
     # Admin ban toggle writes AuditLog cleanly
-    client.get("/auth/logout")
+    client.post("/auth/logout")
     client.get("/auth/dev/admin")
     r_ban = client.post(f"/cabinet/users/{target_id}/ban", data={"tab": "admin"})
     assert r_ban.status_code == 302

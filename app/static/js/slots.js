@@ -23,9 +23,20 @@ document.addEventListener("DOMContentLoaded", function () {
 
   function renderSessionStats() {
     if (!statsEl) return;
-    const cls = sessionStats.net > 0 ? "session-net-pos" : (sessionStats.net < 0 ? "session-net-neg" : "");
-    const sign = sessionStats.net > 0 ? "+" : "";
-    statsEl.innerHTML = 'Спинов: <strong>' + sessionStats.spins + '</strong> • Итог: <span class="' + cls + '">' + sign + sessionStats.net + "</span>";
+    const spins = Number(sessionStats.spins) || 0;
+    const net = Number(sessionStats.net) || 0;
+    const cls = net > 0 ? "session-net-pos" : (net < 0 ? "session-net-neg" : "");
+    const sign = net > 0 ? "+" : "";
+    statsEl.textContent = "";
+    statsEl.appendChild(document.createTextNode("Спинов: "));
+    const spinsStrong = document.createElement("strong");
+    spinsStrong.textContent = String(spins);
+    statsEl.appendChild(spinsStrong);
+    statsEl.appendChild(document.createTextNode(" • Итог: "));
+    const netSpan = document.createElement("span");
+    if (cls) netSpan.className = cls;
+    netSpan.textContent = sign + String(net);
+    statsEl.appendChild(netSpan);
   }
   renderSessionStats();
 
@@ -67,9 +78,18 @@ document.addEventListener("DOMContentLoaded", function () {
     "?": '<svg class="slot-symbol-svg" viewBox="0 0 64 64" fill="none"><rect x="12" y="12" width="40" height="40" rx="6" fill="#dcd6c8" stroke="#0d0c18" stroke-width="3"/><text x="32" y="42" text-anchor="middle" fill="#2c255e" font-size="30" font-weight="900" font-family="serif">7</text></svg>'
   };
 
+  function escapeHtml(str) {
+    return String(str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
   function getSymbolHtml(sym) {
     const map = isRetroSkin ? RETRO_SYMBOL_SVG : SYMBOL_SVG;
-    return map[sym] || ('<span style="font-size:32px">' + sym + "</span>");
+    return map[sym] || ('<span style="font-size:32px">' + escapeHtml(sym) + "</span>");
   }
 
   // Hydrate paytable icons

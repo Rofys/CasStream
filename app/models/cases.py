@@ -55,6 +55,7 @@ class CaseItem(db.Model):
 
     __table_args__ = (
         CheckConstraint("weight > 0", name="ck_case_item_weight_positive"),
+        Index("ix_case_items_case_id", "case_id"),
     )
 
 
@@ -73,6 +74,7 @@ class UserInventory(db.Model):
     )
     item_title_snapshot: Mapped[str] = mapped_column(String(255), nullable=False)
     item_rarity_snapshot: Mapped[str] = mapped_column(String(20), nullable=False)
+    case_price_snapshot: Mapped[int | None] = mapped_column(Integer, nullable=True)
     status: Mapped[str] = mapped_column(String(20), default="in_inventory", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
@@ -84,6 +86,7 @@ class RedemptionRequest(db.Model):
     __table_args__ = (
         UniqueConstraint("inventory_id", name="uq_redemption_inventory"),
         Index("ix_redemption_requests_streamer_status", "streamer_id", "status"),
+        Index("ix_redemption_requests_user_id", "user_id"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)

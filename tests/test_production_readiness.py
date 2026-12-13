@@ -146,7 +146,7 @@ def test_open_redirect_protection_and_logout_clears_session(client):
         sess["twitch_fetched_rewards"] = [{"id": "1", "title": "Reward", "cost": 100}]
         sess["custom_key"] = "stale"
 
-    client.get("/auth/logout")
+    client.post("/auth/logout")
     with client.session_transaction() as sess:
         assert "user_id" not in sess
         assert "twitch_fetched_rewards" not in sess
@@ -430,7 +430,7 @@ def test_delete_case_owner_isolation_and_inventory_preservation(client, app):
         assert db.session.get(Case, case_id) is not None
 
     # Owner deletes the case cleanly; items are deleted, inventory snapshot preserved, audit logged
-    client.get("/auth/logout")
+    client.post("/auth/logout")
     client.get("/auth/dev/streamer2")
     r_own = client.post(f"/cabinet/cases/{case_id}/delete")
     assert r_own.status_code == 302
@@ -463,7 +463,7 @@ def test_update_case_price_validation_and_isolation(client, app):
         assert db.session.get(Case, case_id).price == orig_price
 
     # Owner cannot set invalid prices
-    client.get("/auth/logout")
+    client.post("/auth/logout")
     client.get("/auth/dev/streamer2")
     for bad in ("0", "-50", "abc"):
         r_bad = client.post(f"/cabinet/cases/{case_id}/price", data={"price": bad})

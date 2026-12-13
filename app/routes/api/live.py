@@ -39,12 +39,22 @@ def overlay_events(slug):
 @login_required
 def pending_redemptions_summary():
     user = get_current_user()
-    streamer = Streamer.query.filter_by(user_id=user.id).first()
+    streamer = Streamer.query.filter_by(user_id=user.id, is_active=True).first()
 
-    mod_streamer_ids = [
+    raw_mod_ids = [
         row.streamer_id
         for row in ChannelModerator.query.filter_by(user_id=user.id).all()
     ]
+    mod_streamer_ids = (
+        [
+            row[0]
+            for row in Streamer.query.with_entities(Streamer.id)
+            .filter(Streamer.id.in_(raw_mod_ids), Streamer.is_active.is_(True))
+            .all()
+        ]
+        if raw_mod_ids
+        else []
+    )
 
     streamer_pending = []
     if streamer is not None:

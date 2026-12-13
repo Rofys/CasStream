@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import String, Boolean, DateTime, ForeignKey, BigInteger, Integer, Text, JSON
-from sqlalchemy.orm import Mapped, mapped_column, relationship, relationship
+from sqlalchemy import String, Boolean, DateTime, ForeignKey, Integer, Text
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app import db
 

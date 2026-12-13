@@ -254,7 +254,7 @@ def test_slots_win_chance_100_end_to_end(client, app):
             streamer.is_active = True
         db.session.commit()
         change_balance(viewer.id, streamer.id, 500, "manual_adjust", reason="fund")
-    client.get("/auth/logout")
+    client.post("/auth/logout")
     client.get("/auth/dev/viewer")
     before = None
     with app.app_context():

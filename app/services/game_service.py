@@ -7,9 +7,21 @@ def update_game_config(admin_user, game_key, is_enabled, min_bet, max_bet, win_c
     cfg = GameConfig.query.filter_by(game_key=game_key).first()
     if cfg is None:
         raise ValueError("Конфигурация игры не найдена")
+    if isinstance(min_bet, bool) or isinstance(max_bet, bool):
+        raise ValueError("Ставки должны быть целыми числами")
+    try:
+        min_bet_val = int(min_bet)
+        max_bet_val = int(max_bet)
+    except (TypeError, ValueError):
+        raise ValueError("Ставки должны быть целыми числами")
+    if min_bet_val <= 0 or max_bet_val <= 0:
+        raise ValueError("Минимальная и максимальная ставки должны быть положительными")
+    if min_bet_val > max_bet_val:
+        raise ValueError("Минимальная ставка не может превышать максимальную")
+
     cfg.is_enabled = bool(is_enabled)
-    cfg.min_bet = int(min_bet)
-    cfg.max_bet = int(max_bet)
+    cfg.min_bet = min_bet_val
+    cfg.max_bet = max_bet_val
     if game_key == "slots" and win_chance is not None:
         try:
             wc = int(win_chance)

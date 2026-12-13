@@ -11,7 +11,7 @@ def test_dev_login_and_logout(client):
     assert r.status_code in (302, 303)
     r = client.get("/cabinet")
     assert r.status_code == 200
-    r = client.get("/auth/logout")
+    r = client.post("/auth/logout")
     assert r.status_code in (302, 303)
     r = client.get("/cabinet")
     assert r.status_code in (302, 303)
@@ -48,7 +48,7 @@ def test_redeem_invite_success(client, app):
     with app.app_context():
         code = InviteCode.query.first().code
 
-    client.get("/auth/logout")
+    client.post("/auth/logout")
     client.get("/auth/dev/viewer")
     r = client.post("/cabinet", data={"code": code})
     assert r.status_code in (302, 303)

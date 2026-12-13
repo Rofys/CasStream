@@ -38,7 +38,15 @@ def open_case_route(slug, case_id):
 def activate_prize_route(inventory_id):
     user = get_current_user()
     data = request.get_json(silent=True) or {}
-    comment = data.get("comment", "")
+    if not isinstance(data, dict):
+        return jsonify({"error": "Некорректный формат запроса"}), 400
+    raw_comment = data.get("comment")
+    if raw_comment is None:
+        comment = ""
+    elif not isinstance(raw_comment, str):
+        return jsonify({"error": "Комментарий должен быть строкой"}), 400
+    else:
+        comment = raw_comment.strip()[:500]
     try:
         redemption = activate_prize(user.id, inventory_id, comment)
     except CaseAccessError as exc:

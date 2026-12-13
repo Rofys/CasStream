@@ -72,7 +72,10 @@
                 <span class="badge badge-admin">admin</span>
               {% endif %}
             </div>
-            <a class="btn btn-ghost btn-sm" href="{{ url_for('auth.logout') }}">Выйти</a>
+            <form method="post" action="{{ url_for('auth.logout') }}" style="display:inline;margin:0;">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button type="submit" class="btn btn-ghost btn-sm">Выйти</button>
+            </form>
           {% else %}
             <a class="btn btn-primary btn-sm" href="{{ url_for('auth.login') }}">Войти</a>
           {% endif %}

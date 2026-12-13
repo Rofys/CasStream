@@ -81,19 +81,33 @@ def _prune_attempts(bucket, now):
     return [ts for ts in bucket if ts > cutoff]
 
 
+def _gc_attempt_store(store, now):
+    if len(store) > 512:
+        stale_keys = [k for k, vals in store.items() if not _prune_attempts(vals, now)]
+        for k in stale_keys:
+            store.pop(k, None)
+
+
 def is_admin_login_rate_limited(remote_ip, username=""):
     now = time.monotonic()
     ip_key = f"ip:{remote_ip or 'unknown'}"
     user_ip_key = f"uip:{remote_ip or 'unknown'}:{(username or '').strip().lower()}"
     with _ADMIN_LOGIN_LOCK:
         store = current_app.extensions.setdefault("admin_login_attempts", {})
+        _gc_attempt_store(store, now)
         ip_attempts = _prune_attempts(store.get(ip_key, []), now)
-        store[ip_key] = ip_attempts
+        if ip_attempts:
+            store[ip_key] = ip_attempts
+        else:
+            store.pop(ip_key, None)
         if len(ip_attempts) >= _ADMIN_MAX_ATTEMPTS_PER_IP:
             return True
         if username:
             uip_attempts = _prune_attempts(store.get(user_ip_key, []), now)
-            store[user_ip_key] = uip_attempts
+            if uip_attempts:
+                store[user_ip_key] = uip_attempts
+            else:
+                store.pop(user_ip_key, None)
             if len(uip_attempts) >= _ADMIN_MAX_ATTEMPTS_PER_USER_IP:
                 return True
     return False
@@ -105,6 +119,7 @@ def record_admin_login_failure(remote_ip, username=""):
     user_ip_key = f"uip:{remote_ip or 'unknown'}:{(username or '').strip().lower()}"
     with _ADMIN_LOGIN_LOCK:
         store = current_app.extensions.setdefault("admin_login_attempts", {})
+        _gc_attempt_store(store, now)
         ip_attempts = _prune_attempts(store.get(ip_key, []), now)
         ip_attempts.append(now)
         store[ip_key] = ip_attempts

@@ -98,14 +98,28 @@ def run_migrations_online():
     connectable = get_engine()
 
     with connectable.connect() as connection:
-        context.configure(
-            connection=connection,
-            target_metadata=get_metadata(),
-            **conf_args
-        )
+        is_sqlite = connection.dialect.name == "sqlite"
+        if is_sqlite:
+            # Execute PRAGMA directly on the DBAPI connection so we neither
+            # trigger SQLAlchemy 2.0 autobegin nor execute it inside an open
+            # transaction (SQLite silently ignores PRAGMA foreign_keys inside tx).
+            cur = connection.connection.dbapi_connection.cursor()
+            cur.execute("PRAGMA foreign_keys=OFF")
+            cur.close()
+        try:
+            context.configure(
+                connection=connection,
+                target_metadata=get_metadata(),
+                **conf_args
+            )
 
-        with context.begin_transaction():
-            context.run_migrations()
+            with context.begin_transaction():
+                context.run_migrations()
+        finally:
+            if is_sqlite:
+                cur = connection.connection.dbapi_connection.cursor()
+                cur.execute("PRAGMA foreign_keys=ON")
+                cur.close()
 
 
 if context.is_offline_mode():

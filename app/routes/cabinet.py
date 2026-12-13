@@ -19,13 +19,15 @@ from app.services.case_service import (
     update_case_item_weight,
 )
 from app.services.auth_service import get_current_user
-from app.services.economy_service import get_user_wallets, get_wallet_transactions
+from app.services.economy_service import InsufficientFundsError, get_user_wallets, get_wallet_transactions
 from app.services.invite_service import InviteError, create_invite, redeem_invite
 from app.services.streamer_service import update_streamer_appearance, update_streamer_profile
 from app.utils.audit_format import ACTION_META, format_audit_entries
 from app.utils.themes import SLOTS_SKINS, THEME_PRESETS, build_streamer_theme
 from app.utils.uploads import UploadValidationError, remove_uploaded_image, save_streamer_image
 from app.services.moderation_service import (
+    ModerationAccessError,
+    ModerationError,
     add_moderator,
     remove_moderator,
     manual_adjust_balance,
@@ -34,6 +36,7 @@ from app.services.moderation_service import (
 from app.services.game_service import update_game_config
 from app.services.twitch_service import (
     DEFAULT_TOPUP_REWARDS,
+    TwitchError,
     create_channel_custom_reward,
     create_eventsub_subscription,
     delete_reward_mapping,
@@ -54,14 +57,14 @@ cabinet_bp = Blueprint("cabinet", __name__, url_prefix="/cabinet")
 @login_required
 def index():
     user = get_current_user()
-    streamer = Streamer.query.filter_by(user_id=user.id).first()
+    streamer = Streamer.query.filter_by(user_id=user.id, is_active=True).first()
 
     tab = (request.args.get("tab") or request.form.get("tab") or "viewer").strip()
     mod_rows = ChannelModerator.query.filter_by(user_id=user.id).all()
     mod_streamer_ids = [m.streamer_id for m in mod_rows]
     moderator_streamers = (
         Streamer.query.options(joinedload(Streamer.user))
-        .filter(Streamer.id.in_(mod_streamer_ids))
+        .filter(Streamer.id.in_(mod_streamer_ids), Streamer.is_active.is_(True))
         .order_by(Streamer.slug.asc())
         .all()
         if mod_streamer_ids
@@ -219,6 +222,13 @@ def index():
 
     mod_redemption_requests = []
     mod_redemption_archive = []
+    mod_total_pending_count = 0
+    if moderator_streamers:
+        active_mod_ids = [st.id for st in moderator_streamers]
+        mod_total_pending_count = RedemptionRequest.query.filter(
+            RedemptionRequest.streamer_id.in_(active_mod_ids),
+            RedemptionRequest.status == "pending",
+        ).count()
     if selected_mod_streamer is not None:
         mod_redemption_requests = (
             RedemptionRequest.query.options(joinedload(RedemptionRequest.inventory_item))
@@ -327,6 +337,7 @@ def index():
         selected_mod_streamer=selected_mod_streamer,
         mod_redemption_requests=mod_redemption_requests,
         mod_redemption_archive=mod_redemption_archive,
+        mod_total_pending_count=mod_total_pending_count,
         moderators=moderators,
         audit_logs=audit_logs,
         audit_entries=audit_entries,
@@ -440,7 +451,7 @@ def update_appearance_route():
 @login_required
 def create_case_route():
     user = get_current_user()
-    streamer = Streamer.query.filter_by(user_id=user.id).first()
+    streamer = Streamer.query.filter_by(user_id=user.id, is_active=True).first()
     if streamer is None:
         flash("Только стример может создавать кейсы", "error")
         return redirect(url_for("cabinet.index", tab="streamer"))
@@ -449,8 +460,11 @@ def create_case_route():
     description = (request.form.get("description") or "").strip()
     try:
         create_case(streamer, title, price, description=description, is_active=False)
-    except Exception as exc:
+    except (CaseError, CaseAccessError) as exc:
         flash(str(exc), "error")
+    except Exception:
+        current_app.logger.exception("Unexpected error creating case")
+        flash("Не удалось создать кейс", "error")
     else:
         flash("Кейс создан", "success")
     return redirect(url_for("cabinet.index", tab="streamer"))
@@ -460,14 +474,17 @@ def create_case_route():
 @login_required
 def toggle_case_route(case_id):
     user = get_current_user()
-    streamer = Streamer.query.filter_by(user_id=user.id).first()
+    streamer = Streamer.query.filter_by(user_id=user.id, is_active=True).first()
     if streamer is None:
         flash("Нет доступа", "error")
         return redirect(url_for("cabinet.index", tab="streamer"))
     try:
         toggle_case(streamer, case_id)
-    except Exception as exc:
+    except (CaseError, CaseAccessError) as exc:
         flash(str(exc), "error")
+    except Exception:
+        current_app.logger.exception("Unexpected error toggling case %s", case_id)
+        flash("Не удалось изменить статус кейса", "error")
     else:
         flash("Статус кейса изменён", "success")
     return redirect(url_for("cabinet.index", tab="streamer"))
@@ -478,7 +495,7 @@ def toggle_case_route(case_id):
 @login_required
 def update_case_price_route(case_id):
     user = get_current_user()
-    streamer = Streamer.query.filter_by(user_id=user.id).first()
+    streamer = Streamer.query.filter_by(user_id=user.id, is_active=True).first()
     if streamer is None:
         flash("Нет доступа", "error")
         return redirect(url_for("cabinet.index", tab="streamer"))
@@ -499,7 +516,7 @@ def update_case_price_route(case_id):
 @login_required
 def delete_case_route(case_id):
     user = get_current_user()
-    streamer = Streamer.query.filter_by(user_id=user.id).first()
+    streamer = Streamer.query.filter_by(user_id=user.id, is_active=True).first()
     if streamer is None:
         flash("Нет доступа", "error")
         return redirect(url_for("cabinet.index", tab="streamer"))
@@ -519,7 +536,7 @@ def delete_case_route(case_id):
 @login_required
 def add_case_item_route(case_id):
     user = get_current_user()
-    streamer = Streamer.query.filter_by(user_id=user.id).first()
+    streamer = Streamer.query.filter_by(user_id=user.id, is_active=True).first()
     if streamer is None:
         flash("Нет доступа", "error")
         return redirect(url_for("cabinet.index", tab="streamer"))
@@ -531,8 +548,11 @@ def add_case_item_route(case_id):
     currency_amount = request.form.get("currency_amount")
     try:
         add_case_item(streamer, case_id, title, rarity, item_type, weight, description=description, currency_amount=currency_amount)
-    except Exception as exc:
+    except (CaseError, CaseAccessError) as exc:
         flash(str(exc), "error")
+    except Exception:
+        current_app.logger.exception("Unexpected error adding case item to case %s", case_id)
+        flash("Не удалось добавить предмет", "error")
     else:
         flash("Предмет добавлен", "success")
     return redirect(url_for("cabinet.index", tab="streamer"))
@@ -542,7 +562,7 @@ def add_case_item_route(case_id):
 @login_required
 def add_case_item_from_template_route(case_id):
     user = get_current_user()
-    streamer = Streamer.query.filter_by(user_id=user.id).first()
+    streamer = Streamer.query.filter_by(user_id=user.id, is_active=True).first()
     if streamer is None:
         flash("Нет доступа", "error")
         return redirect(url_for("cabinet.index", tab="streamer"))
@@ -550,8 +570,11 @@ def add_case_item_from_template_route(case_id):
     weight = request.form.get("weight")
     try:
         add_item_from_template(streamer, case_id, template_id, weight=weight)
-    except Exception as exc:
+    except (CaseError, CaseAccessError) as exc:
         flash(str(exc), "error")
+    except Exception:
+        current_app.logger.exception("Unexpected error adding template item to case %s", case_id)
+        flash("Не удалось добавить предмет из шаблона", "error")
     else:
         flash("Предмет из шаблона добавлен", "success")
     return redirect(url_for("cabinet.index", tab="streamer"))
@@ -561,7 +584,7 @@ def add_case_item_from_template_route(case_id):
 @login_required
 def delete_case_item_route(item_id):
     user = get_current_user()
-    streamer = Streamer.query.filter_by(user_id=user.id).first()
+    streamer = Streamer.query.filter_by(user_id=user.id, is_active=True).first()
     if streamer is None:
         flash("Нет доступа", "error")
         return redirect(url_for("cabinet.index", tab="streamer"))
@@ -586,8 +609,11 @@ def process_redemption_route(request_id):
     refund = request.form.get("refund") == "1"
     try:
         process_redemption(user, request_id, action, processor_comment=processor_comment, refund=refund)
-    except Exception as exc:
+    except (CaseError, CaseAccessError) as exc:
         flash(str(exc), "error")
+    except Exception:
+        current_app.logger.exception("Unexpected error processing redemption %s", request_id)
+        flash("Не удалось обработать заявку", "error")
     else:
         flash("Заявка обработана", "success")
     return redirect(url_for("cabinet.index", tab=request.form.get("tab") or "streamer"))
@@ -601,8 +627,11 @@ def fetch_twitch_rewards_route():
     streamer = Streamer.query.filter_by(user_id=user.id, is_active=True).first()
     try:
         rewards = fetch_channel_custom_rewards(streamer)
-    except Exception as exc:
+    except TwitchError as exc:
         flash(str(exc), "error")
+    except Exception:
+        current_app.logger.exception("Unexpected error fetching Twitch rewards")
+        flash("Не удалось загрузить награды Twitch", "error")
     else:
         compact_rewards = [
             {
@@ -627,8 +656,11 @@ def subscribe_twitch_eventsub_route():
     streamer = Streamer.query.filter_by(user_id=user.id, is_active=True).first()
     try:
         result = create_eventsub_subscription(streamer)
-    except Exception as exc:
+    except TwitchError as exc:
         flash(str(exc), "error")
+    except Exception:
+        current_app.logger.exception("Unexpected error subscribing to EventSub")
+        flash("Не удалось создать подписку EventSub", "error")
     else:
         if result.get("status") == "already_exists":
             flash("Подписка EventSub уже существует", "info")
@@ -656,8 +688,11 @@ def create_twitch_reward_route():
             prompt=prompt,
             actor_user=user,
         )
-    except Exception as exc:
+    except TwitchError as exc:
         flash(str(exc), "error")
+    except Exception:
+        current_app.logger.exception("Unexpected error creating Twitch reward")
+        flash("Не удалось создать награду Twitch", "error")
     else:
         flash(
             f"Награда «{mapping.reward_title}» создана на Twitch ({mapping.twitch_cost} баллов → +{mapping.currency_amount})",
@@ -674,8 +709,11 @@ def create_default_twitch_rewards_route():
     streamer = Streamer.query.filter_by(user_id=user.id, is_active=True).first()
     try:
         res = ensure_default_topup_rewards(streamer, actor_user=user)
-    except Exception as exc:
+    except TwitchError as exc:
         flash(str(exc), "error")
+    except Exception:
+        current_app.logger.exception("Unexpected error creating default Twitch rewards")
+        flash("Не удалось создать базовые награды Twitch", "error")
     else:
         created_cnt = len(res.get("created") or [])
         skipped_cnt = len(res.get("skipped") or [])
@@ -707,8 +745,11 @@ def update_twitch_reward_route(mapping_id):
             reward_title=reward_title,
             actor_user=user,
         )
-    except Exception as exc:
+    except TwitchError as exc:
         flash(str(exc), "error")
+    except Exception:
+        current_app.logger.exception("Unexpected error updating Twitch reward %s", mapping_id)
+        flash("Не удалось обновить номинал награды", "error")
     else:
         flash("Номинал награды обновлён", "success")
     return redirect(url_for("cabinet.index", tab="streamer"))
@@ -743,8 +784,11 @@ def save_twitch_reward_route():
             twitch_cost=twitch_cost,
             actor_user=user,
         )
-    except Exception as exc:
+    except TwitchError as exc:
         flash(str(exc), "error")
+    except Exception:
+        current_app.logger.exception("Unexpected error saving Twitch reward mapping")
+        flash("Не удалось сохранить награду Twitch", "error")
     else:
         flash("Награда Twitch сохранена", "success")
     return redirect(url_for("cabinet.index", tab="streamer"))
@@ -758,8 +802,11 @@ def toggle_twitch_reward_route(mapping_id):
     streamer = Streamer.query.filter_by(user_id=user.id, is_active=True).first()
     try:
         toggle_reward_mapping(streamer, mapping_id, actor_user=user)
-    except Exception as exc:
+    except TwitchError as exc:
         flash(str(exc), "error")
+    except Exception:
+        current_app.logger.exception("Unexpected error toggling Twitch reward %s", mapping_id)
+        flash("Не удалось обновить статус награды", "error")
     else:
         flash("Статус награды обновлён", "success")
     return redirect(url_for("cabinet.index", tab="streamer"))
@@ -773,8 +820,11 @@ def delete_twitch_reward_route(mapping_id):
     streamer = Streamer.query.filter_by(user_id=user.id, is_active=True).first()
     try:
         delete_reward_mapping(streamer, mapping_id, actor_user=user)
-    except Exception as exc:
+    except TwitchError as exc:
         flash(str(exc), "error")
+    except Exception:
+        current_app.logger.exception("Unexpected error deleting Twitch reward %s", mapping_id)
+        flash("Не удалось удалить награду Twitch", "error")
     else:
         flash("Награда Twitch удалена", "success")
     return redirect(url_for("cabinet.index", tab="streamer"))
@@ -814,6 +864,8 @@ def create_invite_route():
         expires_in_days = int(expires_raw) if expires_raw else None
         if max_uses < 1:
             raise ValueError("Количество использований должно быть не меньше 1")
+        if expires_in_days is not None and expires_in_days < 1:
+            raise ValueError("Срок действия должен быть не меньше 1 дня")
         invite = create_invite(
             user,
             target_twitch_login=target,
@@ -832,12 +884,15 @@ def create_invite_route():
 @streamer_required
 def update_case_item_weight_route(item_id):
     user = get_current_user()
-    streamer = Streamer.query.filter_by(user_id=user.id).first()
+    streamer = Streamer.query.filter_by(user_id=user.id, is_active=True).first()
     new_weight = request.form.get("weight")
     try:
         update_case_item_weight(streamer, item_id, new_weight)
-    except Exception as exc:
+    except (CaseError, CaseAccessError) as exc:
         flash(str(exc), "error")
+    except Exception:
+        current_app.logger.exception("Unexpected error updating case item weight %s", item_id)
+        flash("Не удалось обновить вес предмета", "error")
     else:
         flash("Вес обновлён", "success")
     return redirect(url_for("cabinet.index", tab="streamer"))
@@ -851,15 +906,17 @@ def add_moderator_route():
     tab = request.form.get("tab") or "streamer"
     try:
         if streamer_id:
-            streamer = Streamer.query.filter_by(id=int(streamer_id)).first()
+            streamer = Streamer.query.filter_by(id=int(streamer_id), is_active=True).first()
         else:
-            streamer = Streamer.query.filter_by(user_id=user.id).first()
+            streamer = Streamer.query.filter_by(user_id=user.id, is_active=True).first()
         if streamer is None:
-            raise ValueError("Канал не найден")
-        from app.services.moderation_service import add_moderator
+            raise ModerationError("Канал не найден")
         add_moderator(streamer, target_username, user)
-    except Exception as exc:
+    except (ModerationError, ModerationAccessError, ValueError) as exc:
         flash(str(exc), "error")
+    except Exception:
+        current_app.logger.exception("Unexpected error adding moderator")
+        flash("Не удалось добавить модератора", "error")
     else:
         flash("Модератор добавлен", "success")
     return redirect(url_for("cabinet.index", tab=tab))
@@ -873,15 +930,17 @@ def remove_moderator_route(user_id):
     tab = request.form.get("tab") or "streamer"
     try:
         if streamer_id:
-            streamer = Streamer.query.filter_by(id=int(streamer_id)).first()
+            streamer = Streamer.query.filter_by(id=int(streamer_id), is_active=True).first()
         else:
-            streamer = Streamer.query.filter_by(user_id=user.id).first()
+            streamer = Streamer.query.filter_by(user_id=user.id, is_active=True).first()
         if streamer is None:
-            raise ValueError("Канал не найден")
-        from app.services.moderation_service import remove_moderator
+            raise ModerationError("Канал не найден")
         remove_moderator(streamer, user_id, user)
-    except Exception as exc:
+    except (ModerationError, ModerationAccessError, ValueError) as exc:
         flash(str(exc), "error")
+    except Exception:
+        current_app.logger.exception("Unexpected error removing moderator %s", user_id)
+        flash("Не удалось удалить модератора", "error")
     else:
         flash("Модератор удалён", "success")
     return redirect(url_for("cabinet.index", tab=tab))
@@ -896,17 +955,26 @@ def manual_adjust_balance_route():
     amount = request.form.get("amount")
     reason = (request.form.get("reason") or "").strip()
     tab = request.form.get("tab") or "streamer"
+    redirect_params = {"tab": tab}
+    if tab == "moderator" and streamer_id:
+        redirect_params["streamer_id"] = streamer_id
     try:
         if not streamer_id:
-            st = Streamer.query.filter_by(user_id=user.id).first()
-            streamer_id = st.id if st else None
-        from app.services.moderation_service import manual_adjust_balance
-        manual_adjust_balance(user, int(streamer_id), target_username, amount, reason)
-    except Exception as exc:
+            st = Streamer.query.filter_by(user_id=user.id, is_active=True).first()
+            resolved_streamer_id = st.id if st else None
+        else:
+            resolved_streamer_id = int(streamer_id)
+        if resolved_streamer_id is None:
+            raise ModerationError("Канал не найден")
+        manual_adjust_balance(user, resolved_streamer_id, target_username, amount, reason)
+    except (ModerationError, ModerationAccessError, InsufficientFundsError, ValueError) as exc:
         flash(str(exc), "error")
+    except Exception:
+        current_app.logger.exception("Unexpected error adjusting balance")
+        flash("Не удалось скорректировать баланс", "error")
     else:
         flash("Баланс скорректирован", "success")
-    return redirect(url_for("cabinet.index", tab=tab))
+    return redirect(url_for("cabinet.index", **redirect_params))
 
 
 @cabinet_bp.route("/users/<int:user_id>/ban", methods=["POST"])

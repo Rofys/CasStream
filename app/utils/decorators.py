@@ -67,13 +67,16 @@ def channel_mod_required(view):
         if user.global_role == "admin":
             return view(*args, **kwargs)
 
+        has_channel_param = "streamer_id" in kwargs or "slug" in kwargs
         streamer = None
         if "streamer_id" in kwargs:
             streamer = db.session.get(Streamer, kwargs["streamer_id"])
         elif "slug" in kwargs:
             streamer = Streamer.query.filter_by(slug=kwargs["slug"]).first()
 
-        if streamer is not None:
+        if has_channel_param:
+            if streamer is None or not streamer.is_active:
+                abort(404)
             if streamer.user_id == user.id:
                 return view(*args, **kwargs)
             mod = ChannelModerator.query.filter_by(
@@ -83,8 +86,8 @@ def channel_mod_required(view):
                 return view(*args, **kwargs)
             abort(403)
 
-        # No specific channel in route: allow any streamer/moderator.
-        if Streamer.query.filter_by(user_id=user.id).first() is not None:
+        # No specific channel in route: allow any active streamer/moderator.
+        if Streamer.query.filter_by(user_id=user.id, is_active=True).first() is not None:
             return view(*args, **kwargs)
         if ChannelModerator.query.filter_by(user_id=user.id).first() is not None:
             return view(*args, **kwargs)

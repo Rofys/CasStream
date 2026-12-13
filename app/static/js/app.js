@@ -9,7 +9,17 @@
       const method = (opts.method || "GET").toUpperCase();
       if (!["GET", "HEAD", "OPTIONS", "TRACE"].includes(method)) {
         const url = typeof input === "string" ? input : (input && input.url) || "";
-        const isSameOrigin = !url || url.startsWith("/") || url.startsWith(window.location.origin);
+        let isSameOrigin = false;
+        if (!url) {
+          isSameOrigin = true;
+        } else {
+          try {
+            const resolved = new URL(url, window.location.origin);
+            isSameOrigin = resolved.origin === window.location.origin;
+          } catch (e) {
+            isSameOrigin = false;
+          }
+        }
         if (isSameOrigin) {
           const headers = new Headers(opts.headers || {});
           if (!headers.has("X-CSRFToken")) {

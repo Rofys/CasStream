@@ -265,6 +265,8 @@ def test_obs_overlay_token_and_real_time_alerts(client, app):
 def test_alembic_migrations_upgrade_cleanly(tmp_path, monkeypatch):
     db_file = tmp_path / "mig_test.db"
     env_url = f"sqlite:///{db_file}"
+    monkeypatch.setenv("DATABASE_URL", env_url)
+    monkeypatch.setenv("SECRET_KEY", "test-production-secret-key-at-least-32-chars")
     monkeypatch.setattr("app.config.ProductionConfig.SQLALCHEMY_DATABASE_URI", env_url)
     from flask_migrate import upgrade
 

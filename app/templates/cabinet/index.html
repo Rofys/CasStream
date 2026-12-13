@@ -1285,7 +1285,7 @@
       {% if streamer or moderator_streamers %}
       (function () {
         const badge = document.getElementById("redemptions-tab-badge");
-        let lastTotal = {{ (redemption_requests|length if streamer else 0) + (mod_redemption_requests|length if moderator_streamers else 0) }};
+        let lastTotal = {{ (redemption_requests|length if streamer else 0) + (mod_total_pending_count if moderator_streamers else 0) }};
         const redemptionsUrl = "{{ url_for('cabinet.index', tab='redemptions' if streamer else 'moderator') }}";
 
         async function pollRedemptions() {

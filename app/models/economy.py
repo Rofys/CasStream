@@ -28,6 +28,7 @@ class Wallet(db.Model):
     __table_args__ = (
         UniqueConstraint("user_id", "streamer_id", name="uq_wallet_user_streamer"),
         CheckConstraint("balance >= 0", name="ck_wallet_balance_nonnegative"),
+        Index("ix_wallets_streamer_id", "streamer_id"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)

@@ -103,6 +103,16 @@ def is_blackjack(hand):
     return len(hand or []) == 2 and hand_value(hand) == 21
 
 
+def _lock_wallet(user_id, streamer_id):
+    """Locks the user's channel wallet row first to maintain consistent lock order (Wallet -> BlackjackSession)."""
+    get_or_create_wallet(user_id, streamer_id, commit=False)
+    return (
+        Wallet.query.filter_by(user_id=user_id, streamer_id=streamer_id)
+        .with_for_update()
+        .first()
+    )
+
+
 def _get_active_session(user_id, streamer_id, for_update=False):
     query = BlackjackSession.query.filter_by(
         user_id=user_id, streamer_id=streamer_id, status="active"
@@ -136,7 +146,7 @@ def _serialize(session, reveal=False):
         dealer_visible = [dealer[0]] if dealer else []
     player_val, player_is_soft = hand_details(player)
     dealer_val = hand_value(dealer) if reveal else (hand_value([dealer[0]]) if dealer else 0)
-    wallet = get_or_create_wallet(session.user_id, session.streamer_id)
+    wallet = get_or_create_wallet(session.user_id, session.streamer_id, commit=False)
     return {
         "session_id": session.id,
         "bet_amount": session.bet_amount,
@@ -196,6 +206,8 @@ def get_active_session(user_id, streamer_id):
 
 
 def start_game(user_id, streamer_id, bet_amount):
+    if isinstance(bet_amount, bool):
+        raise InvalidBetError("Ставка должна быть целым числом")
     try:
         bet = int(bet_amount)
     except (TypeError, ValueError):
@@ -211,8 +223,7 @@ def start_game(user_id, streamer_id, bet_amount):
 
     try:
         # Lock the user's channel wallet row first to serialize concurrent start requests.
-        get_or_create_wallet(user_id, streamer_id, commit=False)
-        Wallet.query.filter_by(user_id=user_id, streamer_id=streamer_id).with_for_update().first()
+        _lock_wallet(user_id, streamer_id)
 
         existing = _get_active_session(user_id, streamer_id, for_update=True)
         if existing is not None:
@@ -287,6 +298,7 @@ def start_game(user_id, streamer_id, bet_amount):
 
 def hit(user_id, streamer_id, expected_session_id=None):
     try:
+        _lock_wallet(user_id, streamer_id)
         session = _get_active_session(user_id, streamer_id, for_update=True)
         if session is None:
             raise NoActiveSessionError("Нет активной партии")
@@ -323,6 +335,7 @@ def hit(user_id, streamer_id, expected_session_id=None):
 
 def stand(user_id, streamer_id, expected_session_id=None):
     try:
+        _lock_wallet(user_id, streamer_id)
         session = _get_active_session(user_id, streamer_id, for_update=True)
         if session is None:
             raise NoActiveSessionError("Нет активной партии")
@@ -338,6 +351,7 @@ def stand(user_id, streamer_id, expected_session_id=None):
 
 def double(user_id, streamer_id, expected_session_id=None):
     try:
+        _lock_wallet(user_id, streamer_id)
         session = _get_active_session(user_id, streamer_id, for_update=True)
         if session is None:
             raise NoActiveSessionError("Нет активной партии")

@@ -3,7 +3,7 @@ from sqlalchemy import or_, text
 from sqlalchemy.orm import joinedload
 
 from app import db
-from app.models import Case, Streamer, User, UserInventory, Wallet
+from app.models import Case, CaseItem, Streamer, User, UserInventory, Wallet
 from app.services.alert_service import verify_overlay_token
 from app.services.auth_service import get_current_user
 from app.services.case_service import get_case_items_with_chances
@@ -115,6 +115,7 @@ def index():
             db.session.query(UserInventory, Streamer, User)
             .join(Streamer, UserInventory.streamer_id == Streamer.id)
             .join(User, UserInventory.user_id == User.id)
+            .options(joinedload(Streamer.user))
             .filter(Streamer.is_active.is_(True))
             .order_by(UserInventory.created_at.desc())
             .limit(4)
@@ -238,9 +239,17 @@ def cases_page(slug):
         abort(404)
     user = get_current_user()
     cases = Case.query.filter_by(streamer_id=streamer.id, is_active=True).all()
+    items_by_case = {}
+    if cases:
+        case_ids = [c.id for c in cases]
+        for item in CaseItem.query.filter(CaseItem.case_id.in_(case_ids)).all():
+            items_by_case.setdefault(item.case_id, []).append(item)
     cases_data = []
     for case in cases:
-        items = get_case_items_with_chances(case.id)
+        items = items_by_case.get(case.id, [])
+        total_weight = sum((i.weight or 0) for i in items)
+        for item in items:
+            item.chance_percent = round(item.weight / total_weight * 100, 2) if total_weight > 0 else 0.0
         cases_data.append({"case": case, "case_items": items})
     wallet = None
     currency = streamer.currency

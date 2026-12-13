@@ -27,9 +27,25 @@ document.addEventListener("DOMContentLoaded", function () {
 
   function renderBjStats() {
     if (!bjStatsEl) return;
-    const cls = bjStats.net > 0 ? "session-net-pos" : (bjStats.net < 0 ? "session-net-neg" : "");
-    const sign = bjStats.net > 0 ? "+" : "";
-    bjStatsEl.innerHTML = 'Раздач: <strong>' + bjStats.hands + '</strong> • Побед: <strong>' + bjStats.wins + '</strong> • Итог: <span class="' + cls + '">' + sign + bjStats.net + "</span>";
+    const hands = Number(bjStats.hands) || 0;
+    const wins = Number(bjStats.wins) || 0;
+    const net = Number(bjStats.net) || 0;
+    const cls = net > 0 ? "session-net-pos" : (net < 0 ? "session-net-neg" : "");
+    const sign = net > 0 ? "+" : "";
+    bjStatsEl.textContent = "";
+    bjStatsEl.appendChild(document.createTextNode("Раздач: "));
+    const handsStrong = document.createElement("strong");
+    handsStrong.textContent = String(hands);
+    bjStatsEl.appendChild(handsStrong);
+    bjStatsEl.appendChild(document.createTextNode(" • Побед: "));
+    const winsStrong = document.createElement("strong");
+    winsStrong.textContent = String(wins);
+    bjStatsEl.appendChild(winsStrong);
+    bjStatsEl.appendChild(document.createTextNode(" • Итог: "));
+    const netSpan = document.createElement("span");
+    if (cls) netSpan.className = cls;
+    netSpan.textContent = sign + String(net);
+    bjStatsEl.appendChild(netSpan);
   }
   renderBjStats();
 

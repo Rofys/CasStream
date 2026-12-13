@@ -955,6 +955,11 @@ def process_eventsub_message(headers, raw_body):
                     payload_json=payload,
                 )
             )
+            try:
+                db.session.flush()
+            except IntegrityError:
+                db.session.rollback()
+                return {"type": "revocation", "status": "revoked"}
             db.session.add(
                 AuditLog(
                     action="twitch_eventsub_revoked",
@@ -983,7 +988,11 @@ def process_eventsub_message(headers, raw_body):
                 payload_json=payload,
             )
         )
-        db.session.commit()
+        try:
+            db.session.commit()
+        except IntegrityError:
+            db.session.rollback()
+            return {"type": "notification", "status": "duplicate"}
         return {"type": "notification", "status": "ignored"}
 
     event = payload.get("event") or {}
@@ -1020,11 +1029,30 @@ def process_eventsub_message(headers, raw_body):
                 payload_json=payload,
             )
         )
-        db.session.commit()
+        try:
+            db.session.commit()
+        except IntegrityError:
+            db.session.rollback()
+            return {"type": "notification", "status": "duplicate"}
         return {"type": "notification", "status": "ignored"}
 
     viewer = User.query.filter_by(twitch_id=viewer_twitch_id).first()
     if viewer is None:
+        # Claim message_id atomically BEFORE calling Twitch Helix API to prevent concurrent double-refunds.
+        event_log = TwitchEventLog(
+            message_id=message_id,
+            event_type=sub_type,
+            streamer_id=streamer.id,
+            status="refunding",
+            payload_json=payload,
+        )
+        db.session.add(event_log)
+        try:
+            db.session.commit()
+        except IntegrityError:
+            db.session.rollback()
+            return {"type": "notification", "status": "duplicate"}
+
         refunded = False
         refund_error = None
         if redemption_id and streamer.twitch_access_token_enc:
@@ -1034,20 +1062,7 @@ def process_eventsub_message(headers, raw_body):
             except Exception as exc:
                 refund_error = str(exc)
 
-        event_log = TwitchEventLog(
-            message_id=message_id,
-            event_type=sub_type,
-            streamer_id=streamer.id,
-            status="refunded" if refunded else "refund_failed",
-            payload_json=payload,
-        )
-        db.session.add(event_log)
-        try:
-            db.session.flush()
-        except IntegrityError:
-            db.session.rollback()
-            return {"type": "notification", "status": "duplicate"}
-
+        event_log.status = "refunded" if refunded else "refund_failed"
         db.session.add(
             AuditLog(
                 actor_id=None,
@@ -1083,7 +1098,11 @@ def process_eventsub_message(headers, raw_body):
                 payload_json=payload,
             )
         )
-        db.session.commit()
+        try:
+            db.session.commit()
+        except IntegrityError:
+            db.session.rollback()
+            return {"type": "notification", "status": "duplicate"}
         return {"type": "notification", "status": "ignored"}
 
     # Ensure wallet exists before flushing TwitchEventLog so change_balance commits both atomically.

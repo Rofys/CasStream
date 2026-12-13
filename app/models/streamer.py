@@ -29,7 +29,7 @@ class Streamer(db.Model):
     banner_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     custom_avatar_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     theme_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
-    overlay_token: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    overlay_token: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
     user: Mapped["User"] = relationship("User", back_populates="streamer")
@@ -48,6 +48,7 @@ class ChannelModerator(db.Model):
     __tablename__ = "channel_moderators"
     __table_args__ = (
         UniqueConstraint("streamer_id", "user_id", name="uq_channel_moderator_streamer_user"),
+        Index("ix_channel_moderators_user_id", "user_id"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -60,6 +61,7 @@ class ChannelModerator(db.Model):
 class TwitchRewardMapping(db.Model):
     __tablename__ = "twitch_reward_mappings"
     __table_args__ = (
+        UniqueConstraint("streamer_id", "twitch_reward_id", name="uq_twitch_reward_streamer_reward"),
         Index("ix_twitch_reward_mappings_streamer_reward", "streamer_id", "twitch_reward_id"),
     )
 

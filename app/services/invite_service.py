@@ -1,8 +1,7 @@
+import re
 import secrets
 import string
 from datetime import datetime, timedelta, timezone
-
-from flask import current_app
 
 from app import db
 from app.models import (
@@ -36,17 +35,46 @@ def _generate_code():
             return code
 
 
+def _unique_streamer_slug(raw_username: str) -> str:
+    base = re.sub(r"[^a-z0-9_-]+", "", (raw_username or "").strip().lower())
+    if not base:
+        base = "streamer"
+    base = base[:85]
+    candidate = base
+    counter = 2
+    while Streamer.query.filter_by(slug=candidate).first() is not None:
+        candidate = f"{base}_{counter}"
+        counter += 1
+    return candidate
+
+
 def create_invite(admin_user, target_twitch_login=None, max_uses=1, expires_in_days=None, note=None):
+    uses = 1 if max_uses is None else max_uses
+    if isinstance(uses, bool):
+        raise InviteError("Лимит использований должен быть целым числом")
+    try:
+        uses = int(uses)
+    except (TypeError, ValueError):
+        raise InviteError("Лимит использований должен быть целым числом")
+    if uses < 1:
+        raise InviteError("Лимит использований должен быть не меньше 1")
+
     expires_at = None
     if expires_in_days is not None:
-        expires_at = _utcnow() + timedelta(days=expires_in_days)
+        if isinstance(expires_in_days, bool):
+            raise InviteError("Срок действия должен быть целым числом дней")
+        try:
+            days = int(expires_in_days)
+        except (TypeError, ValueError):
+            raise InviteError("Срок действия должен быть целым числом дней")
+        expires_at = _utcnow() + timedelta(days=days)
 
     code = _generate_code()
     invite = InviteCode(
         code=code,
         created_by_id=admin_user.id if admin_user is not None else None,
         target_twitch_login=target_twitch_login,
-        max_uses=max_uses if max_uses is not None else 1,
+        max_uses=uses,
         expires_at=expires_at,
         note=note,
         is_active=True,
@@ -106,7 +134,7 @@ def redeem_invite(user, code):
 
         streamer = Streamer(
             user_id=user.id,
-            slug=(user.username or "").lower(),
+            slug=_unique_streamer_slug(user.username or ""),
             is_active=True,
         )
         db.session.add(streamer)

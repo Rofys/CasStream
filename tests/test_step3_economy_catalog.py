@@ -161,7 +161,7 @@ def test_streamer_settings_save(client, app):
     with app.app_context():
         from app.models import InviteCode
         code = InviteCode.query.first().code
-    client.get("/auth/logout")
+    client.post("/auth/logout")
     client.get("/auth/dev/streamer")
     client.post("/cabinet", data={"code": code})
     r = client.post("/cabinet", data={
@@ -210,7 +210,7 @@ def test_streamer_page_social_links(client, app):
     with app.app_context():
         from app.models import InviteCode
         code = InviteCode.query.first().code
-    client.get("/auth/logout")
+    client.post("/auth/logout")
     client.get("/auth/dev/streamer")
     client.post("/cabinet", data={"code": code})
     client.post("/cabinet", data={

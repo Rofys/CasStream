@@ -13,11 +13,6 @@ class ModerationAccessError(PermissionError):
     pass
 
 
-def _utcnow():
-    from datetime import datetime, timezone
-    return datetime.now(timezone.utc)
-
-
 def _find_user(username):
     if not username:
         return None
@@ -33,15 +28,25 @@ def _find_user(username):
 def _can_manage_streamer(actor_user, streamer_id):
     if actor_user.global_role == "admin":
         return True
-    streamer = Streamer.query.filter_by(id=streamer_id).first()
+    streamer = Streamer.query.filter_by(id=streamer_id, is_active=True).first()
     if streamer is not None and streamer.user_id == actor_user.id:
         return True
+    if streamer is None:
+        return False
     mod = ChannelModerator.query.filter_by(streamer_id=streamer_id, user_id=actor_user.id).first()
     return mod is not None
 
 
+def _can_manage_moderators(actor_user, streamer):
+    if streamer is None:
+        return False
+    if actor_user.global_role == "admin":
+        return True
+    return bool(streamer.is_active and streamer.user_id == actor_user.id)
+
+
 def add_moderator(streamer, target_username, actor_user):
-    if not _can_manage_streamer(actor_user, streamer.id):
+    if not _can_manage_moderators(actor_user, streamer):
         raise ModerationAccessError("Нет прав на управление модераторами")
     target = _find_user(target_username)
     if target is None:
@@ -64,7 +69,7 @@ def add_moderator(streamer, target_username, actor_user):
 
 
 def remove_moderator(streamer, moderator_user_id, actor_user):
-    if not _can_manage_streamer(actor_user, streamer.id):
+    if not _can_manage_moderators(actor_user, streamer):
         raise ModerationAccessError("Нет прав на управление модераторами")
     mod = ChannelModerator.query.filter_by(streamer_id=streamer.id, user_id=moderator_user_id).first()
     if mod is None:
@@ -83,6 +88,8 @@ def remove_moderator(streamer, moderator_user_id, actor_user):
 def manual_adjust_balance(actor_user, streamer_id, target_username, amount, reason):
     if not _can_manage_streamer(actor_user, streamer_id):
         raise ModerationAccessError("Нет прав на корректировку баланса")
+    if isinstance(amount, bool):
+        raise ModerationError("Сумма должна быть целым числом")
     try:
         amount = int(amount)
     except (TypeError, ValueError):
@@ -95,21 +102,26 @@ def manual_adjust_balance(actor_user, streamer_id, target_username, amount, reas
     if target is None:
         raise ModerationError("Пользователь не найден")
     reason = str(reason).strip()
-    change_balance(
-        user_id=target.id,
-        streamer_id=streamer_id,
-        amount=amount,
-        tx_type="manual_adjust",
-        actor_id=actor_user.id,
-        reason=reason,
-    )
-    db.session.add(AuditLog(
-        actor_id=actor_user.id,
-        streamer_id=streamer_id,
-        action="manual_balance_adjust",
-        details_json={"target_user_id": target.id, "target_username": target.username, "amount": amount, "reason": reason},
-    ))
-    db.session.commit()
+    try:
+        change_balance(
+            user_id=target.id,
+            streamer_id=streamer_id,
+            amount=amount,
+            tx_type="manual_adjust",
+            actor_id=actor_user.id,
+            reason=reason,
+            commit=False,
+        )
+        db.session.add(AuditLog(
+            actor_id=actor_user.id,
+            streamer_id=streamer_id,
+            action="manual_balance_adjust",
+            details_json={"target_user_id": target.id, "target_username": target.username, "amount": amount, "reason": reason},
+        ))
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        raise
     return target
 
 
