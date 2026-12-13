@@ -8,6 +8,7 @@ from app.services.case_service import (
     CaseAccessError,
     CaseError,
     create_case,
+    update_case,
     toggle_case,
     delete_case,
     add_case_item,
@@ -469,6 +470,28 @@ def toggle_case_route(case_id):
         flash(str(exc), "error")
     else:
         flash("Статус кейса изменён", "success")
+    return redirect(url_for("cabinet.index", tab="streamer"))
+
+
+@cabinet_bp.route("/cases/<int:case_id>/price", methods=["POST"])
+@cabinet_bp.route("/cases/<int:case_id>/update", methods=["POST"])
+@login_required
+def update_case_price_route(case_id):
+    user = get_current_user()
+    streamer = Streamer.query.filter_by(user_id=user.id).first()
+    if streamer is None:
+        flash("Нет доступа", "error")
+        return redirect(url_for("cabinet.index", tab="streamer"))
+    new_price = request.form.get("price")
+    try:
+        update_case(streamer, case_id, price=new_price, actor_user=user)
+    except (CaseError, CaseAccessError) as exc:
+        flash(str(exc), "error")
+    except Exception:
+        current_app.logger.exception("Unexpected error updating case %s", case_id)
+        flash("Не удалось обновить цену кейса", "error")
+    else:
+        flash("Цена кейса обновлена", "success")
     return redirect(url_for("cabinet.index", tab="streamer"))
 
 

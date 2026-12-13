@@ -56,7 +56,16 @@ def create_case(streamer, title, price, description="", image_url="", is_active=
     return case
 
 
-def update_case(streamer, case_id, title=None, price=None, description=None, image_url=None, is_active=None):
+def update_case(
+    streamer,
+    case_id,
+    title=None,
+    price=None,
+    description=None,
+    image_url=None,
+    is_active=None,
+    actor_user=None,
+):
     case = _get_streamer_case(streamer, case_id)
     if title is not None:
         case.title = title
@@ -74,7 +83,23 @@ def update_case(streamer, case_id, title=None, price=None, description=None, ima
         case.image_url = image_url
     if is_active is not None:
         case.is_active = bool(is_active)
-    db.session.commit()
+    try:
+        db.session.add(
+            AuditLog(
+                actor_id=actor_user.id if actor_user else streamer.user_id,
+                streamer_id=streamer.id,
+                action="case_updated",
+                details_json={
+                    "case_id": case.id,
+                    "title": case.title,
+                    "price": case.price,
+                },
+            )
+        )
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        raise
     return case
 
 

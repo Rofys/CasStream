@@ -672,6 +672,11 @@
               </span>
             </div>
             <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+              <form class="inline-form" method="post" action="{{ url_for('cabinet.update_case_price_route', case_id=c.id) }}">
+                <input type="hidden" name="tab" value="streamer">
+                <input type="number" name="price" min="1" value="{{ c.price }}" required aria-label="Цена кейса" style="width:96px;">
+                <button type="submit" class="btn btn-secondary btn-sm">Цена</button>
+              </form>
               <form method="post" action="{{ url_for('cabinet.toggle_case_route', case_id=c.id) }}" style="display:inline">
                 <input type="hidden" name="tab" value="streamer">
                 <button type="submit" class="btn btn-secondary btn-sm">

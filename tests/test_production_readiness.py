@@ -444,4 +444,40 @@ def test_delete_case_owner_isolation_and_inventory_preservation(client, app):
         assert AuditLog.query.filter_by(action="case_deleted").count() == 1
 
 
+def test_update_case_price_validation_and_isolation(client, app):
+    from app.models import Case
+
+    with app.app_context():
+        st2_user = authenticate_dev("streamer2")
+        authenticate_dev("streamer3")
+        streamer2 = Streamer.query.filter_by(user_id=st2_user.id).first()
+        case = Case.query.filter_by(streamer_id=streamer2.id).first()
+        case_id = case.id
+        orig_price = case.price
+
+    # Another streamer cannot change streamer2's case price
+    client.get("/auth/dev/streamer3")
+    r_foreign = client.post(f"/cabinet/cases/{case_id}/price", data={"price": "999"})
+    assert r_foreign.status_code == 302
+    with app.app_context():
+        assert db.session.get(Case, case_id).price == orig_price
+
+    # Owner cannot set invalid prices
+    client.get("/auth/logout")
+    client.get("/auth/dev/streamer2")
+    for bad in ("0", "-50", "abc"):
+        r_bad = client.post(f"/cabinet/cases/{case_id}/price", data={"price": bad})
+        assert r_bad.status_code == 302
+    with app.app_context():
+        assert db.session.get(Case, case_id).price == orig_price
+
+    # Owner updates price cleanly
+    r_ok = client.post(f"/cabinet/cases/{case_id}/price", data={"price": "250"})
+    assert r_ok.status_code == 302
+    with app.app_context():
+        assert db.session.get(Case, case_id).price == 250
+        assert AuditLog.query.filter_by(action="case_updated").count() == 1
+
+
+
 

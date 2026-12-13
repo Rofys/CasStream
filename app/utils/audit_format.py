@@ -25,6 +25,7 @@ ACTION_META = {
     "cli_local_admin_saved": ("Локальный админ (CLI)", "badge-warning"),
     "admin_login": ("Вход администратора", "badge-info"),
     "case_deleted": ("Удалён кейс", "badge-danger"),
+    "case_updated": ("Изменён кейс", "badge-info"),
 }
 
 
@@ -149,6 +150,11 @@ def _describe_action(action: str, d: dict, users_by_id: dict, streamers_by_id: d
         title = d.get("title") or f"#{d.get('case_id', '')}"
         cnt = d.get("items_count", 0)
         return f"Удалён кейс «{title}» (предметов: {cnt})."
+
+    if action == "case_updated":
+        title = d.get("title") or f"#{d.get('case_id', '')}"
+        price = d.get("price")
+        return f"Обновлён кейс «{title}» (цена: {price})."
 
     return f"Системное событие ({action})."
 
