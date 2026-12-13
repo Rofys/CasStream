@@ -112,6 +112,8 @@ def _register_security_headers(app):
         else:
             response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
             response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+            if request.path.startswith("/api/"):
+                response.headers.setdefault("Cache-Control", "no-store")
         return response
 
 

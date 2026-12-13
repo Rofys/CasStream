@@ -5,6 +5,8 @@ from app.models import Streamer
 from app.services.auth_service import get_current_user
 from app.services.slots_service import spin as slots_spin
 from app.services.blackjack_service import (
+    ActiveSessionExistsError,
+    SessionMismatchError,
     get_active_session,
     start_game,
     hit,
@@ -66,6 +68,11 @@ def blackjack_start_route(slug):
     bet = data.get("bet")
     try:
         state = start_game(user.id, streamer.id, bet)
+    except ActiveSessionExistsError as exc:
+        payload = {"error": str(exc)}
+        if exc.current_state is not None:
+            payload["state"] = exc.current_state
+        return jsonify(payload), 400
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
     except Exception:
@@ -81,8 +88,12 @@ def blackjack_hit_route(slug):
     if streamer is None:
         return jsonify({"error": "Стример не найден"}), 404
     user = get_current_user()
+    data = request.get_json(silent=True) or {}
+    session_id = data.get("session_id")
     try:
-        state = hit(user.id, streamer.id)
+        state = hit(user.id, streamer.id, expected_session_id=session_id)
+    except SessionMismatchError as exc:
+        return jsonify({"error": str(exc), "state": exc.current_state}), 409
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
     except Exception:
@@ -98,8 +109,12 @@ def blackjack_stand_route(slug):
     if streamer is None:
         return jsonify({"error": "Стример не найден"}), 404
     user = get_current_user()
+    data = request.get_json(silent=True) or {}
+    session_id = data.get("session_id")
     try:
-        state = stand(user.id, streamer.id)
+        state = stand(user.id, streamer.id, expected_session_id=session_id)
+    except SessionMismatchError as exc:
+        return jsonify({"error": str(exc), "state": exc.current_state}), 409
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
     except Exception:
@@ -115,8 +130,12 @@ def blackjack_double_route(slug):
     if streamer is None:
         return jsonify({"error": "Стример не найден"}), 404
     user = get_current_user()
+    data = request.get_json(silent=True) or {}
+    session_id = data.get("session_id")
     try:
-        state = double(user.id, streamer.id)
+        state = double(user.id, streamer.id, expected_session_id=session_id)
+    except SessionMismatchError as exc:
+        return jsonify({"error": str(exc), "state": exc.current_state}), 409
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
     except Exception:

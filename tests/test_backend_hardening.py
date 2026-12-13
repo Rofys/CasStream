@@ -183,3 +183,148 @@ def test_eventsub_rolls_back_event_log_on_balance_failure(client, app, monkeypat
 
     with app.app_context():
         assert TwitchEventLog.query.filter_by(message_id="msg-err-1").first() is None
+
+
+def test_blackjack_hit_to_21_auto_stands_and_closes_session(client, app):
+    with app.app_context():
+        db.create_all()
+        app.test_cli_runner().invoke(args=["seed"])
+        st_user = authenticate_dev("streamer2")
+        viewer = authenticate_dev("viewer")
+        st = Streamer.query.filter_by(user_id=st_user.id).first()
+        change_balance(viewer.id, st.id, 1000, "manual_adjust", reason="init")
+
+    client.get("/auth/dev/viewer")
+    with patch("app.services.blackjack_service._new_deck") as mock_deck:
+        # Pop from end:
+        # player: 10, 5 (15); dealer: 9, 8 (17); next hit card: 6 -> player hits 21!
+        mock_deck.return_value = ["2", "3", "6", "8", "9", "5", "10"]
+        r_start = client.post("/api/s/neonfox/games/blackjack/start", json={"bet": 100})
+        assert r_start.status_code == 200
+        start_data = r_start.get_json()
+        assert start_data["status"] == "active"
+        assert start_data["player_value"] == 15
+        assert start_data["player_is_soft"] is False
+        assert start_data["player_soft_low"] is None
+
+        r_hit = client.post(
+            "/api/s/neonfox/games/blackjack/hit",
+            json={"session_id": start_data["session_id"]},
+        )
+        assert r_hit.status_code == 200
+        hit_data = r_hit.get_json()
+        assert hit_data["player_value"] == 21
+        assert hit_data["status"] == "won"
+        assert hit_data["dealer_hand"] == ["9", "8"]
+        assert hit_data["balance"] == 1100
+
+    # Session must no longer be active after hitting 21.
+    r_state = client.get("/api/s/neonfox/games/blackjack/state")
+    assert r_state.status_code == 200
+    assert r_state.headers.get("Cache-Control") == "no-store"
+    assert r_state.get_json()["status"] == "none"
+
+
+def test_blackjack_soft_hand_metadata_and_session_id_mismatch(client, app):
+    with app.app_context():
+        db.create_all()
+        app.test_cli_runner().invoke(args=["seed"])
+        st_user = authenticate_dev("streamer2")
+        viewer = authenticate_dev("viewer")
+        st = Streamer.query.filter_by(user_id=st_user.id).first()
+        change_balance(viewer.id, st.id, 1000, "manual_adjust", reason="init")
+
+    client.get("/auth/dev/viewer")
+    with patch("app.services.blackjack_service._new_deck") as mock_deck:
+        # Pop from end: player gets A, 3 (soft 14); dealer gets 7, 10 (17); hit draws K -> hard 14
+        mock_deck.return_value = ["2", "K", "10", "7", "3", "A"]
+        r_start = client.post("/api/s/neonfox/games/blackjack/start", json={"bet": 50})
+        assert r_start.status_code == 200
+        s = r_start.get_json()
+        assert s["player_hand"] == ["A", "3"]
+        assert s["player_value"] == 14
+        assert s["player_is_soft"] is True
+        assert s["player_soft_low"] == 4
+
+        # Second start returns 400 with current active state for instant UI resync.
+        r_dup = client.post("/api/s/neonfox/games/blackjack/start", json={"bet": 50})
+        assert r_dup.status_code == 400
+        dup_data = r_dup.get_json()
+        assert dup_data["state"]["session_id"] == s["session_id"]
+
+        # Stale session_id returns 409 with current state and does NOT draw a card.
+        r_mismatch = client.post(
+            "/api/s/neonfox/games/blackjack/hit",
+            json={"session_id": s["session_id"] + 999},
+        )
+        assert r_mismatch.status_code == 409
+        mm_data = r_mismatch.get_json()
+        assert mm_data["state"]["session_id"] == s["session_id"]
+        assert mm_data["state"]["player_hand"] == ["A", "3"]
+
+        # Matching session_id draws K -> Ace drops from 11 to 1, still 14, now hard hand.
+        r_hit = client.post(
+            "/api/s/neonfox/games/blackjack/hit",
+            json={"session_id": s["session_id"]},
+        )
+        assert r_hit.status_code == 200
+        h = r_hit.get_json()
+        assert h["player_hand"] == ["A", "3", "K"]
+        assert h["player_value"] == 14
+        assert h["player_is_soft"] is False
+        assert h["player_soft_low"] is None
+
+
+def test_blackjack_partial_unique_index_prevents_duplicate_active_sessions(app):
+    import pytest
+    from sqlalchemy.exc import IntegrityError
+    from app.models import BlackjackSession
+
+    with app.app_context():
+        db.create_all()
+        st_user = authenticate_dev("streamer2")
+        viewer = authenticate_dev("viewer")
+        st = Streamer.query.filter_by(user_id=st_user.id).first()
+
+        s1 = BlackjackSession(
+            user_id=viewer.id,
+            streamer_id=st.id,
+            bet_amount=10,
+            deck_json=["2", "3"],
+            player_hand_json=["5", "6"],
+            dealer_hand_json=["7", "8"],
+            status="active",
+        )
+        db.session.add(s1)
+        db.session.commit()
+
+        # Inserting a second active session for the same (user, streamer) must fail at DB level.
+        s2 = BlackjackSession(
+            user_id=viewer.id,
+            streamer_id=st.id,
+            bet_amount=10,
+            deck_json=["4", "5"],
+            player_hand_json=["9", "2"],
+            dealer_hand_json=["6", "7"],
+            status="active",
+        )
+        db.session.add(s2)
+        with pytest.raises(IntegrityError):
+            db.session.commit()
+        db.session.rollback()
+
+        # Finished sessions can coexist freely.
+        s1.status = "won"
+        db.session.commit()
+        s3 = BlackjackSession(
+            user_id=viewer.id,
+            streamer_id=st.id,
+            bet_amount=10,
+            deck_json=["4", "5"],
+            player_hand_json=["9", "2"],
+            dealer_hand_json=["6", "7"],
+            status="active",
+        )
+        db.session.add(s3)
+        db.session.commit()
+        assert s3.id is not None

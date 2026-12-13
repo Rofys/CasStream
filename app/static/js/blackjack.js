@@ -8,6 +8,7 @@ document.addEventListener("DOMContentLoaded", function () {
   const playerHandEl = document.getElementById("player-hand");
   const dealerValueEl = document.getElementById("dealer-value");
   const playerValueEl = document.getElementById("player-value");
+  const playerHintEl = document.getElementById("player-hint");
   const resultEl = document.getElementById("result");
   const resultBannerEl = document.getElementById("bj-result-banner");
   const statusSubEl = document.getElementById("bj-status-sub");
@@ -62,7 +63,12 @@ document.addEventListener("DOMContentLoaded", function () {
   let prevPlayerLen = 0;
   let prevDealerLen = 0;
   let prevStatus = "none";
+  let currentSessionId = null;
+  let renderedPlayerKey = "";
+  let renderedDealerKey = "";
   let isBusy = false;
+  let isInitialized = false;
+  let isSyncingState = false;
 
   function pickSuit(sessionId, side, index, rank) {
     let hash = (Number(sessionId) || 1) * 31 + index * 17 + (side === "dealer" ? 7 : 3);
@@ -75,6 +81,9 @@ document.addEventListener("DOMContentLoaded", function () {
   function createCardNode(rank, suitObj, faceUp, animateFlip) {
     const slot = document.createElement("div");
     slot.className = "bj-card-slot";
+    if (!faceUp) {
+      slot.dataset.holeCard = "1";
+    }
 
     const inner = document.createElement("div");
     inner.className = "bj-card-inner";
@@ -116,36 +125,79 @@ document.addEventListener("DOMContentLoaded", function () {
     return slot;
   }
 
-  function updateScoreBadge(el, val) {
+  function updateScoreBadge(el, val, softLow) {
     if (!el) return;
-    el.textContent = val || 0;
+    const numeric = Number(val) || 0;
+    if (softLow !== null && softLow !== undefined && numeric > 0 && numeric < 21) {
+      el.textContent = softLow + " / " + numeric;
+    } else {
+      el.textContent = numeric;
+    }
     el.classList.remove("is-bust", "is-21");
-    if (val > 21) el.classList.add("is-bust");
-    else if (val === 21) el.classList.add("is-21");
+    if (numeric > 21) el.classList.add("is-bust");
+    else if (numeric === 21) el.classList.add("is-21");
   }
 
-  function renderHand(container, cards, sessionId, side, previousCount, showHoleBack) {
-    container.innerHTML = "";
+  function renderHand(container, cards, sessionId, side, animateNew, showHoleBack) {
     const list = cards || [];
-    list.forEach(function (rank, idx) {
-      const suit = pickSuit(sessionId, side, idx, rank);
-      const isNew = idx >= previousCount;
-      const node = createCardNode(rank, suit, true, isNew);
-      container.appendChild(node);
-    });
-    if (showHoleBack) {
-      const holeNode = createCardNode("?", SUITS[0], false, false);
-      container.appendChild(holeNode);
+    const nextKey = String(sessionId || 0) + "|" + list.join(",") + "|" + (showHoleBack ? "1" : "0");
+    const prevKey = side === "player" ? renderedPlayerKey : renderedDealerKey;
+    if (nextKey === prevKey && container.children.length > 0) {
+      return;
     }
+
+    const existingSession = container.dataset.sessionId || "";
+    const sameSession = existingSession === String(sessionId || "");
+    const existingFaceUpNodes = Array.from(container.querySelectorAll(".bj-card-slot:not([data-hole-card='1'])"));
+    let canAppendOnly = sameSession && existingFaceUpNodes.length > 0 && list.length >= existingFaceUpNodes.length;
+    if (canAppendOnly) {
+      for (let i = 0; i < existingFaceUpNodes.length; i++) {
+        if (existingFaceUpNodes[i].dataset.rank !== String(list[i])) {
+          canAppendOnly = false;
+          break;
+        }
+      }
+    }
+
+    if (canAppendOnly) {
+      container.querySelectorAll("[data-hole-card='1']").forEach(function (el) {
+        el.remove();
+      });
+      for (let idx = existingFaceUpNodes.length; idx < list.length; idx++) {
+        const rank = list[idx];
+        const suit = pickSuit(sessionId, side, idx, rank);
+        const node = createCardNode(rank, suit, true, animateNew);
+        node.dataset.rank = String(rank);
+        container.appendChild(node);
+      }
+      if (showHoleBack) {
+        container.appendChild(createCardNode("?", SUITS[0], false, false));
+      }
+    } else {
+      container.innerHTML = "";
+      container.dataset.sessionId = String(sessionId || "");
+      list.forEach(function (rank, idx) {
+        const suit = pickSuit(sessionId, side, idx, rank);
+        const node = createCardNode(rank, suit, true, animateNew);
+        node.dataset.rank = String(rank);
+        container.appendChild(node);
+      });
+      if (showHoleBack) {
+        container.appendChild(createCardNode("?", SUITS[0], false, false));
+      }
+    }
+
+    if (side === "player") renderedPlayerKey = nextKey;
+    else renderedDealerKey = nextKey;
   }
 
   function syncButtons(state) {
     const active = state && state.status === "active";
-    startBtn.disabled = isBusy || active;
-    betInput.disabled = isBusy || active;
-    hitBtn.disabled = isBusy || !active;
-    standBtn.disabled = isBusy || !active;
-    doubleBtn.disabled = isBusy || !active || ((state.player_hand || []).length !== 2);
+    startBtn.disabled = !isInitialized || isBusy || active;
+    betInput.disabled = !isInitialized || isBusy || active;
+    hitBtn.disabled = !isInitialized || isBusy || !active;
+    standBtn.disabled = !isInitialized || isBusy || !active;
+    doubleBtn.disabled = !isInitialized || isBusy || !active || ((state.player_hand || []).length !== 2);
   }
 
   function parseBalance() {
@@ -159,12 +211,14 @@ document.addEventListener("DOMContentLoaded", function () {
     const pCards = state.player_hand || [];
     const dCards = state.dealer_hand || [];
     const showHole = state.status === "active" && dCards.length === 1;
+    const prevSession = currentSessionId;
+    const isSameSession = prevSession !== null && prevSession === state.session_id;
 
-    renderHand(playerHandEl, pCards, state.session_id, "player", fromAction ? prevPlayerLen : 0, false);
-    renderHand(dealerHandEl, dCards, state.session_id, "dealer", fromAction ? prevDealerLen : 0, showHole);
+    renderHand(playerHandEl, pCards, state.session_id, "player", fromAction, false);
+    renderHand(dealerHandEl, dCards, state.session_id, "dealer", fromAction, showHole);
 
     if (fromAction) {
-      if (pCards.length > prevPlayerLen || dCards.length > prevDealerLen) {
+      if (!isSameSession || pCards.length > prevPlayerLen || dCards.length > prevDealerLen) {
         if (window.CasSound) {
           if (state.status !== "active" && prevStatus === "active") {
             window.CasSound.playCardFlip();
@@ -175,8 +229,14 @@ document.addEventListener("DOMContentLoaded", function () {
       }
     }
 
-    updateScoreBadge(playerValueEl, state.player_value || 0);
-    updateScoreBadge(dealerValueEl, state.dealer_value || 0);
+    const softLow = state.status === "active" && state.player_is_soft ? state.player_soft_low : null;
+    updateScoreBadge(playerValueEl, state.player_value || 0, softLow);
+    updateScoreBadge(dealerValueEl, state.dealer_value || 0, null);
+    if (playerHintEl) {
+      playerHintEl.textContent = (state.status === "active" && state.player_is_soft && (state.player_value || 0) < 21)
+        ? "Мягкая рука (Туз = 1 или 11)"
+        : "";
+    }
 
     if (deckRemainingEl && state.deck_remaining !== undefined) {
       deckRemainingEl.textContent = state.deck_remaining;
@@ -227,29 +287,56 @@ document.addEventListener("DOMContentLoaded", function () {
       if (window.CasSyncSwitcherBalance) window.CasSyncSwitcherBalance(state.balance);
     }
 
+    currentSessionId = state.status === "active" ? (state.session_id || null) : null;
     prevPlayerLen = pCards.length;
     prevDealerLen = dCards.length;
     prevStatus = state.status || "none";
     syncButtons(state);
   }
 
+  async function fetchJsonWithTimeout(url, options, timeoutMs) {
+    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timer = controller ? setTimeout(function () { controller.abort(); }, timeoutMs || 15000) : null;
+    try {
+      const opts = Object.assign({ cache: "no-store" }, options || {});
+      if (controller) opts.signal = controller.signal;
+      const res = await fetch(url, opts);
+      let data = {};
+      try {
+        data = await res.json();
+      } catch (parseErr) {
+        data = {};
+      }
+      return { res: res, data: data };
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
   async function post(url, body) {
-    const res = await fetch(url, {
+    return fetchJsonWithTimeout(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: body ? JSON.stringify(body) : null
-    });
-    return { res: res, data: await res.json() };
+    }, 15000);
   }
 
   async function runAction(url, body) {
-    if (isBusy) return;
+    if (isBusy || !isInitialized) return;
     isBusy = true;
     syncButtons({ status: prevStatus, player_hand: new Array(prevPlayerLen) });
+    let shouldResync = false;
     try {
       const result = await post(url, body);
       if (!result.res.ok) {
         const errMsg = result.data.error || "Ошибка";
+        if (result.data && result.data.state) {
+          renderState(result.data.state, false);
+          if (window.CasToast) {
+            window.CasToast.show("info", errMsg, 3500);
+          }
+          return;
+        }
         resultEl.textContent = errMsg;
         const isFunds = /недостаточно|средств/i.test(errMsg);
         if (window.CasToast) {
@@ -262,15 +349,22 @@ document.addEventListener("DOMContentLoaded", function () {
               : null
           );
         }
+        if (result.res.status === 409 || /нет активной партии|уже есть активная/i.test(errMsg)) {
+          shouldResync = true;
+        }
         return;
       }
       renderState(result.data, true);
     } catch (e) {
-      resultEl.textContent = "Ошибка сети";
-      if (window.CasToast) window.CasToast.show("error", "Ошибка сети");
+      resultEl.textContent = "Связь прервана — синхронизируем стол...";
+      if (window.CasToast) window.CasToast.show("warning", "Запрос прерван — обновляем состояние стола");
+      shouldResync = true;
     } finally {
       isBusy = false;
       syncButtons({ status: prevStatus, player_hand: new Array(prevPlayerLen) });
+    }
+    if (shouldResync) {
+      await loadState(false);
     }
   }
 
@@ -283,21 +377,19 @@ document.addEventListener("DOMContentLoaded", function () {
   });
 
   startBtn.addEventListener("click", function () {
-    prevPlayerLen = 0;
-    prevDealerLen = 0;
     runAction(window.BJ_CONFIG.startUrl, { bet: parseInt(betInput.value, 10) });
   });
 
   hitBtn.addEventListener("click", function () {
-    runAction(window.BJ_CONFIG.hitUrl);
+    runAction(window.BJ_CONFIG.hitUrl, currentSessionId ? { session_id: currentSessionId } : null);
   });
 
   standBtn.addEventListener("click", function () {
-    runAction(window.BJ_CONFIG.standUrl);
+    runAction(window.BJ_CONFIG.standUrl, currentSessionId ? { session_id: currentSessionId } : null);
   });
 
   doubleBtn.addEventListener("click", function () {
-    runAction(window.BJ_CONFIG.doubleUrl);
+    runAction(window.BJ_CONFIG.doubleUrl, currentSessionId ? { session_id: currentSessionId } : null);
   });
 
   document.addEventListener("keydown", function (e) {
@@ -317,20 +409,62 @@ document.addEventListener("DOMContentLoaded", function () {
     }
   });
 
-  async function loadState() {
+  async function loadState(preserveFinishedResult) {
+    if (isSyncingState) return;
+    isSyncingState = true;
     try {
-      const res = await fetch(window.BJ_CONFIG.stateUrl);
-      const data = await res.json();
+      const result = await fetchJsonWithTimeout(window.BJ_CONFIG.stateUrl, { method: "GET" }, 12000);
+      if (!result.res.ok) {
+        if (!preserveFinishedResult) {
+          resultEl.textContent = result.data.error || "Ошибка загрузки состояния стола";
+        }
+        return;
+      }
+      const data = result.data || {};
+      isInitialized = true;
       if (data.status && data.status !== "none") {
         renderState(data, false);
-      } else {
+      } else if (!preserveFinishedResult || prevStatus === "active" || prevStatus === "none") {
+        if (prevStatus === "active") {
+          playerHandEl.innerHTML = "";
+          dealerHandEl.innerHTML = "";
+          renderedPlayerKey = "";
+          renderedDealerKey = "";
+          updateScoreBadge(playerValueEl, 0, null);
+          updateScoreBadge(dealerValueEl, 0, null);
+        }
+        currentSessionId = null;
+        prevPlayerLen = 0;
+        prevDealerLen = 0;
+        prevStatus = "none";
+        if (playerHintEl) playerHintEl.textContent = "";
         resultEl.textContent = "Нет активной партии — сделайте ставку и нажмите «Раздать»";
         syncButtons({ status: "none" });
       }
     } catch (e) {
-      resultEl.textContent = "Ошибка загрузки состояния стола";
+      if (!preserveFinishedResult) {
+        resultEl.textContent = "Ошибка загрузки состояния стола";
+      }
+    } finally {
+      isSyncingState = false;
+      if (!isInitialized) {
+        isInitialized = true;
+        syncButtons({ status: prevStatus, player_hand: new Array(prevPlayerLen) });
+      }
     }
   }
 
-  loadState();
+  document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState === "visible" && !isBusy) {
+      loadState(true);
+    }
+  });
+
+  window.addEventListener("pageshow", function (e) {
+    if (e.persisted && !isBusy) {
+      loadState(true);
+    }
+  });
+
+  loadState(false);
 });

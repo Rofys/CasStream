@@ -37,7 +37,7 @@
           <div id="dealer-hand" class="bj-hand"></div>
         </div>
 
-        <div class="bj-felt-arc">BLACKJACK PAYS 3:2 • {{ display_title|upper }} TABLE</div>
+        <div class="bj-felt-arc">BLACKJACK PAYS 3:2 • J/Q/K = 10 • A = 1 / 11 • {{ display_title|upper }} TABLE</div>
 
         <div>
           <div class="bj-zone-head">
@@ -77,7 +77,7 @@
         </div>
 
         <div class="inline-form" style="margin-left:auto;">
-          <button id="start-btn" class="btn btn-twitch" type="button">Раздать</button>
+          <button id="start-btn" class="btn btn-twitch" type="button" disabled>Раздать</button>
           <button id="hit-btn" class="btn btn-primary" type="button" disabled>Ещё</button>
           <button id="stand-btn" class="btn btn-secondary" type="button" disabled>Хватит</button>
           <button id="double-btn" class="btn btn-warning" type="button" disabled>Удвоить</button>
@@ -97,5 +97,5 @@
       slug: "{{ streamer.slug }}"
     };
   </script>
-  <script src="{{ url_for('static', filename='js/blackjack.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/blackjack.js') }}?v=2"></script>
 {% endblock %}
