@@ -24,6 +24,7 @@ ACTION_META = {
     "cli_admin_role_updated": ("Права администратора (CLI)", "badge-warning"),
     "cli_local_admin_saved": ("Локальный админ (CLI)", "badge-warning"),
     "admin_login": ("Вход администратора", "badge-info"),
+    "case_deleted": ("Удалён кейс", "badge-danger"),
 }
 
 
@@ -143,6 +144,11 @@ def _describe_action(action: str, d: dict, users_by_id: dict, streamers_by_id: d
         ip = d.get("ip")
         extra = f" (IP: {ip})" if ip else ""
         return f"Выполнен вход в панель администратора @{uname}{extra}."
+
+    if action == "case_deleted":
+        title = d.get("title") or f"#{d.get('case_id', '')}"
+        cnt = d.get("items_count", 0)
+        return f"Удалён кейс «{title}» (предметов: {cnt})."
 
     return f"Системное событие ({action})."
 

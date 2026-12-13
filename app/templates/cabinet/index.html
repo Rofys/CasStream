@@ -671,12 +671,18 @@
                 {{ "Активен" if c.is_active else "Выключен" }}
               </span>
             </div>
-            <form method="post" action="{{ url_for('cabinet.toggle_case_route', case_id=c.id) }}" style="display:inline">
-              <input type="hidden" name="tab" value="streamer">
-              <button type="submit" class="btn btn-secondary btn-sm">
-                {{ "Выключить кейс" if c.is_active else "Включить кейс" }}
-              </button>
-            </form>
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+              <form method="post" action="{{ url_for('cabinet.toggle_case_route', case_id=c.id) }}" style="display:inline">
+                <input type="hidden" name="tab" value="streamer">
+                <button type="submit" class="btn btn-secondary btn-sm">
+                  {{ "Выключить кейс" if c.is_active else "Включить кейс" }}
+                </button>
+              </form>
+              <form method="post" action="{{ url_for('cabinet.delete_case_route', case_id=c.id) }}" style="display:inline" onsubmit="return confirm('Удалить этот кейс и все его предметы? Выпавшие зрителям призы останутся в их инвентаре.');">
+                <input type="hidden" name="tab" value="streamer">
+                <button type="submit" class="btn btn-danger btn-sm">Удалить кейс</button>
+              </form>
+            </div>
           </div>
 
           <div class="case-items-editor-list">

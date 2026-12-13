@@ -398,3 +398,50 @@ def test_delete_case_item_preserves_existing_inventory_snapshots(client, app):
         assert inv_after.item_title_snapshot == saved_title
 
 
+def test_delete_case_owner_isolation_and_inventory_preservation(client, app):
+    from app.models import Case, CaseItem, UserInventory
+
+    with app.app_context():
+        st2_user = authenticate_dev("streamer2")
+        authenticate_dev("streamer3")
+        viewer = authenticate_dev("viewer")
+        streamer2 = Streamer.query.filter_by(user_id=st2_user.id).first()
+        case = Case.query.filter_by(streamer_id=streamer2.id).first()
+        item = CaseItem.query.filter_by(case_id=case.id, item_type="prize").first()
+        inv = UserInventory(
+            user_id=viewer.id,
+            streamer_id=streamer2.id,
+            case_item_id=item.id,
+            item_title_snapshot=item.title,
+            item_rarity_snapshot=item.rarity,
+            status="in_inventory",
+        )
+        db.session.add(inv)
+        db.session.commit()
+        case_id = case.id
+        inv_id = inv.id
+        saved_title = item.title
+
+    # Another streamer cannot delete streamer2's case
+    client.get("/auth/dev/streamer3")
+    r_foreign = client.post(f"/cabinet/cases/{case_id}/delete")
+    assert r_foreign.status_code == 302
+    with app.app_context():
+        assert db.session.get(Case, case_id) is not None
+
+    # Owner deletes the case cleanly; items are deleted, inventory snapshot preserved, audit logged
+    client.get("/auth/logout")
+    client.get("/auth/dev/streamer2")
+    r_own = client.post(f"/cabinet/cases/{case_id}/delete")
+    assert r_own.status_code == 302
+    with app.app_context():
+        assert db.session.get(Case, case_id) is None
+        assert CaseItem.query.filter_by(case_id=case_id).count() == 0
+        inv_after = db.session.get(UserInventory, inv_id)
+        assert inv_after is not None
+        assert inv_after.case_item_id is None
+        assert inv_after.item_title_snapshot == saved_title
+        assert AuditLog.query.filter_by(action="case_deleted").count() == 1
+
+
+

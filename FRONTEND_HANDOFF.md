@@ -291,10 +291,15 @@ flask db upgrade
    - На всех страницах выставляются `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy: strict-origin-when-cross-origin`.
    - Для `/overlay/<slug>` и `/api/overlay/<slug>/events` намеренно **не** ставится `X-Frame-Options` (чтобы работал Browser Source в OBS) и выставлены `Referrer-Policy: no-referrer` + `Cache-Control: no-store` (чтобы `overlay_token` не утекал в `Referer` и кэш).
 4. **Новые события в журнале аудита (`app/utils/audit_format.py`):**
-   - Добавлены `cli_admin_role_updated`, `cli_local_admin_saved`, `admin_login` — автоматически отображаются в фильтре `audit_action_choices` и в таблице глобального аудита с человекочитаемым русским описанием.
-5. **Обычный вход через Twitch не затирает токены стримера:**
+   - Добавлены `cli_admin_role_updated`, `cli_local_admin_saved`, `admin_login`, `case_deleted` — автоматически отображаются в фильтре `audit_action_choices` и в таблице глобального/канального аудита с человекочитаемым русским описанием.
+5. **Удаление кейсов и предметов в конструкторе (`app/templates/cabinet/index.html`):**
+   - Добавлен маршрут `POST /cabinet/cases/<case_id>/delete` (`cabinet.delete_case_route`) и базовая кнопка **«Удалить кейс»** (`.btn-danger.btn-sm`) рядом с «Включить/Выключить кейс» в `.case-editor-head` (с браузерным `confirm(...)`).
+   - При редизайне кабинета можно заменить нативный `confirm(...)` на кастомную модалку подтверждения, сохранив `action="{{ url_for('cabinet.delete_case_route', case_id=c.id) }}"` и `method="post"`.
+   - И `delete_case()`, и `delete_case_item()` безопасно обнуляют `UserInventory.case_item_id = None` перед удалением, поэтому ранее выпавшие зрителям призы и история заявок в инвентаре сохраняются.
+6. **Обычный вход через Twitch не затирает токены стримера:**
    - В `auth_service.twitch_callback()` исправлен баг: обычный логин `/auth/twitch` (`user:read:email`) больше не перезаписывает расширенные OAuth-токены канала (`channel:read:redemptions` / `channel:manage:redemptions`), полученные через `/auth/twitch/connect`.
-6. **Локальный и прод-запуск:**
+7. **Локальный и прод-запуск:**
    - В `ProductionConfig` (`FLASK_ENV=production`) `DEV_AUTH_ENABLED` принудительно `False`, а старт без надёжного `SECRET_KEY` (>= 16 символов) и `DATABASE_URL` блокируется с `RuntimeError`.
    - Все прод-инструкции (VPS Docker + PostgreSQL + Nginx + Certbot, облегчённый режим SQLite и скрипт миграции `deploy/migrate_sqlite_to_postgres.py`) собраны в `DEPLOY.md`.
+   - Актуальная база автотестов: **96 passed** (`.venv/bin/python -m pytest -q`).
 

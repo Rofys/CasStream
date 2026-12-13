@@ -85,6 +85,39 @@ def toggle_case(streamer, case_id):
     return case
 
 
+def delete_case(streamer, case_id, actor_user=None):
+    case = _get_streamer_case(streamer, case_id)
+    try:
+        item_ids = [
+            row[0]
+            for row in db.session.query(CaseItem.id).filter_by(case_id=case.id).all()
+        ]
+        if item_ids:
+            UserInventory.query.filter(
+                UserInventory.case_item_id.in_(item_ids)
+            ).update({"case_item_id": None}, synchronize_session=False)
+            CaseItem.query.filter_by(case_id=case.id).delete(synchronize_session=False)
+
+        db.session.add(
+            AuditLog(
+                actor_id=actor_user.id if actor_user else streamer.user_id,
+                streamer_id=streamer.id,
+                action="case_deleted",
+                details_json={
+                    "case_id": case.id,
+                    "title": case.title,
+                    "items_count": len(item_ids),
+                },
+            )
+        )
+        db.session.delete(case)
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        raise
+    return True
+
+
 def add_case_item(streamer, case_id, title, rarity, item_type, weight, description="", currency_amount=None):
     case = _get_streamer_case(streamer, case_id)
     try:
