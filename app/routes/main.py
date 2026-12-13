@@ -3,11 +3,10 @@ from sqlalchemy import or_, text
 from sqlalchemy.orm import joinedload
 
 from app import db
-from app.models import Case, CaseItem, Streamer, User, UserInventory, Wallet
+from app.models import Case, CaseItem, GameConfig, Streamer, User, UserInventory, Wallet
 from app.services.alert_service import verify_overlay_token
 from app.services.auth_service import get_current_user
-from app.services.case_service import get_case_items_with_chances
-from app.services.economy_service import get_or_create_wallet
+from app.services.economy_service import get_wallet_readonly
 from app.utils.decorators import login_required
 from app.utils.socials import build_social_url
 from app.utils.themes import build_streamer_theme
@@ -34,6 +33,7 @@ def _channel_switcher_data(user) -> list[dict]:
         Streamer.query.options(joinedload(Streamer.user), joinedload(Streamer.currency))
         .filter_by(is_active=True)
         .order_by(Streamer.is_live.desc(), Streamer.slug.asc())
+        .limit(100)
         .all()
     )
     balances = {}
@@ -53,7 +53,6 @@ def _channel_switcher_data(user) -> list[dict]:
             "currency_symbol": cur.symbol if cur else "",
             "balance": bal,
             "is_live": st.is_live,
-            "theme": build_streamer_theme(st),
         })
     items.sort(key=lambda item: (0 if item["balance"] > 0 else 1, 0 if item["is_live"] else 1, item["slug"]))
     return items
@@ -64,6 +63,8 @@ def health():
     try:
         db.session.execute(text("SELECT 1"))
     except Exception:
+        db.session.rollback()
+        current_app.logger.exception("Healthcheck DB probe failed")
         return jsonify({"status": "error"}), 500
     return jsonify({"status": "ok"}), 200
 
@@ -72,31 +73,69 @@ def health():
 def index():
     q = (request.args.get("q") or "").strip()
     live_only = request.args.get("live") == "1"
+    try:
+        page = max(1, int(request.args.get("page") or 1))
+    except (TypeError, ValueError):
+        page = 1
+    per_page = 24
 
-    base_active = Streamer.query.options(
+    total_streamers = Streamer.query.filter_by(is_active=True).count()
+    live_streamers = Streamer.query.filter_by(is_active=True, is_live=True).count()
+
+    query = Streamer.query.options(
         joinedload(Streamer.user),
         joinedload(Streamer.currency),
-    ).filter_by(is_active=True)
-    all_active = base_active.order_by(Streamer.is_live.desc(), Streamer.slug.asc()).all()
-
-    query = base_active
+    ).filter(Streamer.is_active.is_(True))
     if live_only:
-        query = query.filter_by(is_live=True)
+        query = query.filter(Streamer.is_live.is_(True))
     if q:
-        like = f"%{q}%"
-        query = query.join(User, Streamer.user_id == User.id).filter(
+        escaped_q = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        like = f"%{escaped_q}%"
+        query = query.filter(
             or_(
-                User.display_name.ilike(like),
-                User.username.ilike(like),
-                Streamer.slug.ilike(like),
+                Streamer.slug.ilike(like, escape="\\"),
+                Streamer.user.has(
+                    or_(
+                        User.display_name.ilike(like, escape="\\"),
+                        User.username.ilike(like, escape="\\"),
+                    )
+                ),
             )
         )
-    streamers = query.order_by(Streamer.is_live.desc(), Streamer.slug.asc()).all()
-    streamer_themes = {st.id: build_streamer_theme(st) for st in all_active}
+
+    filtered_total = query.count() if (live_only or q) else total_streamers
+    catalog_pages = max(1, (filtered_total + per_page - 1) // per_page)
+    if page > catalog_pages:
+        page = catalog_pages
+
+    streamers = (
+        query.order_by(Streamer.is_live.desc(), Streamer.slug.asc())
+        .offset((page - 1) * per_page)
+        .limit(per_page)
+        .all()
+    )
 
     featured_streamer = None
-    if not q and all_active:
-        featured_streamer = all_active[0]
+    first_active_slug = None
+    if not q and not live_only and page == 1 and streamers:
+        featured_streamer = streamers[0]
+        first_active_slug = streamers[0].slug
+    elif total_streamers > 0:
+        first_row = (
+            Streamer.query.options(joinedload(Streamer.user), joinedload(Streamer.currency))
+            .filter_by(is_active=True)
+            .order_by(Streamer.is_live.desc(), Streamer.slug.asc())
+            .first()
+        )
+        if first_row is not None:
+            first_active_slug = first_row.slug
+            if not q:
+                featured_streamer = first_row
+
+    theme_targets = list(streamers)
+    if featured_streamer is not None and all(s.id != featured_streamer.id for s in theme_targets):
+        theme_targets.append(featured_streamer)
+    streamer_themes = {st.id: build_streamer_theme(st) for st in theme_targets}
 
     total_cases = (
         Case.query.join(Streamer, Case.streamer_id == Streamer.id)
@@ -104,8 +143,8 @@ def index():
         .count()
     )
     platform_stats = {
-        "total_streamers": len(all_active),
-        "live_streamers": sum(1 for s in all_active if s.is_live),
+        "total_streamers": total_streamers,
+        "live_streamers": live_streamers,
         "total_cases": total_cases,
     }
 
@@ -117,7 +156,7 @@ def index():
             .join(User, UserInventory.user_id == User.id)
             .options(joinedload(Streamer.user))
             .filter(Streamer.is_active.is_(True))
-            .order_by(UserInventory.created_at.desc())
+            .order_by(UserInventory.created_at.desc(), UserInventory.id.desc())
             .limit(4)
             .all()
         )
@@ -135,17 +174,24 @@ def index():
         streamers=streamers,
         q=q,
         live_only=live_only,
+        catalog_page=page,
+        catalog_pages=catalog_pages,
+        catalog_total=filtered_total,
         streamer_themes=streamer_themes,
         featured_streamer=featured_streamer,
         platform_stats=platform_stats,
         recent_drops=recent_drops,
-        first_active_slug=(all_active[0].slug if all_active else None),
+        first_active_slug=first_active_slug,
     )
 
 
 @main_bp.route("/s/<slug>")
 def streamer_page(slug):
-    streamer = Streamer.query.filter_by(slug=slug, is_active=True).first()
+    streamer = (
+        Streamer.query.options(joinedload(Streamer.user), joinedload(Streamer.currency))
+        .filter_by(slug=slug, is_active=True)
+        .first()
+    )
     if streamer is None:
         abort(404)
 
@@ -153,7 +199,7 @@ def streamer_page(slug):
     wallet = None
     currency = streamer.currency
     if user is not None:
-        wallet = get_or_create_wallet(user.id, streamer.id)
+        wallet = get_wallet_readonly(user.id, streamer.id)
 
     socials = streamer.socials_json or {}
     social_buttons = []
@@ -198,12 +244,13 @@ def overlay_page(slug):
     token = request.args.get("token")
     if not verify_overlay_token(streamer, token):
         abort(403)
-    events_url = url_for("live_api.overlay_events", slug=streamer.slug, token=token)
+    events_url = url_for("live_api.overlay_events", slug=streamer.slug)
     return render_template(
         "main/overlay.html",
         streamer=streamer,
         streamer_theme=build_streamer_theme(streamer),
         events_url=events_url,
+        overlay_token=token,
     )
 
 
@@ -234,7 +281,11 @@ def dev_faucet(slug):
 
 @main_bp.route("/s/<slug>/cases")
 def cases_page(slug):
-    streamer = Streamer.query.filter_by(slug=slug, is_active=True).first()
+    streamer = (
+        Streamer.query.options(joinedload(Streamer.user), joinedload(Streamer.currency))
+        .filter_by(slug=slug, is_active=True)
+        .first()
+    )
     if streamer is None:
         abort(404)
     user = get_current_user()
@@ -254,7 +305,7 @@ def cases_page(slug):
     wallet = None
     currency = streamer.currency
     if user is not None:
-        wallet = get_or_create_wallet(user.id, streamer.id)
+        wallet = get_wallet_readonly(user.id, streamer.id)
     return render_template(
         "cases/channel_cases.html",
         streamer=streamer,
@@ -270,18 +321,26 @@ def cases_page(slug):
 @main_bp.route("/s/<slug>/slots")
 @login_required
 def slots_page(slug):
-    streamer = Streamer.query.filter_by(slug=slug, is_active=True).first()
+    streamer = (
+        Streamer.query.options(joinedload(Streamer.user), joinedload(Streamer.currency))
+        .filter_by(slug=slug, is_active=True)
+        .first()
+    )
     if streamer is None:
         abort(404)
     user = get_current_user()
-    wallet = get_or_create_wallet(user.id, streamer.id)
+    wallet = get_wallet_readonly(user.id, streamer.id)
     currency = streamer.currency
+    game_cfg = GameConfig.query.filter_by(game_key="slots").first()
     return render_template(
         "games/slots.html",
         streamer=streamer,
         user=user,
         wallet=wallet,
         currency=currency,
+        game_config=game_cfg,
+        game_min_bet=game_cfg.min_bet if game_cfg else 10,
+        game_max_bet=game_cfg.max_bet if game_cfg else 1000,
         streamer_theme=build_streamer_theme(streamer),
         channel_switcher=_channel_switcher_data(user),
     )
@@ -290,18 +349,26 @@ def slots_page(slug):
 @main_bp.route("/s/<slug>/blackjack")
 @login_required
 def blackjack_page(slug):
-    streamer = Streamer.query.filter_by(slug=slug, is_active=True).first()
+    streamer = (
+        Streamer.query.options(joinedload(Streamer.user), joinedload(Streamer.currency))
+        .filter_by(slug=slug, is_active=True)
+        .first()
+    )
     if streamer is None:
         abort(404)
     user = get_current_user()
-    wallet = get_or_create_wallet(user.id, streamer.id)
+    wallet = get_wallet_readonly(user.id, streamer.id)
     currency = streamer.currency
+    game_cfg = GameConfig.query.filter_by(game_key="blackjack").first()
     return render_template(
         "games/blackjack.html",
         streamer=streamer,
         user=user,
         wallet=wallet,
         currency=currency,
+        game_config=game_cfg,
+        game_min_bet=game_cfg.min_bet if game_cfg else 10,
+        game_max_bet=game_cfg.max_bet if game_cfg else 1000,
         streamer_theme=build_streamer_theme(streamer),
         channel_switcher=_channel_switcher_data(user),
     )

@@ -1,11 +1,12 @@
 import hmac
 import secrets
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 
 from sqlalchemy import func
 
 from app import db
 from app.models import StreamAlert, User
+from app.utils.time import utcnow
 
 
 def ensure_overlay_token(streamer, regenerate=False, commit=True):
@@ -97,7 +98,7 @@ def get_stream_alerts(streamer_id, after_id=None, limit=20, replay=False):
 
 def cleanup_old_alerts(max_age_hours=72, commit=True):
     """Deletes expired stream alerts older than max_age_hours."""
-    cutoff = datetime.now(timezone.utc) - timedelta(hours=max(1, int(max_age_hours)))
+    cutoff = utcnow() - timedelta(hours=max(1, int(max_age_hours)))
     deleted = (
         StreamAlert.query.filter(StreamAlert.created_at < cutoff)
         .delete(synchronize_session=False)

@@ -1,13 +1,10 @@
-from datetime import datetime, timezone
+from datetime import datetime
 
 from sqlalchemy import String, Boolean, DateTime, ForeignKey, Integer, BigInteger, JSON, Index, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app import db
-
-
-def utcnow():
-    return datetime.now(timezone.utc)
+from app.utils.time import utcnow
 
 
 class GameConfig(db.Model):

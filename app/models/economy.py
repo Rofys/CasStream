@@ -1,13 +1,10 @@
-from datetime import datetime, timezone
+from datetime import datetime
 
 from sqlalchemy import String, DateTime, ForeignKey, BigInteger, Integer, Text, JSON, CheckConstraint, UniqueConstraint, Index
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app import db
-
-
-def utcnow():
-    return datetime.now(timezone.utc)
+from app.utils.time import utcnow
 
 
 class Currency(db.Model):

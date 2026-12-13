@@ -1,7 +1,9 @@
 import re
 import secrets
 import string
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta, timezone
+
+from sqlalchemy.exc import IntegrityError
 
 from app import db
 from app.models import (
@@ -15,14 +17,12 @@ from app.models import (
     InviteRedemption,
     AuditLog,
 )
+from app.utils.time import utcnow as _utcnow
+from app.utils.validation import INT32_MAX, parse_strict_int
 
 
 class InviteError(ValueError):
     pass
-
-
-def _utcnow():
-    return datetime.now(timezone.utc)
 
 
 def _generate_code():
@@ -49,56 +49,62 @@ def _unique_streamer_slug(raw_username: str) -> str:
 
 
 def create_invite(admin_user, target_twitch_login=None, max_uses=1, expires_in_days=None, note=None):
-    uses = 1 if max_uses is None else max_uses
-    if isinstance(uses, bool):
-        raise InviteError("Лимит использований должен быть целым числом")
-    try:
-        uses = int(uses)
-    except (TypeError, ValueError):
-        raise InviteError("Лимит использований должен быть целым числом")
-    if uses < 1:
-        raise InviteError("Лимит использований должен быть не меньше 1")
+    uses = parse_strict_int(
+        1 if max_uses is None else max_uses,
+        "Лимит использований",
+        min_value=1,
+        max_value=INT32_MAX,
+        exc_cls=InviteError,
+    )
 
     expires_at = None
     if expires_in_days is not None:
-        if isinstance(expires_in_days, bool):
-            raise InviteError("Срок действия должен быть целым числом дней")
-        try:
-            days = int(expires_in_days)
-        except (TypeError, ValueError):
-            raise InviteError("Срок действия должен быть целым числом дней")
+        days = parse_strict_int(
+            expires_in_days,
+            "Срок действия",
+            min_value=1,
+            max_value=3650,
+            exc_cls=InviteError,
+        )
         expires_at = _utcnow() + timedelta(days=days)
+
+    clean_target = (str(target_twitch_login).strip().lstrip("@")[:100] or None) if target_twitch_login else None
+    clean_note = (str(note).strip()[:1000] or None) if note else None
 
     code = _generate_code()
     invite = InviteCode(
         code=code,
         created_by_id=admin_user.id if admin_user is not None else None,
-        target_twitch_login=target_twitch_login,
+        target_twitch_login=clean_target,
         max_uses=uses,
         expires_at=expires_at,
-        note=note,
+        note=clean_note,
         is_active=True,
     )
-    db.session.add(invite)
-    db.session.flush()
+    try:
+        db.session.add(invite)
+        db.session.flush()
 
-    db.session.add(AuditLog(
-        actor_id=admin_user.id if admin_user is not None else None,
-        action="invite_created",
-        details_json={
-            "invite_code_id": invite.id,
-            "code": code,
-            "target_twitch_login": target_twitch_login,
-            "max_uses": invite.max_uses,
-        },
-    ))
-    db.session.commit()
+        db.session.add(AuditLog(
+            actor_id=admin_user.id if admin_user is not None else None,
+            action="invite_created",
+            details_json={
+                "invite_code_id": invite.id,
+                "code": code,
+                "target_twitch_login": clean_target,
+                "max_uses": invite.max_uses,
+            },
+        ))
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        raise
     return invite
 
 
 def redeem_invite(user, code):
     try:
-        invite = InviteCode.query.filter_by(code=code).with_for_update().first()
+        invite = InviteCode.query.filter_by(code=code).populate_existing().with_for_update().first()
         if invite is None:
             raise InviteError("Код не найден")
 
@@ -132,17 +138,30 @@ def redeem_invite(user, code):
             user_id=user.id,
         ))
 
-        streamer = Streamer(
-            user_id=user.id,
-            slug=_unique_streamer_slug(user.username or ""),
-            is_active=True,
-        )
-        db.session.add(streamer)
-        db.session.flush()
+        streamer = None
+        for attempt in range(5):
+            candidate_slug = _unique_streamer_slug(user.username or "")
+            if attempt > 0:
+                candidate_slug = f"{candidate_slug[:80]}_{secrets.token_hex(3)}"
+            try:
+                with db.session.begin_nested():
+                    streamer = Streamer(
+                        user_id=user.id,
+                        slug=candidate_slug,
+                        is_active=True,
+                    )
+                    db.session.add(streamer)
+                    db.session.flush()
+                break
+            except IntegrityError:
+                if Streamer.query.filter_by(user_id=user.id).first() is not None:
+                    raise InviteError("Пользователь уже является стримером")
+                if attempt == 4:
+                    raise
 
         currency = Currency(
             streamer_id=streamer.id,
-            name=f"Монеты {user.display_name or user.username}",
+            name=f"Монеты {user.display_name or user.username}"[:100],
             symbol="🪙",
         )
         db.session.add(currency)

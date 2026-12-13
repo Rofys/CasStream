@@ -1,4 +1,5 @@
 import re
+from urllib.parse import quote
 
 PLATFORM_DOMAINS = {
     "twitch": ["twitch.tv"],
@@ -41,15 +42,16 @@ def normalize_social_handle(platform: str, raw_value: str) -> str:
 
 
 def build_social_url(platform: str, handle: str) -> str:
-    handle = (handle or "").strip()
-    if not handle:
+    clean = normalize_social_handle(platform, handle)
+    if not clean:
         return ""
+    safe_handle = quote(clean, safe="._-")
     urls = {
-        "twitch": f"https://twitch.tv/{handle}",
-        "telegram": f"https://t.me/{handle}",
-        "youtube": f"https://youtube.com/@{handle}",
-        "discord": f"https://discord.gg/{handle}",
-        "vk": f"https://vk.com/{handle}",
-        "tiktok": f"https://www.tiktok.com/@{handle}",
+        "twitch": f"https://twitch.tv/{safe_handle}",
+        "telegram": f"https://t.me/{safe_handle}",
+        "youtube": f"https://youtube.com/@{safe_handle}",
+        "discord": f"https://discord.gg/{safe_handle}",
+        "vk": f"https://vk.com/{safe_handle}",
+        "tiktok": f"https://www.tiktok.com/@{safe_handle}",
     }
     return urls.get(platform, "")

@@ -21,7 +21,7 @@
         <span class="currency-chip tabular">Ставка: <strong id="bj-current-bet">0</strong></span>
         <div class="hud-balance-pill">
           <span class="muted">Баланс:</span>
-          <span id="balance">{{ wallet.balance }}</span>
+          <span id="balance">{{ wallet.balance if wallet else 0 }}</span>
           <span style="color:var(--accent-hover);">{{ currency.symbol if currency else '' }}</span>
         </div>
       </div>

@@ -4,7 +4,7 @@ import secrets
 from flask import abort, current_app, request, session
 
 CSRF_SAFE_METHODS = {"GET", "HEAD", "OPTIONS", "TRACE"}
-CSRF_EXEMPT_PREFIXES = ("/api/twitch/eventsub",)
+CSRF_EXEMPT_PATHS = {"/api/twitch/eventsub"}
 
 
 def generate_csrf_token():
@@ -36,7 +36,7 @@ def init_csrf(app):
             return None
         if request.method in CSRF_SAFE_METHODS:
             return None
-        if any(request.path.startswith(prefix) for prefix in CSRF_EXEMPT_PREFIXES):
+        if request.path.rstrip("/") in CSRF_EXEMPT_PATHS:
             return None
 
         candidate = request.form.get("csrf_token") or request.headers.get("X-CSRFToken")

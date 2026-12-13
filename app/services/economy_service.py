@@ -3,10 +3,16 @@ from sqlalchemy.orm import joinedload
 
 from app import db
 from app.models import Wallet, Transaction, Streamer, Currency
+from app.utils.validation import INT64_MAX, parse_strict_int
 
 
 class InsufficientFundsError(ValueError):
     pass
+
+
+def get_wallet_readonly(user_id, streamer_id):
+    """Fetches a wallet without creating a DB row (safe for read-only GET routes)."""
+    return Wallet.query.filter_by(user_id=user_id, streamer_id=streamer_id).first()
 
 
 def get_or_create_wallet(user_id, streamer_id, commit=True):
@@ -36,21 +42,14 @@ def change_balance(
     metadata=None,
     commit=True,
 ):
-    if isinstance(amount, bool):
-        raise ValueError("Сумма должна быть целым числом")
-    if not isinstance(amount, int):
-        if isinstance(amount, float) and not amount.is_integer():
-            raise ValueError("Сумма должна быть целым числом")
-        try:
-            amount = int(amount)
-        except (TypeError, ValueError):
-            raise ValueError("Сумма должна быть целым числом")
+    amount = parse_strict_int(amount, "Сумма", min_value=-INT64_MAX, max_value=INT64_MAX)
     if amount == 0:
         raise ValueError("Сумма не может быть равна нулю")
 
     try:
         wallet = (
             Wallet.query.filter_by(user_id=user_id, streamer_id=streamer_id)
+            .populate_existing()
             .with_for_update()
             .first()
         )
@@ -58,13 +57,17 @@ def change_balance(
             get_or_create_wallet(user_id, streamer_id, commit=False)
             wallet = (
                 Wallet.query.filter_by(user_id=user_id, streamer_id=streamer_id)
+                .populate_existing()
                 .with_for_update()
                 .first()
             )
-        if wallet.balance + amount < 0:
+        new_balance = wallet.balance + amount
+        if new_balance < 0:
             raise InsufficientFundsError("Недостаточно средств")
+        if new_balance > INT64_MAX:
+            raise ValueError("Превышен максимально допустимый баланс кошелька")
 
-        wallet.balance += amount
+        wallet.balance = new_balance
         db.session.flush()
 
         transaction = Transaction(
@@ -109,7 +112,38 @@ def get_user_wallets(user_id):
 def get_wallet_transactions(wallet_id, limit=20):
     return (
         Transaction.query.filter_by(wallet_id=wallet_id)
-        .order_by(Transaction.created_at.desc())
+        .order_by(Transaction.created_at.desc(), Transaction.id.desc())
         .limit(limit)
         .all()
     )
+
+
+def get_wallets_transactions_batch(wallet_ids, per_wallet_limit=50):
+    """Fetches up to per_wallet_limit recent transactions per wallet in a single SQL query."""
+    if not wallet_ids:
+        return {}
+    from sqlalchemy import func
+
+    ranked = (
+        db.session.query(
+            Transaction.id.label("tx_id"),
+            func.row_number()
+            .over(
+                partition_by=Transaction.wallet_id,
+                order_by=(Transaction.created_at.desc(), Transaction.id.desc()),
+            )
+            .label("rn"),
+        )
+        .filter(Transaction.wallet_id.in_(wallet_ids))
+        .subquery()
+    )
+    txs = (
+        Transaction.query.join(ranked, Transaction.id == ranked.c.tx_id)
+        .filter(ranked.c.rn <= per_wallet_limit)
+        .order_by(Transaction.wallet_id.asc(), Transaction.created_at.desc(), Transaction.id.desc())
+        .all()
+    )
+    grouped = {wid: [] for wid in wallet_ids}
+    for tx in txs:
+        grouped.setdefault(tx.wallet_id, []).append(tx)
+    return grouped

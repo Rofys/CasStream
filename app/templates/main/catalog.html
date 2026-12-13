@@ -163,6 +163,19 @@
         </div>
       {% endfor %}
     </div>
+    {% if catalog_pages is defined and catalog_pages > 1 %}
+      <div style="display:flex; align-items:center; justify-content:space-between; margin-top:16px; gap:10px; flex-wrap:wrap;">
+        <span class="expand-list-meta">Страница {{ catalog_page }} из {{ catalog_pages }} (всего {{ catalog_total }})</span>
+        <div class="inline-form">
+          {% if catalog_page > 1 %}
+            <a class="btn btn-secondary btn-sm" href="{{ url_for('main.index', q=q or None, live=('1' if live_only else None), page=catalog_page-1) }}">← Назад</a>
+          {% endif %}
+          {% if catalog_page < catalog_pages %}
+            <a class="btn btn-secondary btn-sm" href="{{ url_for('main.index', q=q or None, live=('1' if live_only else None), page=catalog_page+1) }}">Вперёд →</a>
+          {% endif %}
+        </div>
+      </div>
+    {% endif %}
   </section>
 
   {% if recent_drops %}

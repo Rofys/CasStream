@@ -1,6 +1,5 @@
 from flask import Blueprint, current_app, jsonify, request
 
-from app import db
 from app.models import Streamer
 from app.services.auth_service import get_current_user
 from app.services.slots_service import spin as slots_spin
@@ -18,6 +17,15 @@ from app.utils.decorators import login_required
 games_api_bp = Blueprint("games_api", __name__, url_prefix="/api")
 
 
+def _json_dict_or_400():
+    data = request.get_json(silent=True)
+    if data is None:
+        return {}, None
+    if not isinstance(data, dict):
+        return None, (jsonify({"error": "Некорректный формат запроса"}), 400)
+    return data, None
+
+
 def _streamer_or_404(slug):
     streamer = Streamer.query.filter_by(slug=slug, is_active=True).first()
     if streamer is None:
@@ -32,7 +40,9 @@ def slots_spin_route(slug):
     if streamer is None:
         return jsonify({"error": "Стример не найден"}), 404
     user = get_current_user()
-    data = request.get_json(silent=True) or {}
+    data, err = _json_dict_or_400()
+    if err is not None:
+        return err
     bet = data.get("bet")
     try:
         result = slots_spin(user.id, streamer.id, bet)
@@ -64,7 +74,9 @@ def blackjack_start_route(slug):
     if streamer is None:
         return jsonify({"error": "Стример не найден"}), 404
     user = get_current_user()
-    data = request.get_json(silent=True) or {}
+    data, err = _json_dict_or_400()
+    if err is not None:
+        return err
     bet = data.get("bet")
     try:
         state = start_game(user.id, streamer.id, bet)
@@ -88,7 +100,9 @@ def blackjack_hit_route(slug):
     if streamer is None:
         return jsonify({"error": "Стример не найден"}), 404
     user = get_current_user()
-    data = request.get_json(silent=True) or {}
+    data, err = _json_dict_or_400()
+    if err is not None:
+        return err
     session_id = data.get("session_id")
     try:
         state = hit(user.id, streamer.id, expected_session_id=session_id)
@@ -109,7 +123,9 @@ def blackjack_stand_route(slug):
     if streamer is None:
         return jsonify({"error": "Стример не найден"}), 404
     user = get_current_user()
-    data = request.get_json(silent=True) or {}
+    data, err = _json_dict_or_400()
+    if err is not None:
+        return err
     session_id = data.get("session_id")
     try:
         state = stand(user.id, streamer.id, expected_session_id=session_id)
@@ -130,7 +146,9 @@ def blackjack_double_route(slug):
     if streamer is None:
         return jsonify({"error": "Стример не найден"}), 404
     user = get_current_user()
-    data = request.get_json(silent=True) or {}
+    data, err = _json_dict_or_400()
+    if err is not None:
+        return err
     session_id = data.get("session_id")
     try:
         state = double(user.id, streamer.id, expected_session_id=session_id)

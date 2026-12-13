@@ -1,4 +1,5 @@
 import os
+from datetime import timedelta
 
 DEFAULT_DEV_SECRET_KEY = "dev-secret-key-change-me"
 
@@ -6,7 +7,22 @@ DEFAULT_DEV_SECRET_KEY = "dev-secret-key-change-me"
 def _bool(value, default=True):
     if value is None:
         return default
-    return str(value).strip().lower() in {"1", "true", "yes", "on"}
+    raw = str(value).strip().lower()
+    if not raw:
+        return default
+    return raw in {"1", "true", "yes", "on"}
+
+
+def _int(value, default):
+    if value is None:
+        return default
+    raw = str(value).strip()
+    if not raw:
+        return default
+    try:
+        return int(raw)
+    except ValueError:
+        return default
 
 
 def normalize_database_url(url, default=None):
@@ -30,6 +46,9 @@ class BaseConfig:
     SESSION_COOKIE_HTTPONLY = True
     SESSION_COOKIE_SAMESITE = "Lax"
     SESSION_COOKIE_SECURE = _bool(os.environ.get("SESSION_COOKIE_SECURE"), False)
+    PERMANENT_SESSION_LIFETIME = timedelta(days=7)
+    ADMIN_SESSION_MAX_AGE_SECONDS = _int(os.environ.get("ADMIN_SESSION_MAX_AGE_SECONDS"), 12 * 3600)
+    ADMIN_TRUSTED_IPS = os.environ.get("ADMIN_TRUSTED_IPS", "")
     PREFERRED_URL_SCHEME = os.environ.get("PREFERRED_URL_SCHEME", "http")
     LOG_LEVEL = os.environ.get("LOG_LEVEL", "INFO")
     CSRF_ENABLED = _bool(os.environ.get("CSRF_ENABLED"), True)
@@ -40,9 +59,10 @@ class BaseConfig:
     TWITCH_EVENTSUB_SECRET = os.environ.get("TWITCH_EVENTSUB_SECRET", "")
     TWITCH_EVENTSUB_CALLBACK_URL = os.environ.get("TWITCH_EVENTSUB_CALLBACK_URL", "")
     TWITCH_EMBED_PARENTS = os.environ.get("TWITCH_EMBED_PARENTS", "")
-    TWITCH_WORKER_INTERVAL = int(os.environ.get("TWITCH_WORKER_INTERVAL", "60"))
+    TWITCH_WORKER_INTERVAL = _int(os.environ.get("TWITCH_WORKER_INTERVAL"), 60)
     ENABLE_BACKGROUND_WORKER = _bool(os.environ.get("ENABLE_BACKGROUND_WORKER"), False)
     USE_PROXY_FIX = _bool(os.environ.get("USE_PROXY_FIX"), False)
+    PROXY_FIX_HOPS = _int(os.environ.get("PROXY_FIX_HOPS"), 1)
 
 
 class DevelopmentConfig(BaseConfig):

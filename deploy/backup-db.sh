@@ -19,10 +19,13 @@ set +a
 mkdir -p "$BACKUP_DIR"
 TIMESTAMP="$(date -u +%Y%m%d_%H%M%S)"
 OUT_FILE="${BACKUP_DIR}/casstream_${TIMESTAMP}.sql.gz"
+TMP_FILE="${OUT_FILE}.tmp"
+trap 'rm -f "$TMP_FILE"' EXIT
 
 echo "Создание резервной копии БД -> ${OUT_FILE}"
 docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" exec -T db \
-  pg_dump -U "${POSTGRES_USER:-casstream}" "${POSTGRES_DB:-casstream}" | gzip > "$OUT_FILE"
+  pg_dump -U "${POSTGRES_USER:-casstream}" "${POSTGRES_DB:-casstream}" | gzip > "$TMP_FILE"
+mv "$TMP_FILE" "$OUT_FILE"
 
 find "$BACKUP_DIR" -type f -name "casstream_*.sql.gz" -mtime +"$RETENTION_DAYS" -delete
 echo "Бэкап завершён. Файлы старше ${RETENTION_DAYS} дн. удалены."

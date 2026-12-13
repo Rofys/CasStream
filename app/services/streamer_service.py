@@ -9,32 +9,47 @@ SOCIAL_FIELDS = ["twitch", "telegram", "youtube", "discord", "vk", "tiktok"]
 
 def update_streamer_profile(streamer, bio=None, socials=None, currency_name=None, currency_symbol=None):
     if bio is not None:
-        streamer.bio = bio
+        streamer.bio = str(bio).strip()[:2000]
 
     if socials is not None:
         new_socials = dict(streamer.socials_json or {})
         for field in SOCIAL_FIELDS:
             if field in socials:
-                normalized = normalize_social_handle(field, socials.get(field) or "")
+                normalized = normalize_social_handle(field, socials.get(field) or "")[:100]
                 new_socials[field] = normalized if normalized else None
         streamer.socials_json = new_socials
 
     if currency_name is not None or currency_symbol is not None:
+        clean_name = None
+        if currency_name is not None:
+            clean_name = str(currency_name).strip()[:100]
+            if not clean_name:
+                raise ValueError("Название валюты обязательно")
+        clean_symbol = None
+        if currency_symbol is not None:
+            clean_symbol = str(currency_symbol).strip()[:20]
+            if not clean_symbol:
+                raise ValueError("Символ валюты обязателен")
+
         currency = Currency.query.filter_by(streamer_id=streamer.id).first()
         if currency is None:
             currency = Currency(
                 streamer_id=streamer.id,
-                name=currency_name or "Монеты",
-                symbol=currency_symbol or "🪙",
+                name=clean_name or "Монеты",
+                symbol=clean_symbol or "🪙",
             )
             db.session.add(currency)
         else:
-            if currency_name is not None:
-                currency.name = currency_name
-            if currency_symbol is not None:
-                currency.symbol = currency_symbol
+            if clean_name is not None:
+                currency.name = clean_name
+            if clean_symbol is not None:
+                currency.symbol = clean_symbol
 
-    db.session.commit()
+    try:
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        raise
     return streamer
 
 

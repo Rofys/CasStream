@@ -124,7 +124,7 @@ def test_twitch_oauth_login_and_streamer_connect(client, app, monkeypatch):
         db.session.add(Currency(streamer=streamer, name="Points", symbol="P"))
         db.session.commit()
 
-    conn = client.get("/auth/twitch/connect")
+    conn = client.post("/auth/twitch/connect")
     assert conn.status_code == 302
     assert "channel%3Aread%3Aredemptions" in conn.headers["Location"]
     assert "channel%3Amanage%3Aredemptions" in conn.headers["Location"]

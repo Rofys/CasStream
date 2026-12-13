@@ -30,7 +30,7 @@
     {% if 'redemptions' in available_tabs %}
       <a class="tab {% if tab == 'redemptions' %}active{% endif %}" href="{{ url_for('cabinet.index', tab='redemptions') }}">
         Очередь выдачи
-        <span class="tab-count tab-count-warn" id="redemptions-tab-badge" {% if not redemption_requests %}style="display:none;"{% endif %}>{{ redemption_requests|length }}</span>
+        <span class="tab-count tab-count-warn" id="redemptions-tab-badge" {% if not streamer_pending_count %}style="display:none;"{% endif %}>{{ streamer_pending_count }}</span>
       </a>
     {% endif %}
     {% if 'admin' in available_tabs %}
@@ -126,6 +126,19 @@
             </div>
           {% endfor %}
         </div>
+        {% if inv_pages is defined and inv_pages > 1 %}
+          <div style="display:flex; align-items:center; justify-content:space-between; margin-top:14px; gap:10px; flex-wrap:wrap;">
+            <span class="expand-list-meta">Страница {{ inv_page }} из {{ inv_pages }} (всего {{ inventories_total }})</span>
+            <div class="inline-form">
+              {% if inv_page > 1 %}
+                <a class="btn btn-secondary btn-sm" href="{{ url_for('cabinet.index', tab='inventory', inv_page=inv_page-1) }}">← Назад</a>
+              {% endif %}
+              {% if inv_page < inv_pages %}
+                <a class="btn btn-secondary btn-sm" href="{{ url_for('cabinet.index', tab='inventory', inv_page=inv_page+1) }}">Вперёд →</a>
+              {% endif %}
+            </div>
+          </div>
+        {% endif %}
       {% else %}
         <p class="muted" style="margin:0;">Кошельков пока нет — перейдите на страницу любого стримера в каталоге.</p>
       {% endif %}
@@ -135,14 +148,14 @@
       <div class="card">
         <div class="card-header" style="margin-bottom:10px;">
           <h2>Инвентарь и заявки</h2>
-          <a class="btn btn-primary btn-sm" href="{{ url_for('cabinet.index', tab='inventory') }}">Открыть инвентарь ({{ inventories|length }}) →</a>
+          <a class="btn btn-primary btn-sm" href="{{ url_for('cabinet.index', tab='inventory') }}">Открыть инвентарь ({{ inventories_total }}) →</a>
         </div>
         <div class="inv-summary-pills">
           {% for inv in inventories[:5] %}
             <span class="badge rarity-pill-{{ inv.item_rarity_snapshot }}">{{ inv.item_title_snapshot }}</span>
           {% endfor %}
-          {% if inventories|length > 5 %}
-            <span class="muted">и ещё {{ inventories|length - 5 }}</span>
+          {% if inventories_total > 5 %}
+            <span class="muted">и ещё {{ inventories_total - 5 }}</span>
           {% endif %}
         </div>
       </div>
@@ -237,6 +250,19 @@
             </div>
           {% endfor %}
         </div>
+        {% if inv_pages is defined and inv_pages > 1 %}
+          <div style="display:flex; align-items:center; justify-content:space-between; margin-top:14px; gap:10px; flex-wrap:wrap;">
+            <span class="expand-list-meta">Страница {{ inv_page }} из {{ inv_pages }} (всего {{ inventories_total }})</span>
+            <div class="inline-form">
+              {% if inv_page > 1 %}
+                <a class="btn btn-secondary btn-sm" href="{{ url_for('cabinet.index', tab='inventory', inv_page=inv_page-1) }}">← Назад</a>
+              {% endif %}
+              {% if inv_page < inv_pages %}
+                <a class="btn btn-secondary btn-sm" href="{{ url_for('cabinet.index', tab='inventory', inv_page=inv_page+1) }}">Вперёд →</a>
+              {% endif %}
+            </div>
+          </div>
+        {% endif %}
       {% else %}
         <p class="muted" style="margin:0;">Инвентарь пуст. Откройте кейсы на странице любимого стримера!</p>
       {% endif %}
@@ -289,18 +315,21 @@
                       <div class="inline-form">
                         <form class="inline-form" method="post" action="{{ url_for('cabinet.process_redemption_route', request_id=req.id) }}">
                           <input type="hidden" name="tab" value="moderator">
+                          <input type="hidden" name="streamer_id" value="{{ selected_mod_streamer.id }}">
                           <input type="hidden" name="action" value="complete">
                           <input type="text" name="processor_comment" placeholder="Комментарий" style="width:140px;">
                           <button type="submit" class="btn btn-success btn-sm">Выполнено</button>
                         </form>
                         <form method="post" action="{{ url_for('cabinet.process_redemption_route', request_id=req.id) }}" style="display:inline">
                           <input type="hidden" name="tab" value="moderator">
+                          <input type="hidden" name="streamer_id" value="{{ selected_mod_streamer.id }}">
                           <input type="hidden" name="action" value="reject">
                           <input type="hidden" name="refund" value="0">
                           <button type="submit" class="btn btn-danger btn-sm">Отклонить</button>
                         </form>
                         <form method="post" action="{{ url_for('cabinet.process_redemption_route', request_id=req.id) }}" style="display:inline">
                           <input type="hidden" name="tab" value="moderator">
+                          <input type="hidden" name="streamer_id" value="{{ selected_mod_streamer.id }}">
                           <input type="hidden" name="action" value="reject">
                           <input type="hidden" name="refund" value="1">
                           <button type="submit" class="btn btn-warning btn-sm">Отклонить + возврат</button>
@@ -554,7 +583,9 @@
           <p class="muted" style="margin:4px 0 0;">Подключите Twitch-аккаунт со scope <code>channel:manage:redemptions</code>, чтобы создавать награды на канале, начислять валюту и автоматически возвращать баллы незарегистрированным зрителям.</p>
         </div>
         <div class="inline-form">
-          <a class="btn btn-twitch btn-sm" href="{{ url_for('auth.twitch_connect') }}">Подключить Twitch-канал</a>
+          <form method="post" action="{{ url_for('auth.twitch_connect') }}" style="display:inline">
+            <button type="submit" class="btn btn-twitch btn-sm">Подключить Twitch-канал</button>
+          </form>
           {% if twitch_connected %}
             <form method="post" action="{{ url_for('cabinet.fetch_twitch_rewards_route') }}" style="display:inline">
               <button type="submit" class="btn btn-secondary btn-sm">Загрузить награды с Twitch</button>
@@ -756,8 +787,8 @@
       <div>
         <strong>Очередь выдачи призов вынесена в отдельную вкладку</strong>
         <div class="muted">
-          {% if redemption_requests %}
-            Сейчас ожидают обработки: <strong>{{ redemption_requests|length }}</strong> заявок.
+          {% if streamer_pending_count %}
+            Сейчас ожидают обработки: <strong>{{ streamer_pending_count }}</strong> заявок.
           {% else %}
             Активных заявок пока нет.
           {% endif %}
@@ -989,6 +1020,19 @@
           </tbody>
         </table>
       </div>
+      {% if invites_pages is defined and invites_pages > 1 %}
+        <div style="display:flex; align-items:center; justify-content:space-between; margin-top:12px; gap:10px; flex-wrap:wrap;">
+          <span class="expand-list-meta">Страница {{ invites_page }} из {{ invites_pages }} (всего {{ invites_total }})</span>
+          <div class="inline-form">
+            {% if invites_page > 1 %}
+              <a class="btn btn-secondary btn-sm" href="{{ url_for('cabinet.index', tab='admin', invites_page=invites_page-1, users_page=users_page, audit_page=audit_page, audit_action=audit_action_filter) }}">← Назад</a>
+            {% endif %}
+            {% if invites_page < invites_pages %}
+              <a class="btn btn-secondary btn-sm" href="{{ url_for('cabinet.index', tab='admin', invites_page=invites_page+1, users_page=users_page, audit_page=audit_page, audit_action=audit_action_filter) }}">Вперёд →</a>
+            {% endif %}
+          </div>
+        </div>
+      {% endif %}
     </div>
 
     <div class="card">
@@ -1028,6 +1072,19 @@
           </tbody>
         </table>
       </div>
+      {% if users_pages is defined and users_pages > 1 %}
+        <div style="display:flex; align-items:center; justify-content:space-between; margin-top:12px; gap:10px; flex-wrap:wrap;">
+          <span class="expand-list-meta">Страница {{ users_page }} из {{ users_pages }} (всего {{ users_total }})</span>
+          <div class="inline-form">
+            {% if users_page > 1 %}
+              <a class="btn btn-secondary btn-sm" href="{{ url_for('cabinet.index', tab='admin', users_page=users_page-1, invites_page=invites_page, audit_page=audit_page, audit_action=audit_action_filter) }}">← Назад</a>
+            {% endif %}
+            {% if users_page < users_pages %}
+              <a class="btn btn-secondary btn-sm" href="{{ url_for('cabinet.index', tab='admin', users_page=users_page+1, invites_page=invites_page, audit_page=audit_page, audit_action=audit_action_filter) }}">Вперёд →</a>
+            {% endif %}
+          </div>
+        </div>
+      {% endif %}
     </div>
 
     <div class="card">
@@ -1051,8 +1108,11 @@
             </label>
             {% if g.game_key == 'slots' %}
               <label>Шанс выигрыша (%):
-                <input type="number" name="win_chance" value="{{ (g.config_json or {}).get('win_chance', 35) }}" min="0" max="100" step="1" style="width:85px;">
+                <input type="number" name="win_chance" value="{{ (g.config_json or {}).get('win_chance', 22) }}" min="0" max="100" step="1" style="width:85px;">
               </label>
+              {% if slots_rtp is not none %}
+                <span class="muted" style="font-size:12px;">RTP ≈ {{ slots_rtp }}%</span>
+              {% endif %}
             {% endif %}
             <button type="submit" class="btn btn-primary btn-sm">Сохранить</button>
           </form>
@@ -1285,7 +1345,7 @@
       {% if streamer or moderator_streamers %}
       (function () {
         const badge = document.getElementById("redemptions-tab-badge");
-        let lastTotal = {{ (redemption_requests|length if streamer else 0) + (mod_total_pending_count if moderator_streamers else 0) }};
+        let lastTotal = {{ (streamer_pending_count if streamer else 0) + (mod_total_pending_count if moderator_streamers else 0) }};
         const redemptionsUrl = "{{ url_for('cabinet.index', tab='redemptions' if streamer else 'moderator') }}";
 
         async function pollRedemptions() {

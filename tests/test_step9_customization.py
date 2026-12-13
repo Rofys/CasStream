@@ -6,8 +6,15 @@ from app.utils.uploads import remove_uploaded_image
 
 
 def _png_bytes():
-    # Minimal valid PNG header + IHDR chunk bytes sufficient for header check
-    return b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x02\x00\x00\x00\x90wS\xde"
+    import struct
+    import zlib
+
+    def _chunk(ctype, payload):
+        return struct.pack(">I", len(payload)) + ctype + payload + struct.pack(">I", zlib.crc32(ctype + payload) & 0xFFFFFFFF)
+
+    ihdr = struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0)
+    idat = zlib.compress(b"\x00\xff\x00\x00")
+    return b"\x89PNG\r\n\x1a\n" + _chunk(b"IHDR", ihdr) + _chunk(b"IDAT", idat) + _chunk(b"IEND", b"")
 
 
 def test_dev_multi_streamers_created_on_login(client, app):

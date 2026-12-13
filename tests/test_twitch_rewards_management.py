@@ -99,7 +99,7 @@ def test_auto_create_three_default_rewards_on_connect_and_skip_existing(client, 
     with client.session_transaction() as sess:
         sess["user_id"] = uid
 
-    client.get("/auth/twitch/connect")
+    client.post("/auth/twitch/connect")
     with client.session_transaction() as sess:
         state = sess["twitch_oauth_state"]
 

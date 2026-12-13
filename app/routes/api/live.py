@@ -5,6 +5,7 @@ from app.models import ChannelModerator, RedemptionRequest, Streamer, User
 from app.services.alert_service import get_stream_alerts, serialize_alert, verify_overlay_token
 from app.services.auth_service import get_current_user
 from app.utils.decorators import login_required
+from app.utils.validation import INT32_MAX, parse_strict_int
 
 live_api_bp = Blueprint("live_api", __name__, url_prefix="/api")
 
@@ -15,7 +16,7 @@ def overlay_events(slug):
     if streamer is None:
         return jsonify({"error": "Канал не найден"}), 404
 
-    token = request.args.get("token")
+    token = request.headers.get("X-Overlay-Token") or request.args.get("token")
     if not verify_overlay_token(streamer, token):
         return jsonify({"error": "Недействительный токен оверлея"}), 403
 
@@ -23,8 +24,8 @@ def overlay_events(slug):
     after_id = None
     if after_raw is not None and str(after_raw).strip() != "":
         try:
-            after_id = max(0, int(after_raw))
-        except (TypeError, ValueError):
+            after_id = parse_strict_int(after_raw, "after_id", min_value=0, max_value=INT32_MAX)
+        except ValueError:
             return jsonify({"error": "Некорректный параметр after_id"}), 400
 
     replay = request.args.get("replay") == "1"
@@ -65,9 +66,12 @@ def pending_redemptions_summary():
             .limit(10)
             .all()
         )
-        streamer_pending_count = RedemptionRequest.query.filter_by(
-            streamer_id=streamer.id, status="pending"
-        ).count()
+        if len(streamer_pending) < 10:
+            streamer_pending_count = len(streamer_pending)
+        else:
+            streamer_pending_count = RedemptionRequest.query.filter_by(
+                streamer_id=streamer.id, status="pending"
+            ).count()
     else:
         streamer_pending_count = 0
 

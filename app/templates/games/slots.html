@@ -19,7 +19,7 @@
         {% include "partials/channel_switcher.html" %}
         <div class="hud-balance-pill">
           <span class="muted">Баланс:</span>
-          <span id="balance">{{ wallet.balance }}</span>
+          <span id="balance">{{ wallet.balance if wallet else 0 }}</span>
           <span style="color:var(--accent-hover);">{{ currency.symbol if currency else '' }}</span>
         </div>
       </div>

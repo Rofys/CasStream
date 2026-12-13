@@ -349,3 +349,66 @@ flask db upgrade
    - Добавлен `pytest.ini` (`pythonpath = .`), поэтому теперь работает короткий запуск `.venv/bin/pytest -q` (без `python -m`).
    - Актуальная база автотестов: **108 passed** (включая новый набор `tests/test_code_review_fixes.py`).
 
+
+---
+
+## 7. Обновление для Frontend-разработчика: Большой аудит бэкенда (CSP, пагинация, слоты RTP, кейсы, модерация)
+
+По итогам двух раундов глубокого код-ревью бэкенда внесены исправления безопасности, конкурентности, экономики игр, интеграции с Twitch и производительности. Все имена маршрутов `url_for(...)` сохранены без изменений.
+
+### Новые миграции БД (обязательно выполнить `flask db upgrade`)
+- `migrations/versions/a1b2c3d4e5f6_add_admin_login_attempts.py` — таблица `admin_login_attempts` для распределённого rate-limit входа администратора.
+- `migrations/versions/b2c3d4e5f6a7_optimize_indexes_and_cleanup.py` — оптимизация индексов оверлея, логов Twitch и rate-limit.
+- `migrations/versions/c3d4e5f6a7b8_add_session_version_and_indexes.py` — поле `users.session_version` (мгновенный отзыв сессий админа при смене пароля / снятии прав) и индексы `ix_user_inventory_created_at`, `ix_audit_logs_created_at`, `ix_twitch_event_logs_status_created`.
+
+### 1. Политика Content-Security-Policy (CSP)
+В [app/__init__.py](file:///Users/vladislavnikisin/Desktop/project/CasStream/app/__init__.py) добавлен заголовок `Content-Security-Policy`:
+- Разрешены:
+  - `script-src`: `'self' 'unsafe-inline' https://player.twitch.tv https://embed.twitch.tv`
+  - `style-src`: `'self' 'unsafe-inline' https://fonts.googleapis.com`
+  - `font-src`: `'self' https://fonts.gstatic.com data:`
+  - `img-src`: `'self' data: https:`
+  - `frame-src`: `'self' https://player.twitch.tv https://embed.twitch.tv https://www.twitch.tv`
+  - `form-action`: `'self' https://id.twitch.tv` (нужно для 302-редиректа из `POST /auth/twitch/connect`)
+- **Важно для Frontend:** если вы подключаете новый внешний CDN (шрифты, иконки, библиотеки JS/CSS или сторонние iframe), обязательно добавьте его домен в `_register_security_headers()` в `app/__init__.py`, иначе браузер заблокирует загрузку ресурса.
+- Для `/overlay/<slug>` выставлена отдельная облегчённая CSP без `frame-ancestors`/`X-Frame-Options` (чтобы OBS Browser Source работал без ограничений).
+
+### 2. Пагинация в каталоге и личном кабинете
+Добавлена серверная пагинация и базовые кнопки «← Назад / Вперёд →» (их можно стилизовать через общий класс в `app/static/css/style.css` вместо inline `style="display:flex; ..."`):
+- **Каталог (`GET /`, `app/templates/main/catalog.html`):**
+  - Параметр `?page=1` (`24` стримера на страницу), сохраняет фильтры `q` и `live=1`.
+  - Контекстные переменные: `catalog_page`, `catalog_pages`, `catalog_total`.
+- **Инвентарь (`GET /cabinet?tab=inventory`, `app/templates/cabinet/index.html`):**
+  - Параметр `?inv_page=1` (`50` предметов на страницу).
+  - Контекстные переменные: `inv_page`, `inv_pages`, `inventories_total` (теперь отображает реальное общее число предметов в БД, а не обрезается до 200).
+- **Админка (`GET /cabinet?tab=admin`):**
+  - Добавлены кнопки пагинации для таблиц инвайтов (`invites_page` / `invites_pages` / `invites_total`) и пользователей (`users_page` / `users_pages` / `users_total`) с сохранением остальных параметров страницы (`audit_page`, `audit_action`).
+
+### 3. Слоты: обновлённая экономика и RTP
+- Дефолтный `win_chance` снижен с `35%` до `22%`, веса символов перебалансированы, а выигрышный спин теперь всегда даёт ровно **1 выигрышную линию** (убрано искажение RTP случайными побочными линиями, ранее приводившее к RTP `230.7%`; новый дефолтный RTP ≈ `93.1%`).
+- Во вкладку `admin` передаётся переменная `slots_rtp` (`float | None`), выводимая рядом с полем `win_chance` (`RTP ≈ {{ slots_rtp }}%`). При желании можно добавить live-пересчёт на клиенте при вводе `win_chance`.
+
+### 4. Конструктор кейсов, модерация и формы кабинета
+- **Пустые кейсы:**
+  - Включить пустой кейс (0 предметов) через `POST /cabinet/cases/<id>/toggle` теперь нельзя — бэкенд вернёт flash-ошибку. На фронтенде можно дизейблить кнопку «Включить кейс» с тултипом, если `c_items|length == 0`.
+  - При удалении **последнего** предмета из активного кейса (`POST /cabinet/cases/items/<id>/delete`) кейс автоматически переводится в `is_active = False`.
+  - Добавлено новое событие аудита `case_toggled` («Статус кейса»).
+- **Модерация заявок (`tab=moderator`):**
+  - Все 3 формы обработки заявки (`POST /cabinet/redemptions/<id>/process`) теперь передают скрытое поле `<input type="hidden" name="streamer_id" value="{{ selected_mod_streamer.id }}">`. Не удаляйте его при редизайне — оно сохраняет выбранный канал при редиректе.
+- **Профиль стримера (`POST /cabinet?tab=streamer`):**
+  - Частичная отправка формы (например, только `bio` или только `currency_name`) больше не обнуляет соцсети, отсутствующие в `request.form`.
+- **Подключение Twitch-канала:**
+  - Маршрут `/auth/twitch/connect` принимает **только `POST`** с `csrf_token` (`GET` вернёт `405`).
+- **Загрузка изображений (`avatar_file`, `banner_file`):**
+  - Усилена структурная валидация PNG/JPEG/WebP (проверка целостности `IDAT` zlib, удаление метаданных после `SOS` в JPEG, обязательные данные кадра в WebP, белый список чанков, лимит `3 МБ` и `4096×4096`). Показывайте пользователю понятную подсказку о допустимых форматах `PNG / JPG / WEBP` до `3 МБ`.
+
+### 5. Контракты JSON API и OBS-оверлей
+- Все маршруты `/api/*` теперь гарантированно отдают JSON `{"error": "..."}` для всех HTTP-ошибок: `400`, `401`, `403`, `404`, `405`, `413`, `429`, `500`.
+- Невалидное JSON-тело (не объект, например `[]` или строка) теперь возвращает `400` на всех JSON-эндпоинтах, включая `POST /api/inventory/<id>/activate`.
+- Сверхбольшие числовые ID в URL (`> 2_147_483_647`) возвращают `404`, а некорректный `after_id` в `/api/overlay/<slug>/events` возвращает `400`.
+- В `app/templates/main/overlay.html` токен передаётся в `/api/overlay/<slug>/events` строго через заголовок `X-Overlay-Token` (не подставляйте `?token=` в `eventsUrl`), а Gunicorn дополнительно редактирует `?token=` в access-логах.
+
+### 6. Структура кода бэкенда и тесты
+- Монолитный `app/routes/cabinet.py` разбит на пакет `app/routes/cabinet/` (`helpers.py`, `index.py`, `streamer.py`, `cases.py`, `twitch.py`, `moderation.py`, `admin.py`). Все `url_for('cabinet.*')` остались прежними.
+- `app/services/twitch_service.py` разбит на `app/services/twitch/` с пулом соединений `requests.Session()` и фоновыми ретраями синхронизации `FULFILLED`/`CANCELED` в `twitch-worker`.
+- Актуальная база автотестов: **139 passed** (`.venv/bin/pytest -q`).

@@ -94,7 +94,10 @@ def test_redeem_errors_service(app):
         mod = authenticate_dev("mod")
 
         # expired
-        expired_invite = create_invite(admin, expires_in_days=-1)
+        from datetime import datetime, timedelta, timezone
+        expired_invite = create_invite(admin, expires_in_days=1)
+        expired_invite.expires_at = datetime.now(timezone.utc) - timedelta(days=1)
+        db.session.commit()
         with pytest.raises(InviteError):
             redeem_invite(viewer, expired_invite.code)
 

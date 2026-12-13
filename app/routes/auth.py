@@ -9,10 +9,9 @@ from app.services.auth_service import (
     authenticate_local_admin,
     clear_admin_login_failures,
     get_current_user,
-    is_admin_login_rate_limited,
     login_user,
     logout_user,
-    record_admin_login_failure,
+    reserve_admin_login_attempt,
     twitch_auth_url,
     twitch_callback,
 )
@@ -60,13 +59,13 @@ def admin_login():
         password = request.form.get("password") or ""
         remote_ip = request.remote_addr or "unknown"
 
-        if is_admin_login_rate_limited(remote_ip, username):
-            flash("Слишком много неудачных попыток входа. Попробуйте через 15 минут.", "error")
+        allowed, _attempt_id = reserve_admin_login_attempt(remote_ip, username)
+        if not allowed:
+            flash("Слишком много неудачных попыток входа. Попробуйте позже.", "error")
             return render_template("auth/admin_login.html", username=username), 429
 
         user = authenticate_local_admin(username, password, remote_ip=remote_ip)
         if user is None:
-            record_admin_login_failure(remote_ip, username)
             flash("Неверный логин или пароль", "error")
             return render_template("auth/admin_login.html", username=username), 401
 
@@ -114,7 +113,7 @@ def twitch_login():
     return redirect(url)
 
 
-@auth_bp.route("/twitch/connect")
+@auth_bp.route("/twitch/connect", methods=["POST"])
 @login_required
 @streamer_required
 def twitch_connect():
@@ -157,6 +156,9 @@ def twitch_callback_route():
 
     connect_mode = oauth_mode == "connect_streamer"
     active_user = get_current_user() if connect_mode else None
+    if connect_mode and active_user is None:
+        flash("Сессия истекла — войдите снова и повторите подключение Twitch-канала", "error")
+        return redirect(url_for("auth.login"))
     try:
         user = twitch_callback(
             code,
@@ -169,6 +171,7 @@ def twitch_callback_route():
             url_for("cabinet.index", tab="streamer") if connect_mode else url_for("auth.login")
         )
     except Exception:
+        current_app.logger.exception("Unexpected error in Twitch OAuth callback (connect_mode=%s)", connect_mode)
         flash("Ошибка авторизации Twitch", "error")
         return redirect(
             url_for("cabinet.index", tab="streamer") if connect_mode else url_for("auth.login")
@@ -187,7 +190,12 @@ def twitch_callback_route():
         streamer = Streamer.query.filter_by(user_id=user.id, is_active=True).first()
         if streamer is not None:
             try:
-                defaults_res = ensure_default_topup_rewards(streamer, actor_user=user)
+                defaults_res = ensure_default_topup_rewards(
+                    streamer,
+                    actor_user=user,
+                    timeout=4,
+                    max_total_seconds=12.0,
+                )
                 created_cnt = len(defaults_res.get("created") or [])
                 if created_cnt > 0:
                     flash(f"На Twitch-канале автоматически создано базовых наград: {created_cnt}", "success")
@@ -201,7 +209,7 @@ def twitch_callback_route():
             and current_app.config.get("TWITCH_EVENTSUB_SECRET")
         ):
             try:
-                create_eventsub_subscription(streamer)
+                create_eventsub_subscription(streamer, timeout=4)
             except (TwitchError, Exception):
                 flash("Twitch-канал подключён, но автоподписка EventSub не выполнена", "info")
             else:

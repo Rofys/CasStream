@@ -1,13 +1,10 @@
-from datetime import datetime, timezone
+from datetime import datetime
 
 from sqlalchemy import BigInteger, String, Boolean, DateTime, ForeignKey, Integer, Text, JSON, UniqueConstraint, Index
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app import db
-
-
-def utcnow():
-    return datetime.now(timezone.utc)
+from app.utils.time import utcnow
 
 
 class Streamer(db.Model):
@@ -62,7 +59,6 @@ class TwitchRewardMapping(db.Model):
     __tablename__ = "twitch_reward_mappings"
     __table_args__ = (
         UniqueConstraint("streamer_id", "twitch_reward_id", name="uq_twitch_reward_streamer_reward"),
-        Index("ix_twitch_reward_mappings_streamer_reward", "streamer_id", "twitch_reward_id"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -78,6 +74,10 @@ class TwitchRewardMapping(db.Model):
 
 class TwitchEventLog(db.Model):
     __tablename__ = "twitch_event_logs"
+    __table_args__ = (
+        Index("ix_twitch_event_logs_created_at", "created_at"),
+        Index("ix_twitch_event_logs_status_created", "status", "created_at"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     message_id: Mapped[str] = mapped_column(String(128), unique=True, nullable=False)
@@ -92,10 +92,11 @@ class StreamAlert(db.Model):
     __tablename__ = "stream_alerts"
     __table_args__ = (
         Index("ix_stream_alerts_created_at", "created_at"),
+        Index("ix_stream_alerts_streamer_id_id", "streamer_id", "id"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    streamer_id: Mapped[int] = mapped_column(ForeignKey("streamers.id"), nullable=False, index=True)
+    streamer_id: Mapped[int] = mapped_column(ForeignKey("streamers.id"), nullable=False)
     alert_type: Mapped[str] = mapped_column(String(30), nullable=False)
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     subtitle: Mapped[str | None] = mapped_column(String(500), nullable=True)

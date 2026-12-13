@@ -15,6 +15,8 @@ fi
 mkdir -p "$BACKUP_DIR"
 TIMESTAMP="$(date -u +%Y%m%d_%H%M%S)"
 OUT_FILE="${BACKUP_DIR}/casstream_sqlite_${TIMESTAMP}.db.gz"
+TMP_FILE="${OUT_FILE}.tmp"
+trap 'rm -f "$TMP_FILE"' EXIT
 
 echo "Создание горячего бэкапа SQLite (${DB_PATH}) -> ${OUT_FILE}"
 docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" exec -T web python -c "
@@ -34,7 +36,8 @@ try:
 finally:
     if os.path.exists(tmp_path):
         os.remove(tmp_path)
-" "$DB_PATH" | gzip > "$OUT_FILE"
+" "$DB_PATH" | gzip > "$TMP_FILE"
+mv "$TMP_FILE" "$OUT_FILE"
 
 find "$BACKUP_DIR" -type f -name "casstream_sqlite_*.db.gz" -mtime +"$RETENTION_DAYS" -delete
 echo "Бэкап SQLite завершён. Файлы старше ${RETENTION_DAYS} дн. удалены."

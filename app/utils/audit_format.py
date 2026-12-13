@@ -26,6 +26,7 @@ ACTION_META = {
     "admin_login": ("Вход администратора", "badge-info"),
     "case_deleted": ("Удалён кейс", "badge-danger"),
     "case_updated": ("Изменён кейс", "badge-info"),
+    "case_toggled": ("Статус кейса", "badge-info"),
 }
 
 
@@ -155,6 +156,11 @@ def _describe_action(action: str, d: dict, users_by_id: dict, streamers_by_id: d
         title = d.get("title") or f"#{d.get('case_id', '')}"
         price = d.get("price")
         return f"Обновлён кейс «{title}» (цена: {price})."
+
+    if action == "case_toggled":
+        title = d.get("title") or f"#{d.get('case_id', '')}"
+        state = "включён" if d.get("is_active") else "выключен"
+        return f"Кейс «{title}» {state}."
 
     return f"Системное событие ({action})."
 

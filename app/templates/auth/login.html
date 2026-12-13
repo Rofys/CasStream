@@ -8,7 +8,8 @@
         <p>Авторизуйтесь через Twitch, чтобы зарабатывать валюту каналов, открывать кейсы и играть в мини-игры.</p>
       </div>
 
-      <a class="btn btn-twitch btn-lg btn-full" href="{{ url_for('auth.twitch_login') }}">
+      {% set next_url = request.args.get('next') %}
+      <a class="btn btn-twitch btn-lg btn-full" href="{{ url_for('auth.twitch_login', next=next_url) if next_url else url_for('auth.twitch_login') }}">
         <span class="icon-mask" style="--icon: url('{{ url_for('static', filename='vendor/icons/social/twitch.svg') }}'); width:18px; height:18px;"></span>
         Войти через Twitch
       </a>
@@ -20,27 +21,27 @@
       {% if dev_auth_enabled %}
         <div class="auth-divider">Dev-режим входа</div>
         <div class="dev-login dev-login-grid">
-          <a class="dev-role-btn" href="{{ url_for('auth.dev_login', role='admin') }}">
+          <a class="dev-role-btn" href="{{ url_for('auth.dev_login', role='admin', next=next_url) if next_url else url_for('auth.dev_login', role='admin') }}">
             <span class="dev-role-name">Admin</span>
             <span class="dev-role-desc">Инвайты, игры, аудит</span>
           </a>
-          <a class="dev-role-btn" href="{{ url_for('auth.dev_login', role='viewer') }}">
+          <a class="dev-role-btn" href="{{ url_for('auth.dev_login', role='viewer', next=next_url) if next_url else url_for('auth.dev_login', role='viewer') }}">
             <span class="dev-role-name">Viewer</span>
             <span class="dev-role-desc">Кошельки, игры, кейсы</span>
           </a>
-          <a class="dev-role-btn" href="{{ url_for('auth.dev_login', role='mod') }}">
+          <a class="dev-role-btn" href="{{ url_for('auth.dev_login', role='mod', next=next_url) if next_url else url_for('auth.dev_login', role='mod') }}">
             <span class="dev-role-name">Moderator</span>
             <span class="dev-role-desc">Очередь выдачи, баланс</span>
           </a>
-          <a class="dev-role-btn" href="{{ url_for('auth.dev_login', role='streamer') }}">
+          <a class="dev-role-btn" href="{{ url_for('auth.dev_login', role='streamer', next=next_url) if next_url else url_for('auth.dev_login', role='streamer') }}">
             <span class="dev-role-name">Streamer</span>
             <span class="dev-role-desc">Базовый аккаунт</span>
           </a>
-          <a class="dev-role-btn dev-role-accent" href="{{ url_for('auth.dev_login', role='streamer2') }}">
+          <a class="dev-role-btn dev-role-accent" href="{{ url_for('auth.dev_login', role='streamer2', next=next_url) if next_url else url_for('auth.dev_login', role='streamer2') }}">
             <span class="dev-role-name">NeonFox (LIVE)</span>
             <span class="dev-role-desc">Стример 2 • FoxCoin 🦊</span>
           </a>
-          <a class="dev-role-btn dev-role-emerald" href="{{ url_for('auth.dev_login', role='streamer3') }}">
+          <a class="dev-role-btn dev-role-emerald" href="{{ url_for('auth.dev_login', role='streamer3', next=next_url) if next_url else url_for('auth.dev_login', role='streamer3') }}">
             <span class="dev-role-name">CyberWolf</span>
             <span class="dev-role-desc">Стример 3 • WolfBit ⚡</span>
           </a>

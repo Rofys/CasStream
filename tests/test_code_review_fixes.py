@@ -332,10 +332,14 @@ def test_alembic_schema_matches_models_and_upgrades_populated_sqlite(tmp_path):
         # First upgrade up to previous revision, insert linked inventory + redemption rows,
         # then upgrade to head to prove batch_alter_table works with populated FK tables.
         upgrade(revision="e5b2c9a4d112")
-        user = User(username="mig_u", display_name="MigU", global_role="user")
-        db.session.add(user)
-        db.session.flush()
-        st = Streamer(user_id=user.id, slug="mig_u", is_active=True)
+        db.session.execute(
+            db.text(
+                "INSERT INTO users (username, display_name, global_role, is_banned, created_at) "
+                "VALUES ('mig_u', 'MigU', 'user', 0, CURRENT_TIMESTAMP)"
+            )
+        )
+        user_id = db.session.execute(db.text("SELECT id FROM users LIMIT 1")).scalar_one()
+        st = Streamer(user_id=user_id, slug="mig_u", is_active=True)
         db.session.add(st)
         db.session.flush()
         case = Case(streamer_id=st.id, title="C", price=50, is_active=True)
@@ -349,7 +353,7 @@ def test_alembic_schema_matches_models_and_upgrades_populated_sqlite(tmp_path):
                 "INSERT INTO user_inventory (user_id, streamer_id, case_item_id, item_title_snapshot, item_rarity_snapshot, status, created_at) "
                 "VALUES (:u, :s, :ci, 'I', 'common', 'pending', CURRENT_TIMESTAMP)"
             ),
-            {"u": user.id, "s": st.id, "ci": ci.id},
+            {"u": user_id, "s": st.id, "ci": ci.id},
         )
         inv_id = db.session.execute(db.text("SELECT id FROM user_inventory LIMIT 1")).scalar_one()
         db.session.execute(
@@ -357,7 +361,7 @@ def test_alembic_schema_matches_models_and_upgrades_populated_sqlite(tmp_path):
                 "INSERT INTO redemption_requests (inventory_id, streamer_id, user_id, status, refunded, created_at) "
                 "VALUES (:inv, :s, :u, 'pending', 0, CURRENT_TIMESTAMP)"
             ),
-            {"inv": inv_id, "s": st.id, "u": user.id},
+            {"inv": inv_id, "s": st.id, "u": user_id},
         )
         db.session.commit()
 
@@ -370,3 +374,160 @@ def test_alembic_schema_matches_models_and_upgrades_populated_sqlite(tmp_path):
             diffs = compare_metadata(mc, db.metadata)
             assert diffs == []
         db.engine.dispose()
+
+
+def test_local_admin_not_shadowed_by_twitch_user_with_same_username(app):
+    from app.services.auth_service import authenticate_local_admin, create_or_update_local_admin
+
+    with app.app_context():
+        db.create_all()
+        admin_user, created = create_or_update_local_admin("boss_admin", "VeryStrongPass123!")
+        assert created is True
+
+        # Simulate a Twitch user signing in later with the exact same login
+        tw_user = User(twitch_id="tw_boss_999", username="boss_admin", display_name="TwitchBoss", global_role="user")
+        db.session.add(tw_user)
+        db.session.commit()
+
+        authed = authenticate_local_admin("boss_admin", "VeryStrongPass123!", remote_ip="127.0.0.1")
+        assert authed is not None
+        assert authed.id == admin_user.id
+
+
+def test_db_admin_rate_limit_persists_across_workers_and_cleans_up(tmp_path):
+    from datetime import datetime, timedelta, timezone
+    from app.models import AdminLoginAttempt
+    from app.services.auth_service import (
+        cleanup_old_login_attempts,
+        is_admin_login_rate_limited,
+        record_admin_login_failure,
+    )
+
+    db_file = tmp_path / "ratelimit.db"
+    db_url = f"sqlite:///{db_file}"
+    app1 = create_app("testing", config_overrides={"SQLALCHEMY_DATABASE_URI": db_url})
+    app2 = create_app("testing", config_overrides={"SQLALCHEMY_DATABASE_URI": db_url})
+
+    with app1.app_context():
+        db.create_all()
+        for _ in range(5):
+            record_admin_login_failure("10.0.0.1", "rootadmin")
+
+    # Separate Flask app instance (simulating another Gunicorn worker) sees the limit immediately
+    with app2.app_context():
+        assert is_admin_login_rate_limited("10.0.0.1", "rootadmin") is True
+
+        # Expire old attempts and verify cleanup removes them
+        old_ts = datetime.now(timezone.utc) - timedelta(minutes=30)
+        AdminLoginAttempt.query.update({"created_at": old_ts})
+        db.session.commit()
+        assert is_admin_login_rate_limited("10.0.0.1", "rootadmin") is False
+        deleted = cleanup_old_login_attempts()
+        assert deleted == 5
+        assert AdminLoginAttempt.query.count() == 0
+
+    with app1.app_context():
+        db.engine.dispose()
+    with app2.app_context():
+        db.engine.dispose()
+
+
+def test_twitch_eventsub_retries_401_with_fresh_app_token(app, monkeypatch):
+    from app.services.twitch_service import clear_app_access_token_cache, create_eventsub_subscription
+
+    app.config["TWITCH_CLIENT_ID"] = "cid"
+    app.config["TWITCH_CLIENT_SECRET"] = "csec"
+    app.config["TWITCH_EVENTSUB_CALLBACK_URL"] = "https://example.com/api/twitch/eventsub"
+    app.config["TWITCH_EVENTSUB_SECRET"] = "supersecret123"
+
+    owner_id, streamer_id = _setup_streamer(app, slug="es_retry")
+    calls = {"token": 0, "sub": 0}
+
+    class FakeResp:
+        def __init__(self, status_code, payload):
+            self.status_code = status_code
+            self._payload = payload
+
+        def json(self):
+            return self._payload
+
+        def raise_for_status(self):
+            if self.status_code >= 400:
+                raise RuntimeError(f"HTTP {self.status_code}")
+
+    def fake_post(url, **kwargs):
+        if "oauth2/token" in url:
+            calls["token"] += 1
+            return FakeResp(200, {"access_token": f"app_tok_{calls['token']}", "expires_in": 3600})
+        calls["sub"] += 1
+        if calls["sub"] == 1:
+            return FakeResp(401, {"error": "Unauthorized"})
+        return FakeResp(202, {"data": [{"id": "sub-1", "status": "webhook_callback_verification_pending"}]})
+
+    monkeypatch.setattr("app.services.twitch_service.requests.post", fake_post)
+
+    with app.app_context():
+        clear_app_access_token_cache()
+        owner = db.session.get(User, owner_id)
+        owner.twitch_id = "888777"
+        db.session.commit()
+        st = db.session.get(Streamer, streamer_id)
+        res = create_eventsub_subscription(st)
+        assert res["status"] == "created"
+        assert calls["token"] == 2
+        assert calls["sub"] == 2
+
+
+def test_catalog_search_escapes_wildcards_and_login_preserves_next_and_slots_min_bet(client, app):
+    owner_id, streamer_id = _setup_streamer(app, slug="alpha_chan")
+    with app.app_context():
+        admin = authenticate_dev("admin")
+        update_game_config(admin, "slots", True, 77, 500, win_chance=35)
+
+    # Wildcard '%' must not match 'alpha_chan' in catalog search
+    r_pct = client.get("/?q=%25")
+    assert r_pct.status_code == 200
+    assert "Стримеры не найдены" in r_pct.get_data(as_text=True)
+
+    # Literal match works
+    r_ok = client.get("/?q=alpha_chan")
+    assert r_ok.status_code == 200
+    ok_html = r_ok.get_data(as_text=True)
+    assert "Стримеры не найдены" not in ok_html
+    assert "@alpha_chan" in ok_html
+
+    # Login page preserves ?next= in auth links
+    r_login = client.get("/auth/login?next=/s/alpha_chan/slots")
+    assert r_login.status_code == 200
+    html = r_login.get_data(as_text=True)
+    assert "next=/s/alpha_chan/slots" in html or "next=%2Fs%2Falpha_chan%2Fslots" in html
+
+    # Slots page renders updated GameConfig min_bet
+    client.get("/auth/dev/viewer")
+    r_slots = client.get("/s/alpha_chan/slots")
+    assert r_slots.status_code == 200
+    assert 'value="77"' in r_slots.get_data(as_text=True)
+
+
+def test_toggle_user_ban_service_and_cabinet_admin_pagination(client, app):
+    from app.services.moderation_service import ModerationError, toggle_user_ban
+
+    _setup_streamer(app, slug="ban_chan")
+    with app.app_context():
+        admin = authenticate_dev("admin")
+        viewer = authenticate_dev("viewer")
+
+        with pytest.raises(ModerationAccessError):
+            toggle_user_ban(viewer, admin.id)
+        with pytest.raises(ModerationError):
+            toggle_user_ban(admin, admin.id)
+
+        toggled = toggle_user_ban(admin, viewer.id)
+        assert toggled.is_banned is True
+        toggled_back = toggle_user_ban(admin, viewer.id)
+        assert toggled_back.is_banned is False
+
+    client.get("/auth/dev/admin")
+    r_admin = client.get("/cabinet?tab=admin&users_page=1&invites_page=1")
+    assert r_admin.status_code == 200
+

@@ -93,6 +93,7 @@
   <script>
     (function () {
       const eventsUrl = {{ events_url|tojson }};
+      const overlayToken = {{ overlay_token|tojson }};
       const card = document.getElementById("alert-card");
       const badgeEl = document.getElementById("alert-badge");
       const actorEl = document.getElementById("alert-actor");
@@ -139,8 +140,11 @@
 
       async function poll() {
         try {
-          const url = afterId === null ? eventsUrl : (eventsUrl + "&after_id=" + encodeURIComponent(afterId));
-          const res = await fetch(url, { cache: "no-store" });
+          const url = afterId === null ? eventsUrl : (eventsUrl + "?after_id=" + encodeURIComponent(afterId));
+          const res = await fetch(url, {
+            cache: "no-store",
+            headers: { "X-Overlay-Token": overlayToken }
+          });
           if (res.ok) {
             const data = await res.json();
             if (typeof data.latest_id === "number") {

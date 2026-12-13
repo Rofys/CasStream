@@ -1,13 +1,10 @@
-from datetime import datetime, timezone
+from datetime import datetime
 
 from sqlalchemy import String, Boolean, DateTime, ForeignKey, Integer, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app import db
-
-
-def utcnow():
-    return datetime.now(timezone.utc)
+from app.utils.time import utcnow
 
 
 class User(db.Model):
@@ -20,6 +17,7 @@ class User(db.Model):
     avatar_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     global_role: Mapped[str] = mapped_column(String(20), default="user", nullable=False)
     password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    session_version: Mapped[int] = mapped_column(Integer, default=1, server_default="1", nullable=False)
     is_banned: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 

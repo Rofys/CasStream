@@ -1,6 +1,5 @@
 from flask import Blueprint, current_app, jsonify, request
 
-from app import db
 from app.models import Streamer
 from app.services.auth_service import get_current_user
 from app.services.case_service import CaseAccessError, open_case, activate_prize
@@ -37,8 +36,10 @@ def open_case_route(slug, case_id):
 @login_required
 def activate_prize_route(inventory_id):
     user = get_current_user()
-    data = request.get_json(silent=True) or {}
-    if not isinstance(data, dict):
+    data = request.get_json(silent=True)
+    if data is None:
+        data = {}
+    elif not isinstance(data, dict):
         return jsonify({"error": "Некорректный формат запроса"}), 400
     raw_comment = data.get("comment")
     if raw_comment is None:

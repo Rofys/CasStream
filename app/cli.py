@@ -26,17 +26,13 @@ def register_commands(app):
                 db.session.add(PrizeTemplate(title=title))
                 created_templates += 1
 
+        from app.services.slots_service import DEFAULT_PAYOUTS, DEFAULT_SYMBOLS, DEFAULT_WIN_CHANCE
+
         slots_cfg = GameConfig.query.filter_by(game_key="slots").first()
         slots_defaults = {
-            "symbols": [
-                {"symbol": "🍒", "weight": 30},
-                {"symbol": "🍋", "weight": 25},
-                {"symbol": "🔔", "weight": 20},
-                {"symbol": "⭐", "weight": 15},
-                {"symbol": "7", "weight": 10},
-            ],
-            "payouts": {"🍒": 2, "🍋": 3, "🔔": 5, "⭐": 10, "7": 20},
-            "win_chance": 35,
+            "symbols": [dict(s) for s in DEFAULT_SYMBOLS],
+            "payouts": dict(DEFAULT_PAYOUTS),
+            "win_chance": DEFAULT_WIN_CHANCE,
         }
         if slots_cfg is None:
             db.session.add(GameConfig(
@@ -85,18 +81,30 @@ def register_commands(app):
     @app.cli.command("twitch-worker")
     @with_appcontext
     def twitch_worker():
+        import signal
         import threading
         from app.workers.twitch_worker import start_twitch_worker
 
         stop_event = threading.Event()
+
+        def _handle_stop(signum, frame):
+            stop_event.set()
+
+        prev_sigterm = signal.signal(signal.SIGTERM, _handle_stop)
+        prev_sigint = signal.signal(signal.SIGINT, _handle_stop)
+
         thread, _ = start_twitch_worker(current_app._get_current_object(), stop_event=stop_event)
-        click.echo("Twitch background worker started. Press Ctrl+C to stop.")
+        click.echo("Twitch background worker started. Press Ctrl+C or send SIGTERM to stop.")
         try:
-            while thread.is_alive():
+            while thread.is_alive() and not stop_event.is_set():
                 thread.join(timeout=1.0)
         except KeyboardInterrupt:
             stop_event.set()
-            thread.join(timeout=2.0)
+        finally:
+            stop_event.set()
+            thread.join(timeout=15.0)
+            signal.signal(signal.SIGTERM, prev_sigterm)
+            signal.signal(signal.SIGINT, prev_sigint)
             click.echo("Twitch background worker stopped.")
 
     @app.cli.command("twitch-subscribe")
@@ -145,12 +153,17 @@ def register_commands(app):
         if not login:
             raise click.ClickException("Укажите username или twitch_id пользователя")
 
-        user = User.query.filter(
+        matches = User.query.filter(
             or_(
                 func.lower(User.username) == login.lower(),
                 func.lower(User.twitch_id) == login.lower(),
             )
-        ).first()
+        ).all()
+        user = None
+        if len(matches) == 1:
+            user = matches[0]
+        elif matches:
+            user = next((u for u in matches if u.twitch_id is not None), matches[0])
         if user is None:
             raise click.ClickException(
                 f"Пользователь '{login}' не найден. Сначала он должен один раз войти на платформу через Twitch."
@@ -158,6 +171,8 @@ def register_commands(app):
 
         new_role = "user" if revoke else "admin"
         user.global_role = new_role
+        if revoke:
+            user.session_version = (user.session_version or 1) + 1
         db.session.add(
             AuditLog(
                 actor_id=None,

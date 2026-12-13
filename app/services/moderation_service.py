@@ -3,6 +3,8 @@ from sqlalchemy import func, or_
 from app import db
 from app.models import User, Streamer, ChannelModerator, AuditLog
 from app.services.economy_service import change_balance
+from app.utils.access import can_manage_streamer as _can_manage_streamer
+from app.utils.validation import INT64_MAX, parse_strict_int
 
 
 class ModerationError(ValueError):
@@ -16,25 +18,24 @@ class ModerationAccessError(PermissionError):
 def _find_user(username):
     if not username:
         return None
-    login = username.strip()
-    return User.query.filter(
+    login = username.strip().lstrip("@")
+    if not login:
+        return None
+    matches = User.query.filter(
         or_(
             func.lower(User.username) == login.lower(),
             func.lower(User.twitch_id) == login.lower(),
         )
-    ).first()
-
-
-def _can_manage_streamer(actor_user, streamer_id):
-    if actor_user.global_role == "admin":
-        return True
-    streamer = Streamer.query.filter_by(id=streamer_id, is_active=True).first()
-    if streamer is not None and streamer.user_id == actor_user.id:
-        return True
-    if streamer is None:
-        return False
-    mod = ChannelModerator.query.filter_by(streamer_id=streamer_id, user_id=actor_user.id).first()
-    return mod is not None
+    ).all()
+    if not matches:
+        return None
+    if len(matches) == 1:
+        return matches[0]
+    # Prefer Twitch-linked user when resolving by username/twitch_id to avoid local admin collision.
+    for u in matches:
+        if u.twitch_id is not None:
+            return u
+    return matches[0]
 
 
 def _can_manage_moderators(actor_user, streamer):
@@ -86,14 +87,18 @@ def remove_moderator(streamer, moderator_user_id, actor_user):
 
 
 def manual_adjust_balance(actor_user, streamer_id, target_username, amount, reason):
+    streamer = db.session.get(Streamer, streamer_id)
+    if streamer is None or (actor_user.global_role != "admin" and not streamer.is_active):
+        raise ModerationError("Канал не найден")
     if not _can_manage_streamer(actor_user, streamer_id):
         raise ModerationAccessError("Нет прав на корректировку баланса")
-    if isinstance(amount, bool):
-        raise ModerationError("Сумма должна быть целым числом")
-    try:
-        amount = int(amount)
-    except (TypeError, ValueError):
-        raise ModerationError("Сумма должна быть целым числом")
+    amount = parse_strict_int(
+        amount,
+        "Сумма",
+        min_value=-INT64_MAX,
+        max_value=INT64_MAX,
+        exc_cls=ModerationError,
+    )
     if amount == 0:
         raise ModerationError("Сумма не может быть равна нулю")
     if not reason or not str(reason).strip():
@@ -101,7 +106,7 @@ def manual_adjust_balance(actor_user, streamer_id, target_username, amount, reas
     target = _find_user(target_username)
     if target is None:
         raise ModerationError("Пользователь не найден")
-    reason = str(reason).strip()
+    reason = str(reason).strip()[:500]
     try:
         change_balance(
             user_id=target.id,
@@ -118,6 +123,30 @@ def manual_adjust_balance(actor_user, streamer_id, target_username, amount, reas
             action="manual_balance_adjust",
             details_json={"target_user_id": target.id, "target_username": target.username, "amount": amount, "reason": reason},
         ))
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        raise
+    return target
+
+
+def toggle_user_ban(actor_user, target_user_id):
+    if actor_user is None or actor_user.global_role != "admin":
+        raise ModerationAccessError("Только администратор может управлять блокировками")
+    target = db.session.get(User, target_user_id)
+    if target is None:
+        raise ModerationError("Пользователь не найден")
+    if target.id == actor_user.id:
+        raise ModerationError("Нельзя забанить себя")
+    try:
+        target.is_banned = not target.is_banned
+        db.session.add(
+            AuditLog(
+                actor_id=actor_user.id,
+                action="user_ban_toggled",
+                details_json={"target_user_id": target.id, "is_banned": target.is_banned},
+            )
+        )
         db.session.commit()
     except Exception:
         db.session.rollback()

@@ -1,13 +1,10 @@
-from datetime import datetime, timezone
+from datetime import datetime
 
 from sqlalchemy import String, Boolean, DateTime, ForeignKey, Integer, Text, JSON, CheckConstraint, UniqueConstraint, Index
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app import db
-
-
-def utcnow():
-    return datetime.now(timezone.utc)
+from app.utils.time import utcnow
 
 
 class PrizeTemplate(db.Model):
@@ -64,6 +61,7 @@ class UserInventory(db.Model):
     __table_args__ = (
         Index("ix_user_inventory_user_created", "user_id", "created_at"),
         Index("ix_user_inventory_streamer_id", "streamer_id"),
+        Index("ix_user_inventory_created_at", "created_at"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)

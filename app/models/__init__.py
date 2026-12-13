@@ -9,7 +9,7 @@ from app.models.streamer import (
 from app.models.economy import Currency, Wallet, Transaction
 from app.models.games import GameConfig, BlackjackSession
 from app.models.cases import PrizeTemplate, Case, CaseItem, UserInventory, RedemptionRequest
-from app.models.audit import AuditLog
+from app.models.audit import AuditLog, AdminLoginAttempt
 
 __all__ = [
     "User",
@@ -31,4 +31,5 @@ __all__ = [
     "UserInventory",
     "RedemptionRequest",
     "AuditLog",
+    "AdminLoginAttempt",
 ]

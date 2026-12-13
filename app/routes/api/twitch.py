@@ -61,7 +61,11 @@ def list_channel_rewards():
 def create_channel_reward_api():
     user = get_current_user()
     streamer = Streamer.query.filter_by(user_id=user.id, is_active=True).first()
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
+    if data is None:
+        data = {}
+    elif not isinstance(data, dict):
+        return jsonify({"error": "Некорректный формат запроса"}), 400
     try:
         mapping = create_channel_custom_reward(
             streamer,
@@ -108,7 +112,11 @@ def create_default_rewards_api():
 def update_channel_reward_api(mapping_id):
     user = get_current_user()
     streamer = Streamer.query.filter_by(user_id=user.id, is_active=True).first()
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
+    if data is None:
+        data = {}
+    elif not isinstance(data, dict):
+        return jsonify({"error": "Некорректный формат запроса"}), 400
     try:
         mapping = update_reward_denomination(
             streamer,

@@ -1,7 +1,7 @@
 import random
-from datetime import datetime, timezone
 
 from app import db
+from sqlalchemy.exc import IntegrityError
 from app.models import (
     Case,
     CaseItem,
@@ -9,12 +9,13 @@ from app.models import (
     RedemptionRequest,
     PrizeTemplate,
     Streamer,
-    ChannelModerator,
-    Currency,
     AuditLog,
 )
 from app.services.alert_service import emit_stream_alert
-from app.services.economy_service import change_balance, get_or_create_wallet
+from app.services.economy_service import change_balance
+from app.utils.access import can_manage_streamer as _can_manage_streamer
+from app.utils.time import utcnow as _utcnow
+from app.utils.validation import INT32_MAX, parse_strict_int, validate_safe_url
 
 
 class CaseError(ValueError):
@@ -29,19 +30,9 @@ ALLOWED_RARITIES = {"common", "rare", "epic", "legendary"}
 
 
 def _parse_positive_int(value, field_label):
-    if isinstance(value, bool):
-        raise CaseError(f"{field_label} должно быть целым числом")
-    try:
-        parsed = int(value)
-    except (TypeError, ValueError):
-        raise CaseError(f"{field_label} должно быть числом")
-    if parsed <= 0:
-        raise CaseError(f"{field_label} должно быть положительным")
-    return parsed
-
-
-def _utcnow():
-    return datetime.now(timezone.utc)
+    return parse_strict_int(
+        value, field_label, min_value=1, max_value=INT32_MAX, exc_cls=CaseError
+    )
 
 
 def _get_streamer_case(streamer, case_id):
@@ -56,16 +47,22 @@ def create_case(streamer, title, price, description="", image_url="", is_active=
     if not clean_title:
         raise CaseError("Название кейса обязательно")
     price = _parse_positive_int(price, "Значение цены")
+    clean_image_url = validate_safe_url(image_url, max_length=500, label="URL изображения", exc_cls=CaseError)
+    clean_description = str(description or "").strip()[:2000]
     case = Case(
         streamer_id=streamer.id,
         title=clean_title[:255],
-        description=description,
-        image_url=image_url,
+        description=clean_description,
+        image_url=clean_image_url,
         price=price,
         is_active=bool(is_active),
     )
-    db.session.add(case)
-    db.session.commit()
+    try:
+        db.session.add(case)
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        raise
     return case
 
 
@@ -88,9 +85,9 @@ def update_case(
     if price is not None:
         case.price = _parse_positive_int(price, "Значение цены")
     if description is not None:
-        case.description = description
+        case.description = str(description or "").strip()[:2000]
     if image_url is not None:
-        case.image_url = image_url
+        case.image_url = validate_safe_url(image_url, max_length=500, label="URL изображения", exc_cls=CaseError)
     if is_active is not None:
         case.is_active = bool(is_active)
     try:
@@ -113,10 +110,29 @@ def update_case(
     return case
 
 
-def toggle_case(streamer, case_id):
+def toggle_case(streamer, case_id, actor_user=None):
     case = _get_streamer_case(streamer, case_id)
-    case.is_active = not case.is_active
-    db.session.commit()
+    new_active = not case.is_active
+    if new_active and CaseItem.query.filter_by(case_id=case.id).count() == 0:
+        raise CaseError("Нельзя включить пустой кейс — сначала добавьте хотя бы один предмет")
+    try:
+        case.is_active = new_active
+        db.session.add(
+            AuditLog(
+                actor_id=actor_user.id if actor_user else streamer.user_id,
+                streamer_id=streamer.id,
+                action="case_toggled",
+                details_json={
+                    "case_id": case.id,
+                    "title": case.title,
+                    "is_active": case.is_active,
+                },
+            )
+        )
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        raise
     return case
 
 
@@ -171,7 +187,7 @@ def add_case_item(streamer, case_id, title, rarity, item_type, weight, descripti
     item = CaseItem(
         case_id=case.id,
         title=clean_title[:255],
-        description=description,
+        description=str(description or "").strip()[:2000],
         rarity=clean_rarity,
         item_type=item_type,
         currency_amount=currency_amount,
@@ -184,7 +200,8 @@ def add_case_item(streamer, case_id, title, rarity, item_type, weight, descripti
 
 def add_item_from_template(streamer, case_id, template_id, weight=10):
     case = _get_streamer_case(streamer, case_id)
-    template = db.session.get(PrizeTemplate, template_id)
+    parsed_template_id = _parse_positive_int(template_id, "ID шаблона")
+    template = db.session.get(PrizeTemplate, parsed_template_id)
     if template is None:
         raise CaseError("Шаблон не найден")
     weight = _parse_positive_int(weight, "Значение веса")
@@ -231,6 +248,10 @@ def delete_case_item(streamer, item_id):
             {"case_item_id": None}, synchronize_session=False
         )
         db.session.delete(item)
+        db.session.flush()
+        # Automatically deactivate case if its last item was removed so catalog never exposes an empty active case.
+        if case.is_active and CaseItem.query.filter_by(case_id=case.id).count() == 0:
+            case.is_active = False
         db.session.commit()
     except Exception:
         db.session.rollback()
@@ -250,6 +271,9 @@ def get_case_items_with_chances(case_id):
 
 
 def open_case(user_id, streamer_id, case_id):
+    streamer = Streamer.query.filter_by(id=streamer_id, is_active=True).first()
+    if streamer is None:
+        raise CaseError("Канал не найден или неактивен")
     case = Case.query.filter_by(id=case_id, streamer_id=streamer_id).first()
     if case is None:
         raise CaseError("Кейс не найден")
@@ -295,6 +319,7 @@ def open_case(user_id, streamer_id, case_id):
                 commit=False,
             )
         else:
+            # Use a savepoint so concurrent deletion of the CaseItem template falls back cleanly to case_item_id=None.
             inv = UserInventory(
                 user_id=user_id,
                 streamer_id=streamer_id,
@@ -304,8 +329,22 @@ def open_case(user_id, streamer_id, case_id):
                 case_price_snapshot=case.price,
                 status="in_inventory",
             )
-            db.session.add(inv)
-            db.session.flush()
+            try:
+                with db.session.begin_nested():
+                    db.session.add(inv)
+                    db.session.flush()
+            except IntegrityError:
+                inv = UserInventory(
+                    user_id=user_id,
+                    streamer_id=streamer_id,
+                    case_item_id=None,
+                    item_title_snapshot=chosen.title,
+                    item_rarity_snapshot=chosen.rarity,
+                    case_price_snapshot=case.price,
+                    status="in_inventory",
+                )
+                db.session.add(inv)
+                db.session.flush()
             inventory_id = inv.id
 
         if chosen.rarity in ("epic", "legendary"):
@@ -341,9 +380,11 @@ def open_case(user_id, streamer_id, case_id):
 
 
 def activate_prize(user_id, inventory_id, user_comment=""):
+    clean_comment = str(user_comment or "").strip()[:500]
     try:
         inv = (
             UserInventory.query.filter_by(id=inventory_id)
+            .populate_existing()
             .with_for_update()
             .first()
         )
@@ -356,7 +397,7 @@ def activate_prize(user_id, inventory_id, user_comment=""):
             inventory_id=inv.id,
             streamer_id=inv.streamer_id,
             user_id=user_id,
-            user_comment=user_comment,
+            user_comment=clean_comment,
             status="pending",
         )
         db.session.add(redemption)
@@ -364,7 +405,7 @@ def activate_prize(user_id, inventory_id, user_comment=""):
             streamer_id=inv.streamer_id,
             alert_type="redemption",
             title=inv.item_title_snapshot,
-            subtitle=(user_comment or "").strip() or "Новая заявка на выдачу награды",
+            subtitle=clean_comment or "Новая заявка на выдачу награды",
             rarity=inv.item_rarity_snapshot,
             actor_id=user_id,
             commit=False,
@@ -376,44 +417,44 @@ def activate_prize(user_id, inventory_id, user_comment=""):
         raise
 
 
-def _can_manage_streamer(actor_user, streamer_id):
-    if actor_user.global_role == "admin":
-        return True
-    streamer = Streamer.query.filter_by(id=streamer_id, is_active=True).first()
-    if streamer is None:
-        return False
-    if streamer.user_id == actor_user.id:
-        return True
-    mod = ChannelModerator.query.filter_by(streamer_id=streamer_id, user_id=actor_user.id).first()
-    return mod is not None
-
-
 def process_redemption(actor_user, request_id, action, processor_comment="", refund=False):
     if action not in ("complete", "reject"):
         raise CaseError("Неверное действие")
 
+    clean_comment = str(processor_comment or "").strip()[:500]
+
+    # Verify permissions BEFORE acquiring row locks or revealing status (prevents IDOR state oracle).
+    meta = db.session.query(RedemptionRequest.streamer_id).filter_by(id=request_id).first()
+    if meta is None:
+        raise CaseError("Заявка не найдена")
+    if not _can_manage_streamer(actor_user, meta[0]):
+        raise CaseAccessError("Нет прав на обработку заявки")
+
     try:
         req = (
             RedemptionRequest.query.filter_by(id=request_id)
+            .populate_existing()
             .with_for_update()
             .first()
         )
         if req is None:
             raise CaseError("Заявка не найдена")
-        if req.status != "pending":
-            raise CaseError("Заявка уже обработана")
         if not _can_manage_streamer(actor_user, req.streamer_id):
             raise CaseAccessError("Нет прав на обработку заявки")
+        if req.status != "pending":
+            raise CaseError("Заявка уже обработана")
 
         inv = (
             UserInventory.query.filter_by(id=req.inventory_id)
+            .populate_existing()
             .with_for_update()
             .first()
         )
         req.processed_by_id = actor_user.id
-        req.processor_comment = processor_comment
+        req.processor_comment = clean_comment
         req.processed_at = _utcnow()
 
+        refund_amount = 0
         if action == "complete":
             req.status = "completed"
             if inv is not None:
@@ -422,7 +463,6 @@ def process_redemption(actor_user, request_id, action, processor_comment="", ref
             req.status = "rejected"
             if inv is not None:
                 inv.status = "rejected"
-            refund_amount = 0
             if refund:
                 if inv is not None and inv.case_price_snapshot is not None:
                     refund_amount = inv.case_price_snapshot or 0
@@ -439,7 +479,7 @@ def process_redemption(actor_user, request_id, action, processor_comment="", ref
                         refund_amount,
                         "prize_refund",
                         actor_id=actor_user.id,
-                        reason=processor_comment,
+                        reason=clean_comment,
                         commit=False,
                     )
                     req.refunded = True

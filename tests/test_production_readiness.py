@@ -349,8 +349,12 @@ def test_local_admin_cli_login_and_rate_limit(client, app):
     r_limited = client.post("/auth/admin", data={"username": "site_admin", "password": "StrongPass123456!"})
     assert r_limited.status_code == 429
 
-    # Clear attempts and verify valid login succeeds and opens admin cabinet
-    app.extensions["admin_login_attempts"].clear()
+    # Clear attempts in DB and verify valid login succeeds and opens admin cabinet
+    from app.models import AdminLoginAttempt
+
+    with app.app_context():
+        AdminLoginAttempt.query.delete()
+        db.session.commit()
     r_login = client.post("/auth/admin", data={"username": "site_admin", "password": "StrongPass123456!"})
     assert r_login.status_code == 302
     assert "/cabinet?tab=admin" in r_login.headers["Location"]
