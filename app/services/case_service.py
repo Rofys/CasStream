@@ -167,8 +167,18 @@ def delete_case_item(streamer, item_id):
     case = db.session.get(Case, item.case_id)
     if case is None or case.streamer_id != streamer.id:
         raise CaseAccessError("Нет доступа к предмету")
-    db.session.delete(item)
-    db.session.commit()
+    try:
+        # Detach existing inventory snapshots before deleting the template item
+        # so foreign key constraints (SQLite FK / PostgreSQL) succeed while
+        # preserving viewer inventory history (item_title_snapshot / rarity).
+        UserInventory.query.filter_by(case_item_id=item.id).update(
+            {"case_item_id": None}, synchronize_session=False
+        )
+        db.session.delete(item)
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        raise
     return True
 
 

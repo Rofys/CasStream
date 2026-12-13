@@ -68,7 +68,9 @@ class UserInventory(db.Model):
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
     streamer_id: Mapped[int] = mapped_column(ForeignKey("streamers.id"), nullable=False)
-    case_item_id: Mapped[int | None] = mapped_column(ForeignKey("case_items.id"), nullable=True)
+    case_item_id: Mapped[int | None] = mapped_column(
+        ForeignKey("case_items.id", ondelete="SET NULL"), nullable=True
+    )
     item_title_snapshot: Mapped[str] = mapped_column(String(255), nullable=False)
     item_rarity_snapshot: Mapped[str] = mapped_column(String(20), nullable=False)
     status: Mapped[str] = mapped_column(String(20), default="in_inventory", nullable=False)

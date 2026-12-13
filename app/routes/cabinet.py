@@ -1,10 +1,12 @@
-from flask import Blueprint, flash, redirect, render_template, request, session, url_for
+from flask import Blueprint, current_app, flash, redirect, render_template, request, session, url_for
 from sqlalchemy.orm import joinedload
 
 from app import db
 from app.models import AuditLog, Streamer, Currency, InviteCode, User, GameConfig, Case, CaseItem, UserInventory, RedemptionRequest, PrizeTemplate, ChannelModerator
 from app.services.alert_service import emit_stream_alert, ensure_overlay_token
 from app.services.case_service import (
+    CaseAccessError,
+    CaseError,
     create_case,
     toggle_case,
     add_case_item,
@@ -521,8 +523,11 @@ def delete_case_item_route(item_id):
         return redirect(url_for("cabinet.index", tab="streamer"))
     try:
         delete_case_item(streamer, item_id)
-    except Exception as exc:
+    except (CaseError, CaseAccessError) as exc:
         flash(str(exc), "error")
+    except Exception:
+        current_app.logger.exception("Unexpected error deleting case item %s", item_id)
+        flash("Не удалось удалить предмет", "error")
     else:
         flash("Предмет удалён", "success")
     return redirect(url_for("cabinet.index", tab="streamer"))

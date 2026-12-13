@@ -362,3 +362,39 @@ def test_local_admin_cli_login_and_rate_limit(client, app):
         assert AuditLog.query.filter_by(action="cli_local_admin_saved").count() == 1
         assert AuditLog.query.filter_by(action="admin_login").count() == 1
 
+
+def test_delete_case_item_preserves_existing_inventory_snapshots(client, app):
+    from app.models import Case, CaseItem, UserInventory
+
+    with app.app_context():
+        st_user = authenticate_dev("streamer2")
+        viewer = authenticate_dev("viewer")
+        streamer = Streamer.query.filter_by(user_id=st_user.id).first()
+        case = Case.query.filter_by(streamer_id=streamer.id).first()
+        item = CaseItem.query.filter_by(case_id=case.id, item_type="prize").first()
+        inv = UserInventory(
+            user_id=viewer.id,
+            streamer_id=streamer.id,
+            case_item_id=item.id,
+            item_title_snapshot=item.title,
+            item_rarity_snapshot=item.rarity,
+            status="rejected",
+        )
+        db.session.add(inv)
+        db.session.commit()
+        item_id = item.id
+        inv_id = inv.id
+        saved_title = item.title
+
+    client.get("/auth/dev/streamer2")
+    r_del = client.post(f"/cabinet/cases/items/{item_id}/delete")
+    assert r_del.status_code == 302
+
+    with app.app_context():
+        assert db.session.get(CaseItem, item_id) is None
+        inv_after = db.session.get(UserInventory, inv_id)
+        assert inv_after is not None
+        assert inv_after.case_item_id is None
+        assert inv_after.item_title_snapshot == saved_title
+
+
