@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import String, Boolean, DateTime, ForeignKey, Integer, Text, JSON, CheckConstraint, UniqueConstraint
+from sqlalchemy import String, Boolean, DateTime, ForeignKey, Integer, Text, JSON, CheckConstraint, UniqueConstraint, Index
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app import db
@@ -23,6 +23,9 @@ class PrizeTemplate(db.Model):
 
 class Case(db.Model):
     __tablename__ = "cases"
+    __table_args__ = (
+        Index("ix_cases_streamer_active", "streamer_id", "is_active"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     streamer_id: Mapped[int] = mapped_column(ForeignKey("streamers.id"), nullable=False)
@@ -57,6 +60,10 @@ class CaseItem(db.Model):
 
 class UserInventory(db.Model):
     __tablename__ = "user_inventory"
+    __table_args__ = (
+        Index("ix_user_inventory_user_created", "user_id", "created_at"),
+        Index("ix_user_inventory_streamer_id", "streamer_id"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
@@ -74,6 +81,7 @@ class RedemptionRequest(db.Model):
     __tablename__ = "redemption_requests"
     __table_args__ = (
         UniqueConstraint("inventory_id", name="uq_redemption_inventory"),
+        Index("ix_redemption_requests_streamer_status", "streamer_id", "status"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)

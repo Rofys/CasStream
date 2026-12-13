@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import String, DateTime, ForeignKey, JSON, Text
+from sqlalchemy import String, DateTime, ForeignKey, JSON, Text, Index
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app import db
@@ -12,6 +12,10 @@ def utcnow():
 
 class AuditLog(db.Model):
     __tablename__ = "audit_logs"
+    __table_args__ = (
+        Index("ix_audit_logs_streamer_created", "streamer_id", "created_at"),
+        Index("ix_audit_logs_action_created", "action", "created_at"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     actor_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)

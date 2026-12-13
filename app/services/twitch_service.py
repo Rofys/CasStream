@@ -1,6 +1,8 @@
 import hashlib
 import hmac
 import json
+import logging
+import threading
 from datetime import datetime, timedelta, timezone
 
 import requests
@@ -12,6 +14,9 @@ from app.models import AuditLog, Streamer, TwitchEventLog, TwitchRewardMapping, 
 from app.services.alert_service import emit_stream_alert
 from app.services.economy_service import change_balance, get_or_create_wallet
 from app.utils.crypto import TokenCryptoError, decrypt_token, encrypt_token
+
+logger = logging.getLogger(__name__)
+_APP_TOKEN_LOCK = threading.Lock()
 
 TWITCH_TOKEN_URL = "https://id.twitch.tv/oauth2/token"
 TWITCH_HELIX_STREAMS_URL = "https://api.twitch.tv/helix/streams"
@@ -197,11 +202,27 @@ def refresh_expiring_tokens(leeway_seconds=300):
     return {"checked": checked, "refreshed": refreshed, "failed": failed}
 
 
-def get_app_access_token():
+def clear_app_access_token_cache():
+    with _APP_TOKEN_LOCK:
+        cache = current_app.extensions.get("twitch_app_token_cache")
+        if isinstance(cache, dict):
+            cache.clear()
+
+
+def get_app_access_token(force_refresh=False):
     client_id = current_app.config.get("TWITCH_CLIENT_ID", "")
     client_secret = current_app.config.get("TWITCH_CLIENT_SECRET", "")
     if not client_id or not client_secret:
         raise TwitchAuthError("Twitch Client ID/Secret не настроены")
+
+    cache_key = (client_id, client_secret)
+    now = _utcnow()
+    with _APP_TOKEN_LOCK:
+        cache = current_app.extensions.setdefault("twitch_app_token_cache", {})
+        if not force_refresh:
+            entry = cache.get(cache_key)
+            if entry and entry["expires_at"] > now:
+                return entry["token"]
 
     resp = requests.post(
         TWITCH_TOKEN_URL,
@@ -213,9 +234,22 @@ def get_app_access_token():
         timeout=10,
     )
     resp.raise_for_status()
-    token = resp.json().get("access_token")
+    payload = resp.json()
+    token = payload.get("access_token")
     if not token:
         raise TwitchAuthError("Не удалось получить app access token Twitch")
+
+    try:
+        expires_in = int(payload.get("expires_in", 3600))
+    except (TypeError, ValueError):
+        expires_in = 3600
+    ttl = max(60, expires_in - 60)
+    with _APP_TOKEN_LOCK:
+        cache = current_app.extensions.setdefault("twitch_app_token_cache", {})
+        cache[cache_key] = {
+            "token": token,
+            "expires_at": _utcnow() + timedelta(seconds=ttl),
+        }
     return token
 
 
@@ -249,6 +283,17 @@ def sync_streamers_live_status():
             params=params,
             timeout=10,
         )
+        if resp.status_code == 401:
+            app_token = get_app_access_token(force_refresh=True)
+            resp = requests.get(
+                TWITCH_HELIX_STREAMS_URL,
+                headers={
+                    "Client-Id": client_id,
+                    "Authorization": f"Bearer {app_token}",
+                },
+                params=params,
+                timeout=10,
+            )
         resp.raise_for_status()
         for item in resp.json().get("data", []):
             uid = str(item.get("user_id") or "")
@@ -1110,7 +1155,11 @@ def process_eventsub_message(headers, raw_body):
         try:
             update_redemption_status(streamer, reward_id, redemption_id, "FULFILLED")
         except Exception:
-            pass
+            logger.exception(
+                "Failed to mark Twitch redemption %s as FULFILLED for streamer %s",
+                redemption_id,
+                streamer.slug,
+            )
 
     return {
         "type": "notification",

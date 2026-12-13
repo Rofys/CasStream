@@ -51,8 +51,16 @@ document.addEventListener("DOMContentLoaded", function () {
 
   function renderCasesStats() {
     if (!casesStatsEl) return;
-    const bestLabel = casesStats.bestRarity ? (RARITY_LABELS[casesStats.bestRarity] || casesStats.bestRarity) : "—";
-    casesStatsEl.innerHTML = 'Открыто: <strong>' + casesStats.opened + '</strong> • Лучший: <strong>' + bestLabel + "</strong>";
+    const bestLabel = casesStats.bestRarity ? (RARITY_LABELS[casesStats.bestRarity] || String(casesStats.bestRarity)) : "—";
+    casesStatsEl.textContent = "";
+    casesStatsEl.appendChild(document.createTextNode("Открыто: "));
+    const openedStrong = document.createElement("strong");
+    openedStrong.textContent = String(Number(casesStats.opened) || 0);
+    casesStatsEl.appendChild(openedStrong);
+    casesStatsEl.appendChild(document.createTextNode(" • Лучший: "));
+    const bestStrong = document.createElement("strong");
+    bestStrong.textContent = bestLabel;
+    casesStatsEl.appendChild(bestStrong);
   }
   renderCasesStats();
 
@@ -163,7 +171,12 @@ document.addEventListener("DOMContentLoaded", function () {
     const rarity = wonItem.rarity || "common";
     if (statusLabelEl) statusLabelEl.textContent = "Награда получена!";
     if (winIconEl) {
-      winIconEl.innerHTML = '<img src="' + getItemIconUrl(wonItem) + '" alt="" class="roulette-win-art">';
+      winIconEl.textContent = "";
+      const winImg = document.createElement("img");
+      winImg.src = getItemIconUrl(wonItem);
+      winImg.alt = "";
+      winImg.className = "roulette-win-art";
+      winIconEl.appendChild(winImg);
     }
     if (godraysEl) {
       godraysEl.className = "roulette-godrays rays-" + rarity;

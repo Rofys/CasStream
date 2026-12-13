@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import BigInteger, String, Boolean, DateTime, ForeignKey, Integer, Text, JSON, UniqueConstraint
+from sqlalchemy import BigInteger, String, Boolean, DateTime, ForeignKey, Integer, Text, JSON, UniqueConstraint, Index
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app import db
@@ -59,6 +59,9 @@ class ChannelModerator(db.Model):
 
 class TwitchRewardMapping(db.Model):
     __tablename__ = "twitch_reward_mappings"
+    __table_args__ = (
+        Index("ix_twitch_reward_mappings_streamer_reward", "streamer_id", "twitch_reward_id"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     streamer_id: Mapped[int] = mapped_column(ForeignKey("streamers.id"), nullable=False)
@@ -85,6 +88,9 @@ class TwitchEventLog(db.Model):
 
 class StreamAlert(db.Model):
     __tablename__ = "stream_alerts"
+    __table_args__ = (
+        Index("ix_stream_alerts_created_at", "created_at"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     streamer_id: Mapped[int] = mapped_column(ForeignKey("streamers.id"), nullable=False, index=True)

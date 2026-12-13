@@ -132,3 +132,72 @@ def register_commands(app):
                 if wallet is None or wallet.balance == 0:
                     change_balance(viewer.id, st.id, 1000, "manual_adjust", reason="Dev seed")
         click.echo("Dev streamers seeded (neonfox, cyberwolf) and dev_mod assigned to neonfox.")
+
+    @app.cli.command("set-admin")
+    @click.argument("username")
+    @click.option("--revoke", is_flag=True, help="Снять права глобального администратора")
+    @with_appcontext
+    def set_admin(username, revoke):
+        from sqlalchemy import func, or_
+        from app.models import AuditLog, User
+
+        login = (username or "").strip().lstrip("@")
+        if not login:
+            raise click.ClickException("Укажите username или twitch_id пользователя")
+
+        user = User.query.filter(
+            or_(
+                func.lower(User.username) == login.lower(),
+                func.lower(User.twitch_id) == login.lower(),
+            )
+        ).first()
+        if user is None:
+            raise click.ClickException(
+                f"Пользователь '{login}' не найден. Сначала он должен один раз войти на платформу через Twitch."
+            )
+
+        new_role = "user" if revoke else "admin"
+        user.global_role = new_role
+        db.session.add(
+            AuditLog(
+                actor_id=None,
+                action="cli_admin_role_updated",
+                details_json={
+                    "user_id": user.id,
+                    "username": user.username,
+                    "global_role": new_role,
+                },
+            )
+        )
+        db.session.commit()
+        if revoke:
+            click.echo(f"Права администратора сняты с пользователя @{user.username} (id={user.id}).")
+        else:
+            click.echo(f"Пользователь @{user.username} (id={user.id}) назначен глобальным администратором.")
+
+    @app.cli.command("create-admin")
+    @click.argument("username")
+    @click.option("--password", default=None, help="Пароль (минимум 12 символов)")
+    @click.option("--display-name", default=None, help="Отображаемое имя")
+    @click.option("--generate", is_flag=True, help="Сгенерировать случайный надёжный пароль")
+    @with_appcontext
+    def create_admin(username, password, display_name, generate):
+        import secrets
+        from app.services.auth_service import create_or_update_local_admin
+
+        generated_pw = None
+        if generate:
+            generated_pw = secrets.token_urlsafe(18)
+            password = generated_pw
+        elif not password:
+            password = click.prompt("Пароль (мин. 12 символов)", hide_input=True, confirmation_prompt=True)
+
+        try:
+            user, created = create_or_update_local_admin(username, password, display_name=display_name)
+        except ValueError as exc:
+            raise click.ClickException(str(exc))
+
+        action_word = "создан" if created else "обновлён"
+        click.echo(f"Локальный администратор @{user.username} (id={user.id}) {action_word}.")
+        if generated_pw:
+            click.echo(f"Сгенерированный пароль: {generated_pw}")

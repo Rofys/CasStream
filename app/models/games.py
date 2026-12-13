@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import String, Boolean, DateTime, ForeignKey, Integer, BigInteger, JSON
+from sqlalchemy import String, Boolean, DateTime, ForeignKey, Integer, BigInteger, JSON, Index
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app import db
@@ -25,6 +25,9 @@ class GameConfig(db.Model):
 
 class BlackjackSession(db.Model):
     __tablename__ = "blackjack_sessions"
+    __table_args__ = (
+        Index("ix_blackjack_sessions_user_streamer_status", "user_id", "streamer_id", "status"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)

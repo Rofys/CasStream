@@ -1,12 +1,17 @@
 import secrets
+from urllib.parse import urlparse
 
 from flask import Blueprint, current_app, flash, redirect, render_template, request, session, url_for
 
 from app.services.auth_service import (
     authenticate_dev,
+    authenticate_local_admin,
+    clear_admin_login_failures,
     get_current_user,
+    is_admin_login_rate_limited,
     login_user,
     logout_user,
+    record_admin_login_failure,
     twitch_auth_url,
     twitch_callback,
 )
@@ -22,12 +27,58 @@ from app.utils.decorators import login_required, streamer_required
 auth_bp = Blueprint("auth", __name__, url_prefix="/auth")
 
 
+def _safe_next_url(target, default_endpoint="main.index"):
+    fallback = url_for(default_endpoint)
+    if not target or not isinstance(target, str):
+        return fallback
+    candidate = target.strip()
+    if not candidate or not candidate.startswith("/") or candidate.startswith("//") or "\\" in candidate:
+        return fallback
+    parsed = urlparse(candidate)
+    if parsed.scheme or parsed.netloc:
+        return fallback
+    return candidate
+
+
 @auth_bp.route("/login")
 def login():
     return render_template(
         "auth/login.html",
         dev_auth_enabled=current_app.config.get("DEV_AUTH_ENABLED", False),
     )
+
+
+@auth_bp.route("/admin", methods=["GET", "POST"])
+def admin_login():
+    current = get_current_user()
+    if current is not None and current.global_role == "admin":
+        return redirect(url_for("cabinet.index", tab="admin"))
+
+    if request.method == "POST":
+        username = (request.form.get("username") or "").strip()
+        password = request.form.get("password") or ""
+        remote_ip = request.remote_addr or "unknown"
+
+        if is_admin_login_rate_limited(remote_ip, username):
+            flash("Слишком много неудачных попыток входа. Попробуйте через 15 минут.", "error")
+            return render_template("auth/admin_login.html", username=username), 429
+
+        user = authenticate_local_admin(username, password, remote_ip=remote_ip)
+        if user is None:
+            record_admin_login_failure(remote_ip, username)
+            flash("Неверный логин или пароль", "error")
+            return render_template("auth/admin_login.html", username=username), 401
+
+        clear_admin_login_failures(remote_ip, username)
+        session.clear()
+        login_user(user)
+        flash(f"Вы вошли как администратор ({user.display_name or user.username})", "success")
+        next_target = request.form.get("next") or request.args.get("next")
+        if next_target:
+            return redirect(_safe_next_url(next_target, default_endpoint="cabinet.index"))
+        return redirect(url_for("cabinet.index", tab="admin"))
+
+    return render_template("auth/admin_login.html", username="")
 
 
 @auth_bp.route("/dev/<role>")
@@ -40,7 +91,7 @@ def dev_login(role):
         return redirect(url_for("auth.login"))
     login_user(user)
     flash(f"Вы вошли как {user.display_name or user.username}", "success")
-    return redirect(request.args.get("next") or url_for("main.index"))
+    return redirect(_safe_next_url(request.args.get("next")))
 
 
 @auth_bp.route("/twitch")
@@ -48,6 +99,11 @@ def twitch_login():
     state = secrets.token_urlsafe(24)
     session["twitch_oauth_state"] = state
     session["twitch_oauth_mode"] = "login"
+    next_url = request.args.get("next")
+    if next_url:
+        session["twitch_oauth_next"] = _safe_next_url(next_url)
+    else:
+        session.pop("twitch_oauth_next", None)
     try:
         url = twitch_auth_url(state=state)
     except TwitchAuthError as exc:
@@ -78,6 +134,7 @@ def twitch_connect():
 def twitch_callback_route():
     expected_state = session.pop("twitch_oauth_state", None)
     oauth_mode = session.pop("twitch_oauth_mode", "login")
+    oauth_next = session.pop("twitch_oauth_next", None)
     req_state = request.args.get("state")
     if not expected_state or req_state != expected_state:
         flash("Ошибка проверки OAuth state", "error")
@@ -132,7 +189,9 @@ def twitch_callback_route():
                 if created_cnt > 0:
                     flash(f"На Twitch-канале автоматически создано базовых наград: {created_cnt}", "success")
             except Exception:
-                pass
+                current_app.logger.exception(
+                    "Failed to ensure default topup rewards for streamer %s", streamer.slug
+                )
         if (
             streamer is not None
             and current_app.config.get("TWITCH_EVENTSUB_CALLBACK_URL")
@@ -149,7 +208,7 @@ def twitch_callback_route():
             flash("Twitch-канал подключён", "success")
         return redirect(url_for("cabinet.index", tab="streamer"))
     flash(f"Добро пожаловать, {user.display_name or user.username}", "success")
-    return redirect(request.args.get("next") or url_for("main.index"))
+    return redirect(_safe_next_url(oauth_next or request.args.get("next")))
 
 
 @auth_bp.route("/logout")

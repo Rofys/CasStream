@@ -555,16 +555,18 @@ def fetch_twitch_rewards_route():
     except Exception as exc:
         flash(str(exc), "error")
     else:
-        session["twitch_fetched_rewards"] = [
+        compact_rewards = [
             {
-                "id": item.get("id"),
-                "title": item.get("title") or item.get("id"),
+                "id": str(item.get("id"))[:64],
+                "title": str(item.get("title") or item.get("id"))[:60],
                 "cost": item.get("cost"),
             }
             for item in rewards
             if item.get("id")
         ]
-        flash(f"Загружено наград Twitch: {len(session['twitch_fetched_rewards'])}", "success")
+        # Keep cookie session safely below the 4 KB browser limit.
+        session["twitch_fetched_rewards"] = compact_rewards[:25]
+        flash(f"Загружено наград Twitch: {len(compact_rewards)}", "success")
     return redirect(url_for("cabinet.index", tab="streamer"))
 
 

@@ -1,0 +1,69 @@
+services:
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file:
+      - .env.production
+    environment:
+      FLASK_ENV: production
+      ENABLE_BACKGROUND_WORKER: "False"
+      DATABASE_URL: ${DATABASE_URL:-sqlite:////app/instance/app.db}
+      GUNICORN_WORKERS: ${GUNICORN_WORKERS:-1}
+      GUNICORN_THREADS: ${GUNICORN_THREADS:-4}
+    volumes:
+      - sqlite_data:/app/instance
+      - uploads_data:/app/app/static/uploads
+    expose:
+      - "8000"
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["flask", "twitch-worker"]
+    restart: unless-stopped
+    env_file:
+      - .env.production
+    environment:
+      FLASK_ENV: production
+      ENABLE_BACKGROUND_WORKER: "False"
+      DATABASE_URL: ${DATABASE_URL:-sqlite:////app/instance/app.db}
+    healthcheck:
+      disable: true
+    volumes:
+      - sqlite_data:/app/instance
+    depends_on:
+      - web
+
+  nginx:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN:?DOMAIN must be set in .env.production}
+      NGINX_ENVSUBST_FILTER: "^DOMAIN$$"
+    volumes:
+      - ./deploy/nginx/casstream.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ./app/static:/var/www/casstream/static:ro
+      - uploads_data:/var/www/casstream/uploads:ro
+      - certbot_www:/var/www/certbot:ro
+      - certbot_conf:/etc/letsencrypt:ro
+    depends_on:
+      - web
+
+  certbot:
+    image: certbot/certbot:latest
+    profiles: ["certbot"]
+    volumes:
+      - certbot_www:/var/www/certbot
+      - certbot_conf:/etc/letsencrypt
+
+volumes:
+  sqlite_data:
+  uploads_data:
+  certbot_www:
+  certbot_conf:

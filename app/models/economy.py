@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import String, DateTime, ForeignKey, BigInteger, Integer, Text, JSON, CheckConstraint, UniqueConstraint
+from sqlalchemy import String, DateTime, ForeignKey, BigInteger, Integer, Text, JSON, CheckConstraint, UniqueConstraint, Index
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app import db
@@ -41,6 +41,9 @@ class Wallet(db.Model):
 
 class Transaction(db.Model):
     __tablename__ = "transactions"
+    __table_args__ = (
+        Index("ix_transactions_wallet_created", "wallet_id", "created_at"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     wallet_id: Mapped[int] = mapped_column(ForeignKey("wallets.id"), nullable=False)

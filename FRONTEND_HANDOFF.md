@@ -259,4 +259,42 @@ flask db upgrade
   1. Визуально разделить блок «Управление наградами Twitch» на аккуратные подсекции: кнопка базовых 3 наград (с показом уже созданных/недостающих), форма создания новой награды на Twitch и (под спойлером/вкладкой) ручная привязка существующей награды по ID.
   2. В таблице привязок наград для строк с `m.managed_by_app == True` добавить понятную подсказку/подтверждение перед кнопкой «Удалить» (что награда удалится и с канала Twitch), а инпуты `twitch_cost` и `currency_amount` подписать явно («Баллы Twitch» / «Валюта канала»).
   3. На странице канала `/s/<slug>` (для неавторизованных зрителей) сделать заметнее подсказку о том, что **для зачисления валюты за баллы канала Twitch нужно предварительно войти на CasStream через Twitch** (иначе потраченные баллы вернутся обратно).
-  4. Актуальная база автотестов после всех изменений: **83 passed** (`.venv/bin/python -m pytest -q`).
+  4. Актуальная база автотестов после всех изменений: **94 passed** (`.venv/bin/python -m pytest -q`).
+
+---
+
+## 5. Обновление для Frontend-разработчика: Прод-подготовка, ошибки и вход `/auth/admin`
+
+Ветка `feature/backend-post-design` подготовлена к продакшну (деплой развёрнут на `https://castream.online`), добавлены две новые миграции, инфраструктура Docker/Nginx/Certbot и отдельные страницы ошибок и входа администратора.
+
+### Новые миграции БД (выполните `flask db upgrade`)
+- `migrations/versions/c8f2a9d1e410_add_production_indexes.py` — 10 индексов БД под PostgreSQL/SQLite (`transactions`, `cases`, `user_inventory`, `redemption_requests`, `audit_logs`, `blackjack_sessions`, `twitch_reward_mappings`, `stream_alerts`).
+- `migrations/versions/d4a9e3b7c201_add_user_password_hash.py` — поле `users.password_hash` для отдельной локальной учётной записи администратора.
+
+### Новые шаблоны, которые можно оформить в общей дизайн-системе
+1. **Единая страница ошибок (`app/templates/errors/error.html`):**
+   - Используется для всех HTTP-ошибок браузера (`401`, `403`, `404`, `413`, `500`), при этом маршруты `/api/*` автоматически возвращают JSON `{"error": "..."}`.
+   - Контекстные переменные: `status_code` (`int`), `error_title` (`str`), `error_message` (`str`), `current_user`.
+   - Сейчас свёрстана минималистично на базе `base.html` — можно заменить inline-стили на классы из `app/static/css/style.css` и добавить фирменную иллюстрацию/иконку под код ошибки.
+2. **Страница локального входа администратора (`app/templates/auth/admin_login.html`, маршрут `GET/POST /auth/admin`):**
+   - Отдельная форма входа по логину и паролю (`name="username"`, `name="password"`, `name="csrf_token"`, опционально `name="next"`).
+   - **Важно:** не выводите ссылку на `/auth/admin` в публичную шапку или на `/auth/login` — страница предназначена только для прямого перехода администратора.
+   - При ошибках возвращает `401` (неверный логин/пароль) или `429` (rate-limit: 5 неудачных попыток за 15 минут) с flash-сообщением в `CasToast`.
+   - Сейчас также использует базовые inline-стили — можно перенести их в `style.css` без изменения `name="..."` у полей формы.
+
+### Что важно не сломать на Frontend
+1. **XSS-безопасный рендер в `app/static/js/cases.js`:**
+   - В `renderCasesStats()` и `showWinnerReveal()` вставки через `innerHTML` заменены на безопасное создание DOM-узлов (`document.createElement` / `textContent`). При дальнейшей правке JS избегайте `innerHTML` с данными из API или `sessionStorage`.
+2. **Ограничение cookie-сессии для списка наград Twitch:**
+   - После `POST /cabinet/twitch/rewards/fetch` в `session["twitch_fetched_rewards"]` хранится максимум 25 записей (с обрезкой заголовка до 60 символов), чтобы не превышать лимит cookie 4 КБ. Если в будущем будете переводить загрузку наград на полный AJAX-выпадающий список — используйте `GET /api/twitch/rewards`, который возвращает полный список без ограничений сессии.
+3. **Заголовки безопасности и OBS-оверлей:**
+   - На всех страницах выставляются `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy: strict-origin-when-cross-origin`.
+   - Для `/overlay/<slug>` и `/api/overlay/<slug>/events` намеренно **не** ставится `X-Frame-Options` (чтобы работал Browser Source в OBS) и выставлены `Referrer-Policy: no-referrer` + `Cache-Control: no-store` (чтобы `overlay_token` не утекал в `Referer` и кэш).
+4. **Новые события в журнале аудита (`app/utils/audit_format.py`):**
+   - Добавлены `cli_admin_role_updated`, `cli_local_admin_saved`, `admin_login` — автоматически отображаются в фильтре `audit_action_choices` и в таблице глобального аудита с человекочитаемым русским описанием.
+5. **Обычный вход через Twitch не затирает токены стримера:**
+   - В `auth_service.twitch_callback()` исправлен баг: обычный логин `/auth/twitch` (`user:read:email`) больше не перезаписывает расширенные OAuth-токены канала (`channel:read:redemptions` / `channel:manage:redemptions`), полученные через `/auth/twitch/connect`.
+6. **Локальный и прод-запуск:**
+   - В `ProductionConfig` (`FLASK_ENV=production`) `DEV_AUTH_ENABLED` принудительно `False`, а старт без надёжного `SECRET_KEY` (>= 16 символов) и `DATABASE_URL` блокируется с `RuntimeError`.
+   - Все прод-инструкции (VPS Docker + PostgreSQL + Nginx + Certbot, облегчённый режим SQLite и скрипт миграции `deploy/migrate_sqlite_to_postgres.py`) собраны в `DEPLOY.md`.
+

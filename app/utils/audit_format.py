@@ -21,6 +21,9 @@ ACTION_META = {
     "twitch_reward_mapping_deleted": ("Удалена награда Twitch", "badge-danger"),
     "twitch_reward_redeemed": ("Баллы Twitch", "badge-success"),
     "twitch_reward_refunded": ("Возврат баллов Twitch", "badge-warning"),
+    "cli_admin_role_updated": ("Права администратора (CLI)", "badge-warning"),
+    "cli_local_admin_saved": ("Локальный админ (CLI)", "badge-warning"),
+    "admin_login": ("Вход администратора", "badge-info"),
 }
 
 
@@ -120,6 +123,26 @@ def _describe_action(action: str, d: dict, users_by_id: dict, streamers_by_id: d
         login = d.get("viewer_login") or d.get("viewer_twitch_id") or "неизвестный зритель"
         status = "баллы возвращены на Twitch" if d.get("refunded") else "возврат не выполнен"
         return f"Зритель @{login} не авторизован на платформе — {status}."
+
+    if action == "cli_admin_role_updated":
+        uname = d.get("username") or f"#{d.get('user_id', '')}"
+        role = d.get("global_role")
+        return (
+            f"Пользователю @{uname} выданы права администратора через CLI."
+            if role == "admin"
+            else f"С пользователя @{uname} сняты права администратора через CLI."
+        )
+
+    if action == "cli_local_admin_saved":
+        uname = d.get("username") or f"#{d.get('user_id', '')}"
+        verb = "Создана" if d.get("created") else "Обновлена"
+        return f"{verb} локальная учётная запись администратора @{uname}."
+
+    if action == "admin_login":
+        uname = d.get("username") or "admin"
+        ip = d.get("ip")
+        extra = f" (IP: {ip})" if ip else ""
+        return f"Выполнен вход в панель администратора @{uname}{extra}."
 
     return f"Системное событие ({action})."
 

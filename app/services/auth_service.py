@@ -1,12 +1,24 @@
+import re
+import threading
+import time
 from urllib.parse import urlencode
 
 import requests
 from flask import current_app, session
+from sqlalchemy import func
+from werkzeug.security import check_password_hash, generate_password_hash
 
 from app import db
 from app.models import AuditLog, Case, CaseItem, ChannelModerator, Currency, Streamer, User
 from app.services.twitch_service import TwitchAuthError, save_streamer_tokens
 from app.utils.themes import normalize_theme_payload
+
+_ADMIN_LOGIN_LOCK = threading.Lock()
+_ADMIN_USERNAME_RE = re.compile(r"^[A-Za-z0-9_.-]{3,50}$")
+_DUMMY_PASSWORD_HASH = generate_password_hash("casstream-dummy-timing-guard-password")
+_ADMIN_WINDOW_SECONDS = 900  # 15 minutes
+_ADMIN_MAX_ATTEMPTS_PER_USER_IP = 5
+_ADMIN_MAX_ATTEMPTS_PER_IP = 15
 
 
 DEV_USERS = {
@@ -61,7 +73,128 @@ def login_user(user):
 
 
 def logout_user():
-    session.pop("user_id", None)
+    session.clear()
+
+
+def _prune_attempts(bucket, now):
+    cutoff = now - _ADMIN_WINDOW_SECONDS
+    return [ts for ts in bucket if ts > cutoff]
+
+
+def is_admin_login_rate_limited(remote_ip, username=""):
+    now = time.monotonic()
+    ip_key = f"ip:{remote_ip or 'unknown'}"
+    user_ip_key = f"uip:{remote_ip or 'unknown'}:{(username or '').strip().lower()}"
+    with _ADMIN_LOGIN_LOCK:
+        store = current_app.extensions.setdefault("admin_login_attempts", {})
+        ip_attempts = _prune_attempts(store.get(ip_key, []), now)
+        store[ip_key] = ip_attempts
+        if len(ip_attempts) >= _ADMIN_MAX_ATTEMPTS_PER_IP:
+            return True
+        if username:
+            uip_attempts = _prune_attempts(store.get(user_ip_key, []), now)
+            store[user_ip_key] = uip_attempts
+            if len(uip_attempts) >= _ADMIN_MAX_ATTEMPTS_PER_USER_IP:
+                return True
+    return False
+
+
+def record_admin_login_failure(remote_ip, username=""):
+    now = time.monotonic()
+    ip_key = f"ip:{remote_ip or 'unknown'}"
+    user_ip_key = f"uip:{remote_ip or 'unknown'}:{(username or '').strip().lower()}"
+    with _ADMIN_LOGIN_LOCK:
+        store = current_app.extensions.setdefault("admin_login_attempts", {})
+        ip_attempts = _prune_attempts(store.get(ip_key, []), now)
+        ip_attempts.append(now)
+        store[ip_key] = ip_attempts
+        if username:
+            uip_attempts = _prune_attempts(store.get(user_ip_key, []), now)
+            uip_attempts.append(now)
+            store[user_ip_key] = uip_attempts
+
+
+def clear_admin_login_failures(remote_ip, username=""):
+    user_ip_key = f"uip:{remote_ip or 'unknown'}:{(username or '').strip().lower()}"
+    with _ADMIN_LOGIN_LOCK:
+        store = current_app.extensions.get("admin_login_attempts")
+        if isinstance(store, dict):
+            store.pop(user_ip_key, None)
+
+
+def create_or_update_local_admin(username, password, display_name=None):
+    clean_username = (username or "").strip()
+    if not _ADMIN_USERNAME_RE.match(clean_username):
+        raise ValueError("Логин должен содержать 3–50 символов (латиница, цифры, _, -, .)")
+    if not password or len(password) < 12:
+        raise ValueError("Пароль администратора должен быть не короче 12 символов")
+
+    existing = User.query.filter(func.lower(User.username) == clean_username.lower()).first()
+    if existing is not None:
+        if existing.twitch_id is not None:
+            raise ValueError(
+                f"Логин '{clean_username}' уже занят Twitch-пользователем. Выберите отдельный логин для локального администратора."
+            )
+        user = existing
+        user.global_role = "admin"
+        user.is_banned = False
+        user.password_hash = generate_password_hash(password)
+        if display_name:
+            user.display_name = display_name.strip()[:100]
+        created = False
+    else:
+        user = User(
+            twitch_id=None,
+            username=clean_username,
+            display_name=(display_name or clean_username).strip()[:100],
+            global_role="admin",
+            password_hash=generate_password_hash(password),
+            is_banned=False,
+        )
+        db.session.add(user)
+        db.session.flush()
+        created = True
+
+    db.session.add(
+        AuditLog(
+            actor_id=None,
+            action="cli_local_admin_saved",
+            details_json={
+                "user_id": user.id,
+                "username": user.username,
+                "created": created,
+            },
+        )
+    )
+    db.session.commit()
+    return user, created
+
+
+def authenticate_local_admin(username, password, remote_ip=None):
+    clean_username = (username or "").strip()
+    if not clean_username or not password:
+        return None
+    user = User.query.filter(func.lower(User.username) == clean_username.lower()).first()
+    if (
+        user is None
+        or user.global_role != "admin"
+        or user.is_banned
+        or not user.password_hash
+    ):
+        # Timing guard against username enumeration
+        check_password_hash(_DUMMY_PASSWORD_HASH, password)
+        return None
+    if not check_password_hash(user.password_hash, password):
+        return None
+    db.session.add(
+        AuditLog(
+            actor_id=user.id,
+            action="admin_login",
+            details_json={"username": user.username, "ip": remote_ip},
+        )
+    )
+    db.session.commit()
+    return user
 
 
 def authenticate_dev(role):
@@ -236,8 +369,19 @@ def twitch_callback(code, current_user=None, save_streamer_tokens_flag=False):
             user.avatar_url = avatar_url
 
     db.session.flush()
+    raw_scope = token_data.get("scope")
+    if isinstance(raw_scope, str):
+        granted_scopes = set(raw_scope.split())
+    elif isinstance(raw_scope, (list, tuple, set)):
+        granted_scopes = {str(s) for s in raw_scope}
+    else:
+        granted_scopes = set()
+
     streamer = Streamer.query.filter_by(user_id=user.id).first()
-    if streamer is not None and (save_streamer_tokens_flag or refresh_token or access_token):
+    has_channel_scope = bool(
+        {"channel:read:redemptions", "channel:manage:redemptions"} & granted_scopes
+    )
+    if streamer is not None and (save_streamer_tokens_flag or has_channel_scope):
         save_streamer_tokens(
             streamer,
             access_token=access_token,
