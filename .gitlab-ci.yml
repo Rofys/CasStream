@@ -2,7 +2,7 @@ default:
   image: python:3.12-slim
   tags: [casstream]
 
-stages: [test, deploy]
+stages: [test, verify, deploy]
 
 tests:
   stage: test
@@ -11,7 +11,23 @@ tests:
     - python -m pytest -q
     - DATABASE_URL=sqlite:////tmp/casstream-ci.db python -m flask --app run db upgrade
 
+.ssh_job:
+  before_script:
+    - apt-get update -qq && apt-get install -y --no-install-recommends openssh-client ca-certificates
+
+verify_host:
+  extends: .ssh_job
+  stage: verify
+  environment:
+    name: production
+    action: verify
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main" && $CI_COMMIT_REF_PROTECTED == "true"'
+  script:
+    - bash deploy/gitlab-publish.sh --check
+
 production:
+  extends: .ssh_job
   stage: deploy
   resource_group: casstream-production
   environment:
@@ -21,7 +37,5 @@ production:
     - if: '$CI_COMMIT_BRANCH == "main" && $CI_COMMIT_REF_PROTECTED == "true"'
       when: manual
       allow_failure: false
-  before_script:
-    - apt-get update -qq && apt-get install -y --no-install-recommends openssh-client ca-certificates
   script:
     - bash deploy/gitlab-publish.sh
