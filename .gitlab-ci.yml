@@ -39,3 +39,18 @@ production:
       allow_failure: false
   script:
     - bash deploy/gitlab-publish.sh
+
+rollback_production:
+  extends: .ssh_job
+  stage: deploy
+  needs: [production]
+  resource_group: casstream-production
+  environment:
+    name: production
+    action: access
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main" && $CI_COMMIT_REF_PROTECTED == "true"'
+      when: manual
+      allow_failure: true
+  script:
+    - bash deploy/gitlab-publish.sh --rollback

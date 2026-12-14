@@ -10,9 +10,14 @@ if [[ ${1:-} == --check ]]; then
     tee /dev/stderr | tail -1 | sha256sum -c -
   exit 0
 fi
+[[ $CI_PIPELINE_ID =~ ^[0-9]+$ ]]
+if [[ $# == 1 && $1 == --rollback ]]; then
+  "${remote[@]}" "cd casstream && bash -s -- rollback $CI_PIPELINE_ID-$CI_COMMIT_SHA" < deploy/reg-release.sh
+  exit 0
+fi
 [[ $# == 0 ]] || exit 2
 release=$("${remote[@]}" "mktemp -d casstream/tmp/release-$CI_COMMIT_SHA-XXXXXXXX")
 [[ $release =~ ^casstream/tmp/release-[a-f0-9]{40}-[a-zA-Z0-9]{8}$ ]]
 tar --exclude=__pycache__ --exclude=app/static/uploads -czf - app migrations requirements.txt run.py deploy/reg-release.sh |
   "${remote[@]}" "tar -xzf - -C '$release'"
-"${remote[@]}" "cd '$release' && bash deploy/reg-release.sh"
+"${remote[@]}" "cd '$release' && bash deploy/reg-release.sh deploy $CI_PIPELINE_ID-$CI_COMMIT_SHA"
