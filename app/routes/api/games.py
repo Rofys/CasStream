@@ -1,6 +1,7 @@
 from flask import Blueprint, current_app, jsonify, request
 
 from app.models import Streamer
+from app.services.operation_service import OperationConflict
 from app.services.auth_service import get_current_user
 from app.services.slots_service import spin as slots_spin
 from app.services.blackjack_service import (
@@ -45,7 +46,9 @@ def slots_spin_route(slug):
         return err
     bet = data.get("bet")
     try:
-        result = slots_spin(user.id, streamer.id, bet)
+        result = slots_spin(user.id, streamer.id, bet, request_id=data.get("request_id"))
+    except OperationConflict as exc:
+        return jsonify({"error": str(exc)}), 409
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
     except Exception:

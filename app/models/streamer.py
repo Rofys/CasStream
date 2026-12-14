@@ -85,6 +85,10 @@ class TwitchEventLog(db.Model):
     streamer_id: Mapped[int | None] = mapped_column(ForeignKey("streamers.id"), nullable=True)
     status: Mapped[str] = mapped_column(String(30), nullable=False)
     payload_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    retry_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
+    last_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    next_retry_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error: Mapped[str | None] = mapped_column(String(100))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
 

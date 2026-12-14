@@ -585,12 +585,19 @@ def _is_permanent_twitch_http_error(exc: Exception) -> bool:
 
 def retry_pending_redemption_syncs(max_age_hours=24, batch_limit=50):
     """Retries Twitch FULFILLED/CANCELED syncs that failed or timed out during EventSub webhook delivery."""
-    cutoff = utcnow() - timedelta(hours=max(1, int(max_age_hours)))
+    now = utcnow()
+    cutoff = now - timedelta(hours=max(1, int(max_age_hours)))
     pending_ids = [
         row[0]
         for row in db.session.query(TwitchEventLog.id)
         .filter(TwitchEventLog.status.in_(["fulfill_pending", "refund_failed"]))
-        .order_by(TwitchEventLog.created_at.asc())
+        .filter((TwitchEventLog.next_retry_at.is_(None)) |
+                (TwitchEventLog.next_retry_at <= now) | (TwitchEventLog.created_at < cutoff))
+        .order_by(
+            TwitchEventLog.last_attempt_at.asc().nulls_first(),
+            TwitchEventLog.created_at.asc(),
+            TwitchEventLog.id.asc(),
+        )
         .limit(batch_limit)
         .all()
     ]
@@ -638,15 +645,24 @@ def retry_pending_redemption_syncs(max_age_hours=24, batch_limit=50):
             ev = db.session.get(TwitchEventLog, ev_id)
             if ev is not None:
                 ev.status = done_status
+                ev.retry_count += 1
+                ev.last_attempt_at = utcnow()
+                ev.next_retry_at = ev.last_error = None
             db.session.commit()
             succeeded += 1
         except Exception as exc:
             db.session.rollback()
+            ev_retry = db.session.get(TwitchEventLog, ev_id)
+            if ev_retry is None or ev_retry.status not in ("fulfill_pending", "refund_failed"):
+                continue
+            ev_retry.retry_count += 1
+            ev_retry.last_attempt_at = utcnow()
+            status = getattr(getattr(exc, "response", None), "status_code", None)
+            ev_retry.last_error = (f"HTTP {status}" if status else type(exc).__name__)[:100]
             if _is_permanent_twitch_http_error(exc):
-                ev_retry = db.session.get(TwitchEventLog, ev_id)
-                if ev_retry is not None:
-                    ev_retry.status = "sync_abandoned"
-                    db.session.commit()
+                ev_retry.status = "sync_abandoned"
+                ev_retry.next_retry_at = None
+                db.session.commit()
                 abandoned += 1
                 logger.warning(
                     "Permanent Twitch HTTP error (%s) syncing TwitchEventLog id=%s; marked sync_abandoned",
@@ -654,6 +670,9 @@ def retry_pending_redemption_syncs(max_age_hours=24, batch_limit=50):
                     ev_id,
                 )
             else:
+                delay = min(3600, 60 * 2 ** min(ev_retry.retry_count - 1, 6))
+                ev_retry.next_retry_at = ev_retry.last_attempt_at + timedelta(seconds=delay)
+                db.session.commit()
                 failed += 1
                 logger.exception("Retry sync (%s) failed for TwitchEventLog id=%s", target_status, ev_id)
 

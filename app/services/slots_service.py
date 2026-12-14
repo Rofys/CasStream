@@ -1,6 +1,6 @@
 import random
 
-from app import db
+from app.services.operation_service import run_operation
 from app.models import GameConfig
 from app.services.alert_service import emit_stream_alert
 from app.services.economy_service import change_balance
@@ -113,145 +113,146 @@ def _payouts(cfg):
     return normalized
 
 
-def spin(user_id, streamer_id, bet_amount):
+def spin(user_id, streamer_id, bet_amount, *, request_id=None):
     bet = parse_strict_int(
         bet_amount, "Ставка", min_value=1, max_value=INT32_MAX, exc_cls=InvalidBetError
     )
 
+    return run_operation(
+        user_id, streamer_id, request_id, f"slots:{bet}",
+        lambda: _spin(user_id, streamer_id, bet),
+    )
+
+
+def _spin(user_id, streamer_id, bet):
     cfg = _get_slots_config()
     if not cfg.is_enabled:
         raise GameDisabledError("Игра отключена")
     if bet < cfg.min_bet or bet > cfg.max_bet:
         raise InvalidBetError(f"Ставка должна быть от {cfg.min_bet} до {cfg.max_bet}")
 
-    try:
-        wallet, _ = change_balance(user_id, streamer_id, -bet, "slot_bet", commit=False)
+    wallet, _ = change_balance(user_id, streamer_id, -bet, "slot_bet", commit=False)
 
-        rng = random.SystemRandom()
-        weights = _symbol_weights(cfg)
-        symbols = [s for s, _ in weights]
-        w = [wt for _, wt in weights]
-        payouts = _payouts(cfg)
-        win_chance = _win_chance(cfg)
+    rng = random.SystemRandom()
+    weights = _symbol_weights(cfg)
+    symbols = [s for s, _ in weights]
+    w = [wt for _, wt in weights]
+    payouts = _payouts(cfg)
+    win_chance = _win_chance(cfg)
 
-        rows = 3
-        cols = 3
-        is_win = rng.uniform(0, 100) < win_chance
-        unique_symbols = list(dict.fromkeys(symbols))
+    rows = 3
+    cols = 3
+    is_win = rng.uniform(0, 100) < win_chance
+    unique_symbols = list(dict.fromkeys(symbols))
 
-        if is_win:
-            win_symbol = rng.choices(symbols, weights=w, k=1)[0]
-            win_line = rng.choice(PAYLINES)
-            win_positions = set(win_line)
-            grid = [[rng.choices(symbols, weights=w, k=1)[0] for _ in range(cols)] for _ in range(rows)]
-            for r, c in win_line:
-                grid[r][c] = win_symbol
-            # Prevent accidental secondary payline matches so actual RTP matches configured win_chance * E[mult].
-            if len(unique_symbols) >= 2:
-                non_win_symbols = [s for s in unique_symbols if s != win_symbol]
-                alt_idx = 0
-                for _attempt in range(32):
-                    bad = False
-                    for line in PAYLINES:
-                        if line == win_line:
+    if is_win:
+        win_symbol = rng.choices(symbols, weights=w, k=1)[0]
+        win_line = rng.choice(PAYLINES)
+        win_positions = set(win_line)
+        grid = [[rng.choices(symbols, weights=w, k=1)[0] for _ in range(cols)] for _ in range(rows)]
+        for r, c in win_line:
+            grid[r][c] = win_symbol
+        # Prevent accidental secondary payline matches so actual RTP matches configured win_chance * E[mult].
+        if len(unique_symbols) >= 2:
+            non_win_symbols = [s for s in unique_symbols if s != win_symbol]
+            alt_idx = 0
+            for _attempt in range(32):
+                bad = False
+                for line in PAYLINES:
+                    if line == win_line:
+                        continue
+                    line_symbols = [grid[r][c] for r, c in line]
+                    if len(set(line_symbols)) == 1:
+                        bad = True
+                        mutable_cells = [pos for pos in line if pos not in win_positions]
+                        if not mutable_cells:
                             continue
-                        line_symbols = [grid[r][c] for r, c in line]
-                        if len(set(line_symbols)) == 1:
-                            bad = True
-                            mutable_cells = [pos for pos in line if pos not in win_positions]
-                            if not mutable_cells:
-                                continue
-                            r, c = mutable_cells[alt_idx % len(mutable_cells)]
-                            cur_sym = grid[r][c]
-                            candidates = [s for s in unique_symbols if s != cur_sym]
-                            grid[r][c] = candidates[alt_idx % len(candidates)]
-                            alt_idx += 1
-                            break
-                    if not bad:
+                        r, c = mutable_cells[alt_idx % len(mutable_cells)]
+                        cur_sym = grid[r][c]
+                        candidates = [s for s in unique_symbols if s != cur_sym]
+                        grid[r][c] = candidates[alt_idx % len(candidates)]
+                        alt_idx += 1
                         break
-                else:
-                    other = non_win_symbols[0]
-                    alt = non_win_symbols[1] if len(non_win_symbols) >= 2 else win_symbol
-                    for r in range(rows):
-                        for c in range(cols):
+                if not bad:
+                    break
+            else:
+                other = non_win_symbols[0]
+                alt = non_win_symbols[1] if len(non_win_symbols) >= 2 else win_symbol
+                for r in range(rows):
+                    for c in range(cols):
+                        if (r, c) not in win_positions:
+                            grid[r][c] = other if (r + c) % 2 == 0 else alt
+                for line in PAYLINES:
+                    if line == win_line:
+                        continue
+                    if len({grid[r][c] for r, c in line}) == 1:
+                        for r, c in line:
                             if (r, c) not in win_positions:
-                                grid[r][c] = other if (r + c) % 2 == 0 else alt
-                    for line in PAYLINES:
-                        if line == win_line:
-                            continue
-                        if len({grid[r][c] for r, c in line}) == 1:
-                            for r, c in line:
-                                if (r, c) not in win_positions:
-                                    grid[r][c] = next(s for s in unique_symbols if s != grid[r][c])
-                                    break
-        else:
-            grid = [[rng.choices(symbols, weights=w, k=1)[0] for _ in range(cols)] for _ in range(rows)]
-            # Ensure no payline has 3 identical symbols (requires >= 2 distinct symbols).
-            if len(unique_symbols) >= 2:
-                attempts = 0
-                while attempts < 100:
-                    bad = False
-                    for line in PAYLINES:
-                        line_symbols = [grid[r][c] for r, c in line]
-                        if len(set(line_symbols)) == 1:
-                            bad = True
-                            r, c = line[0]
-                            other = rng.choice([s for s in unique_symbols if s != grid[r][c]])
-                            grid[r][c] = other
-                            break
-                    if not bad:
+                                grid[r][c] = next(s for s in unique_symbols if s != grid[r][c])
+                                break
+    else:
+        grid = [[rng.choices(symbols, weights=w, k=1)[0] for _ in range(cols)] for _ in range(rows)]
+        # Ensure no payline has 3 identical symbols (requires >= 2 distinct symbols).
+        if len(unique_symbols) >= 2:
+            attempts = 0
+            while attempts < 100:
+                bad = False
+                for line in PAYLINES:
+                    line_symbols = [grid[r][c] for r, c in line]
+                    if len(set(line_symbols)) == 1:
+                        bad = True
+                        r, c = line[0]
+                        other = rng.choice([s for s in unique_symbols if s != grid[r][c]])
+                        grid[r][c] = other
                         break
-                    attempts += 1
-                else:
-                    # Deterministic non-winning 3x3 pattern using first 2 distinct symbols.
-                    a, b = unique_symbols[0], unique_symbols[1]
-                    grid = [
-                        [a, b, a],
-                        [b, a, b],
-                        [b, a, b],
-                    ]
-        winning_lines = []
-        total_win = 0
-        if is_win:
-            for idx, line in enumerate(PAYLINES):
-                line_symbols = [grid[r][c] for r, c in line]
-                if len(set(line_symbols)) == 1:
-                    symbol = line_symbols[0]
-                    multiplier = int(payouts.get(symbol, 0) or 0)
-                    if multiplier > 0:
-                        total_win += bet * multiplier
-                        winning_lines.append({
-                            "line": idx,
-                            "positions": line,
-                            "symbol": symbol,
-                            "multiplier": multiplier,
-                        })
+                if not bad:
+                    break
+                attempts += 1
+            else:
+                # Deterministic non-winning 3x3 pattern using first 2 distinct symbols.
+                a, b = unique_symbols[0], unique_symbols[1]
+                grid = [
+                    [a, b, a],
+                    [b, a, b],
+                    [b, a, b],
+                ]
+    winning_lines = []
+    total_win = 0
+    if is_win:
+        for idx, line in enumerate(PAYLINES):
+            line_symbols = [grid[r][c] for r, c in line]
+            if len(set(line_symbols)) == 1:
+                symbol = line_symbols[0]
+                multiplier = int(payouts.get(symbol, 0) or 0)
+                if multiplier > 0:
+                    total_win += bet * multiplier
+                    winning_lines.append({
+                        "line": idx,
+                        "positions": line,
+                        "symbol": symbol,
+                        "multiplier": multiplier,
+                    })
 
-        if total_win > 0:
-            wallet, _ = change_balance(
-                user_id,
-                streamer_id,
-                total_win,
-                "slot_win",
-                metadata={"grid": grid, "lines": winning_lines},
+    if total_win > 0:
+        wallet, _ = change_balance(
+            user_id,
+            streamer_id,
+            total_win,
+            "slot_win",
+            metadata={"grid": grid, "lines": winning_lines},
+            commit=False,
+        )
+        if total_win >= bet * 5:
+            emit_stream_alert(
+                streamer_id=streamer_id,
+                alert_type="game_win",
+                title=f"Крупный выигрыш в Слотах: +{total_win}",
+                subtitle=f"Ставка {bet} • ×{total_win // bet if bet else 1}",
+                rarity="legendary" if total_win >= bet * 10 else "epic",
+                amount=total_win,
+                actor_id=user_id,
                 commit=False,
             )
-            if total_win >= bet * 5:
-                emit_stream_alert(
-                    streamer_id=streamer_id,
-                    alert_type="game_win",
-                    title=f"Крупный выигрыш в Слотах: +{total_win}",
-                    subtitle=f"Ставка {bet} • ×{total_win // bet if bet else 1}",
-                    rarity="legendary" if total_win >= bet * 10 else "epic",
-                    amount=total_win,
-                    actor_id=user_id,
-                    commit=False,
-                )
-
-        db.session.commit()
-    except Exception:
-        db.session.rollback()
-        raise
 
     return {
         "grid": grid,

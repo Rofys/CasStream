@@ -234,12 +234,9 @@ document.addEventListener("DOMContentLoaded", function () {
 
     try {
       const prevBalance = parseNumericText(balanceEl);
-      const res = await fetch(window.SLOTS_CONFIG.spinUrl, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ bet: bet })
-      });
-      const data = await res.json();
+      const { res, data } = await window.postGameOperation(
+        window.SLOTS_CONFIG.spinUrl, { bet }
+      );
       if (!res.ok) {
         clearInterval(tickTimer);
         cells.forEach(function (c) { stopCellWithSymbol(c, "?"); });

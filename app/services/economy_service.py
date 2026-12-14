@@ -1,8 +1,10 @@
+from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import joinedload
 
 from app import db
 from app.models import Wallet, Transaction, Streamer, Currency
+from app.services.operation_service import begin_sqlite_write
 from app.utils.validation import INT64_MAX, parse_strict_int
 
 
@@ -47,28 +49,20 @@ def change_balance(
         raise ValueError("Сумма не может быть равна нулю")
 
     try:
-        wallet = (
-            Wallet.query.filter_by(user_id=user_id, streamer_id=streamer_id)
-            .populate_existing()
-            .with_for_update()
-            .first()
+        begin_sqlite_write()
+        wallet = get_or_create_wallet(user_id, streamer_id, commit=False)
+        guard = Wallet.balance >= -amount if amount < 0 else Wallet.balance <= INT64_MAX - amount
+        changed = db.session.execute(
+            update(Wallet)
+            .where(Wallet.id == wallet.id, guard)
+            .values(balance=Wallet.balance + amount)
+            .execution_options(synchronize_session=False)
         )
-        if wallet is None:
-            get_or_create_wallet(user_id, streamer_id, commit=False)
-            wallet = (
-                Wallet.query.filter_by(user_id=user_id, streamer_id=streamer_id)
-                .populate_existing()
-                .with_for_update()
-                .first()
-            )
-        new_balance = wallet.balance + amount
-        if new_balance < 0:
-            raise InsufficientFundsError("Недостаточно средств")
-        if new_balance > INT64_MAX:
+        if changed.rowcount != 1:
+            if amount < 0:
+                raise InsufficientFundsError("Недостаточно средств")
             raise ValueError("Превышен максимально допустимый баланс кошелька")
-
-        wallet.balance = new_balance
-        db.session.flush()
+        db.session.refresh(wallet)
 
         transaction = Transaction(
             wallet_id=wallet.id,

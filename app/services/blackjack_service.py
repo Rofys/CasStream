@@ -6,6 +6,7 @@ from sqlalchemy.orm.attributes import flag_modified
 from app import db
 from app.models import GameConfig, BlackjackSession, Wallet
 from app.services.alert_service import emit_stream_alert
+from app.services.operation_service import begin_sqlite_write
 from app.services.economy_service import (
     InsufficientFundsError,
     change_balance,
@@ -239,6 +240,7 @@ def start_game(user_id, streamer_id, bet_amount):
 
     try:
         # Lock the user's channel wallet row first to serialize concurrent start requests.
+        begin_sqlite_write()
         _lock_wallet(user_id, streamer_id)
 
         existing = _get_active_session(user_id, streamer_id, for_update=True)
@@ -316,6 +318,7 @@ def start_game(user_id, streamer_id, bet_amount):
 
 def hit(user_id, streamer_id, expected_session_id=None):
     try:
+        begin_sqlite_write()
         _lock_wallet(user_id, streamer_id)
         session = _get_active_session(user_id, streamer_id, for_update=True)
         if session is None:
@@ -353,6 +356,7 @@ def hit(user_id, streamer_id, expected_session_id=None):
 
 def stand(user_id, streamer_id, expected_session_id=None):
     try:
+        begin_sqlite_write()
         _lock_wallet(user_id, streamer_id)
         session = _get_active_session(user_id, streamer_id, for_update=True)
         if session is None:
@@ -369,6 +373,7 @@ def stand(user_id, streamer_id, expected_session_id=None):
 
 def double(user_id, streamer_id, expected_session_id=None):
     try:
+        begin_sqlite_write()
         _lock_wallet(user_id, streamer_id)
         session = _get_active_session(user_id, streamer_id, for_update=True)
         if session is None:

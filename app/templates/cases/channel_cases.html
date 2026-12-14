@@ -83,7 +83,7 @@
 
           <div style="margin-top:auto; padding-top:8px;">
             {% if user %}
-              <button type="button" class="btn btn-twitch btn-full open-case-btn" data-case-id="{{ case.id }}" data-case-title="{{ case.title }}">
+              <button type="button" class="btn btn-twitch btn-full open-case-btn" data-price="{{ case.price }}" data-case-id="{{ case.id }}" data-case-title="{{ case.title }}">
                 Открыть за {{ case.price }} {{ currency.symbol if currency else '' }}
               </button>
             {% else %}

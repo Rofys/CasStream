@@ -32,6 +32,31 @@
     };
   }
 
+  // Keep the same key after a lost response, including a manual retry on this page.
+  const pending = new Map();
+  window.postGameOperation = async function (url, params) {
+    const key = JSON.stringify([url, params]);
+    if (!pending.has(key)) {
+      const bytes = crypto.getRandomValues(new Uint8Array(16));
+      pending.set(key, Array.from(bytes, b => b.toString(16).padStart(2, "0")).join(""));
+    }
+    const body = JSON.stringify({ ...params, request_id: pending.get(key) });
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const res = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body
+        });
+        const data = await res.json();
+        if (res.status < 500) pending.delete(key);
+        return { res, data };
+      } catch (error) {
+        if (attempt) throw error;
+      }
+    }
+  };
+
   const TOAST_ICONS = {
     success: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2"><path d="M4.5 10.5l3.5 3.5 7.5-8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
     error: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="7.5"/><path d="M12.5 7.5l-5 5M7.5 7.5l5 5" stroke-linecap="round"/></svg>',

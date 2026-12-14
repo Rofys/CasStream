@@ -6,7 +6,7 @@ from app.models.streamer import (
     TwitchEventLog,
     StreamAlert,
 )
-from app.models.economy import Currency, Wallet, Transaction
+from app.models.economy import Currency, Wallet, Transaction, GameOperation
 from app.models.games import GameConfig, BlackjackSession
 from app.models.cases import PrizeTemplate, Case, CaseItem, UserInventory, RedemptionRequest
 from app.models.audit import AuditLog, AdminLoginAttempt
@@ -23,6 +23,7 @@ __all__ = [
     "Currency",
     "Wallet",
     "Transaction",
+    "GameOperation",
     "GameConfig",
     "BlackjackSession",
     "PrizeTemplate",

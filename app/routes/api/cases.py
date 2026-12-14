@@ -1,6 +1,7 @@
 from flask import Blueprint, current_app, jsonify, request
 
 from app.models import Streamer
+from app.services.operation_service import OperationConflict
 from app.services.auth_service import get_current_user
 from app.services.case_service import CaseAccessError, open_case, activate_prize
 from app.utils.decorators import login_required
@@ -20,10 +21,18 @@ def open_case_route(slug, case_id):
     if streamer is None:
         return jsonify({"error": "Стример не найден"}), 404
     user = get_current_user()
+    data = request.get_json(silent=True) if request.get_data() else {}
+    if not isinstance(data, dict):
+        return jsonify({"error": "Некорректный формат запроса"}), 400
+    if "expected_price" in data and data["expected_price"] is None:
+        return jsonify({"error": "Некорректная цена"}), 400
     try:
-        result = open_case(user.id, streamer.id, case_id)
+        result = open_case(user.id, streamer.id, case_id,
+                           expected_price=data.get("expected_price"), request_id=data.get("request_id"))
     except CaseAccessError as exc:
         return jsonify({"error": str(exc)}), 403
+    except OperationConflict as exc:
+        return jsonify({"error": str(exc)}), 409
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
     except Exception:

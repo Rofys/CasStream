@@ -314,19 +314,19 @@ document.addEventListener("DOMContentLoaded", function () {
     }, spinDurationMs + 90);
   }
 
-  async function triggerOpenCase(caseId, caseTitle) {
+  let activePrice;
+  async function triggerOpenCase(caseId, caseTitle, price) {
     if (isSpinning || !caseId) return;
+    activePrice = price;
     activeCaseId = caseId;
     activeCaseTitle = caseTitle || "Открытие кейса";
     setButtonsDisabled(true);
     if (window.CasSound) window.CasSound.playClick();
 
     try {
-      const res = await fetch(window.CASES_CONFIG.openUrlBase + caseId + "/open", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" }
-      });
-      const data = await res.json();
+      const { res, data } = await window.postGameOperation(
+        window.CASES_CONFIG.openUrlBase + caseId + "/open", { expected_price: price }
+      );
       if (!res.ok) {
         setButtonsDisabled(false);
         const errMsg = data.error || "Не удалось открыть кейс";
@@ -354,14 +354,14 @@ document.addEventListener("DOMContentLoaded", function () {
 
   document.querySelectorAll(".open-case-btn").forEach(function (btn) {
     btn.addEventListener("click", function () {
-      triggerOpenCase(btn.dataset.caseId, btn.dataset.caseTitle);
+      triggerOpenCase(btn.dataset.caseId, btn.dataset.caseTitle, Number(btn.dataset.price));
     });
   });
 
   if (againBtn) {
     againBtn.addEventListener("click", function () {
       if (activeCaseId) {
-        triggerOpenCase(activeCaseId, activeCaseTitle);
+        triggerOpenCase(activeCaseId, activeCaseTitle, activePrice);
       }
     });
   }

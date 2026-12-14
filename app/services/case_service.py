@@ -1,6 +1,7 @@
 import random
 
 from app import db
+from app.services.operation_service import run_operation, begin_sqlite_write, OperationConflict
 from sqlalchemy.exc import IntegrityError
 from app.models import (
     Case,
@@ -270,99 +271,105 @@ def get_case_items_with_chances(case_id):
     return items
 
 
-def open_case(user_id, streamer_id, case_id):
+def open_case(user_id, streamer_id, case_id, *, expected_price=None, request_id=None):
+    if expected_price is not None:
+        expected_price = _parse_positive_int(expected_price, "Цена")
+    return run_operation(
+        user_id, streamer_id, request_id, f"case:{case_id}:{expected_price}",
+        lambda: _open_case(user_id, streamer_id, case_id, expected_price),
+    )
+
+
+def _open_case(user_id, streamer_id, case_id, expected_price):
     streamer = Streamer.query.filter_by(id=streamer_id, is_active=True).first()
     if streamer is None:
         raise CaseError("Канал не найден или неактивен")
-    case = Case.query.filter_by(id=case_id, streamer_id=streamer_id).first()
+    case = (Case.query.filter_by(id=case_id, streamer_id=streamer_id)
+            .populate_existing().with_for_update().first())
     if case is None:
         raise CaseError("Кейс не найден")
     if not case.is_active:
         raise CaseError("Кейс выключен")
+    if expected_price is not None and case.price != expected_price:
+        raise OperationConflict("Цена кейса изменилась. Обновите страницу перед открытием.")
     items = CaseItem.query.filter_by(case_id=case.id).all()
     if not items:
         raise CaseError("В кейсе нет предметов")
 
-    try:
+    wallet, _ = change_balance(
+        user_id,
+        streamer_id,
+        -case.price,
+        "case_open",
+        metadata={"case_id": case.id},
+        commit=False,
+    )
+
+    rng = random.SystemRandom()
+    weights = []
+    for i in items:
+        try:
+            weight = int(i.weight)
+        except (TypeError, ValueError):
+            weight = 1
+        if weight <= 0:
+            weight = 1
+        weights.append(weight)
+    chosen = rng.choices(items, weights=weights, k=1)[0]
+
+    inventory_id = None
+    if chosen.item_type == "currency":
+        amount = chosen.currency_amount or 0
+        if amount <= 0:
+            raise CaseError("Некорректная сумма валюты")
         wallet, _ = change_balance(
             user_id,
             streamer_id,
-            -case.price,
-            "case_open",
-            metadata={"case_id": case.id},
+            amount,
+            "case_currency_win",
+            metadata={"case_id": case.id, "case_item_id": chosen.id},
             commit=False,
         )
-
-        rng = random.SystemRandom()
-        weights = []
-        for i in items:
-            try:
-                weight = int(i.weight)
-            except (TypeError, ValueError):
-                weight = 1
-            if weight <= 0:
-                weight = 1
-            weights.append(weight)
-        chosen = rng.choices(items, weights=weights, k=1)[0]
-
-        inventory_id = None
-        if chosen.item_type == "currency":
-            amount = chosen.currency_amount or 0
-            if amount <= 0:
-                raise CaseError("Некорректная сумма валюты")
-            wallet, _ = change_balance(
-                user_id,
-                streamer_id,
-                amount,
-                "case_currency_win",
-                metadata={"case_id": case.id, "case_item_id": chosen.id},
-                commit=False,
-            )
-        else:
-            # Use a savepoint so concurrent deletion of the CaseItem template falls back cleanly to case_item_id=None.
+    else:
+        # Use a savepoint so concurrent deletion of the CaseItem template falls back cleanly to case_item_id=None.
+        inv = UserInventory(
+            user_id=user_id,
+            streamer_id=streamer_id,
+            case_item_id=chosen.id,
+            item_title_snapshot=chosen.title,
+            item_rarity_snapshot=chosen.rarity,
+            case_price_snapshot=case.price,
+            status="in_inventory",
+        )
+        try:
+            with db.session.begin_nested():
+                db.session.add(inv)
+                db.session.flush()
+        except IntegrityError:
             inv = UserInventory(
                 user_id=user_id,
                 streamer_id=streamer_id,
-                case_item_id=chosen.id,
+                case_item_id=None,
                 item_title_snapshot=chosen.title,
                 item_rarity_snapshot=chosen.rarity,
                 case_price_snapshot=case.price,
                 status="in_inventory",
             )
-            try:
-                with db.session.begin_nested():
-                    db.session.add(inv)
-                    db.session.flush()
-            except IntegrityError:
-                inv = UserInventory(
-                    user_id=user_id,
-                    streamer_id=streamer_id,
-                    case_item_id=None,
-                    item_title_snapshot=chosen.title,
-                    item_rarity_snapshot=chosen.rarity,
-                    case_price_snapshot=case.price,
-                    status="in_inventory",
-                )
-                db.session.add(inv)
-                db.session.flush()
-            inventory_id = inv.id
+            db.session.add(inv)
+            db.session.flush()
+        inventory_id = inv.id
 
-        if chosen.rarity in ("epic", "legendary"):
-            emit_stream_alert(
-                streamer_id=streamer_id,
-                alert_type="case_drop",
-                title=chosen.title,
-                subtitle=f"Кейс «{case.title}»",
-                rarity=chosen.rarity,
-                amount=chosen.currency_amount if chosen.item_type == "currency" else None,
-                actor_id=user_id,
-                commit=False,
-            )
-
-        db.session.commit()
-    except Exception:
-        db.session.rollback()
-        raise
+    if chosen.rarity in ("epic", "legendary"):
+        emit_stream_alert(
+            streamer_id=streamer_id,
+            alert_type="case_drop",
+            title=chosen.title,
+            subtitle=f"Кейс «{case.title}»",
+            rarity=chosen.rarity,
+            amount=chosen.currency_amount if chosen.item_type == "currency" else None,
+            actor_id=user_id,
+            commit=False,
+        )
 
     return {
         "item": {
@@ -382,6 +389,7 @@ def open_case(user_id, streamer_id, case_id):
 def activate_prize(user_id, inventory_id, user_comment=""):
     clean_comment = str(user_comment or "").strip()[:500]
     try:
+        begin_sqlite_write()
         inv = (
             UserInventory.query.filter_by(id=inventory_id)
             .populate_existing()
@@ -431,6 +439,7 @@ def process_redemption(actor_user, request_id, action, processor_comment="", ref
         raise CaseAccessError("Нет прав на обработку заявки")
 
     try:
+        begin_sqlite_write()
         req = (
             RedemptionRequest.query.filter_by(id=request_id)
             .populate_existing()
