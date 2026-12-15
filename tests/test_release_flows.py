@@ -1,3 +1,5 @@
+import json
+import re
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 from urllib.parse import parse_qs, urlsplit
@@ -76,15 +78,23 @@ def test_viewer_to_moderator_archive(app, release_channel, action, refund):
 
         with ThreadPoolExecutor(max_workers=2) as pool:
             responses = list(pool.map(submit, [mod, other_tab]))
-        messages = []
-        for client in (mod, other_tab):
-            with client.session_transaction() as session:
-                messages.append(session["_flashes"][-1][1])
-        assert sorted(messages) == ["Заявка обработана", "Заявка уже обработана"]
     else:
         responses = [mod.post(path, data=form)]
+
+    # Follow both redirects with the SAME cookie jar, as in two browser tabs.
+    messages = []
     for response in responses:
-        assert parse_qs(urlsplit(response.location).query) == {k: [v] for k, v in tab.items()}
+        params = parse_qs(urlsplit(response.location).query)
+        assert params.pop("decision_notice")
+        assert params == {k: [v] for k, v in tab.items()}
+        html = mod.get(response.location).get_data(as_text=True)
+        payload = re.search(r"data-messages='([^']+)'", html).group(1)
+        messages.extend(json.loads(payload))
+    expected = [["success", "Заявка обработана"]]
+    if refund:
+        expected.append(["error", "Заявка уже обработана"])
+    assert sorted(messages) == sorted(expected)
+    assert 'id="flash-data"' not in mod.get("/cabinet", query_string=tab).get_data(as_text=True)
     db.session.expire_all()
     req = db.session.get(RedemptionRequest, rid)
     assert req.status == ("completed" if action == "complete" else "rejected")

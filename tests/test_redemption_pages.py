@@ -63,6 +63,8 @@ def test_channel_redemption_pages(client, tab):
     if tab == "moderator":
         data["streamer_id"] = str(channel.id)
     response = client.post(f"/cabinet/redemptions/{oldest.id}/process", data={**data, "action": "complete"})
-    assert parse_qs(urlsplit(response.location).query) == {key: [value] for key, value in data.items()}
+    params = parse_qs(urlsplit(response.location).query)
+    assert params.pop("decision_notice")
+    assert params == {key: [value] for key, value in data.items()}
     db.session.refresh(oldest)
     assert oldest.status == "completed"

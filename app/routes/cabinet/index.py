@@ -22,6 +22,7 @@ from app.routes.cabinet.helpers import (
     compute_available_tabs,
     get_active_streamer,
     get_moderator_streamers,
+    redemption_messages,
 )
 from app.services.auth_service import get_current_user
 from app.services.economy_service import get_user_wallets, get_wallets_transactions_batch
@@ -399,6 +400,7 @@ def index():
             return resp
 
     ctx = {
+        "page_messages": redemption_messages(user.id, request.args.get("decision_notice")),
         "user": user,
         "streamer": streamer,
         "currency": None,

@@ -14,6 +14,15 @@
   {% endif %}
 {% endblock %}
 {% block content %}
+  {% if 'decision_notice' in request.args %}
+    <script>
+      (() => {
+        const url = new URL(location.href);
+        url.searchParams.delete("decision_notice");
+        history.replaceState(history.state, "", url);
+      })();
+    </script>
+  {% endif %}
   {% if tab in ['viewer', 'inventory'] %}
     <header class="profile-cover">
       {% set profile_name = current_user.display_name or current_user.username %}
