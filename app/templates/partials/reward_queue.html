@@ -24,6 +24,9 @@
             <form method="post" class="reward-decision" data-review="reward" data-recipient="{{ recipient }}" data-prize="{{ title }}" data-channel="{{ queue_channel.slug }}" action="{{ url_for('cabinet.process_redemption_route', request_id=req.id) }}">
               <input type="hidden" name="tab" value="{{ tab }}">
               {% if tab == 'moderator' %}<input type="hidden" name="streamer_id" value="{{ queue_channel.id }}">{% endif %}
+              <input type="hidden" name="reward_q" value="{{ reward_q }}">
+              <input type="hidden" name="queue_page" value="{{ queue_info.page }}">
+              <input type="hidden" name="archive_page" value="{{ archive_info.page }}">
               <select name="action" aria-label="Решение по заявке № {{ req.id }}" required>
                 <option value="">Выберите решение</option>
                 <option value="complete">Выполнено</option>

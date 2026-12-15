@@ -25,6 +25,8 @@ class _BoundedIntConverter(IntegerConverter):
 def _set_sqlite_pragma(dbapi_connection, connection_record):
     if "sqlite" not in (type(dbapi_connection).__module__ or ""):
         return
+    # SQLite lower() only handles ASCII by default.
+    dbapi_connection.create_function("casefold", 1, lambda value: value.casefold() if value else value)
     cursor = dbapi_connection.cursor()
     cursor.execute("PRAGMA journal_mode=WAL;")
     cursor.execute("PRAGMA foreign_keys=ON;")

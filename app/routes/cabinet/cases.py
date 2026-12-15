@@ -216,7 +216,10 @@ def process_redemption_route(request_id):
     else:
         flash("Заявка обработана", "success")
     tab = request.form.get("tab")
-    extra_params = {}
+    extra_params = {
+        key: request.form[key] for key in ("reward_q", "queue_page", "archive_page")
+        if request.form.get(key)
+    }
     if tab == "moderator" and request.form.get("streamer_id"):
         extra_params["streamer_id"] = request.form.get("streamer_id")
     return safe_cabinet_redirect(user, requested_tab=tab, default_tab="redemptions", **extra_params)

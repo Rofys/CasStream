@@ -381,6 +381,8 @@
         <div class="card-header">
           <h2>Очередь выдачи призов: @{{ selected_mod_streamer.slug }}</h2>
         </div>
+        {% from 'partials/reward_search.html' import reward_search, reward_pager with context %}
+        {{ reward_search() }}
         {% if mod_redemption_requests %}
           {% with queue=mod_redemption_requests, queue_channel=selected_mod_streamer %}
           {% include 'partials/reward_queue.html' %}
@@ -394,10 +396,11 @@
         <div class="card">
           <div class="card-header">
             <h2>Архив обработанных заявок: @{{ selected_mod_streamer.slug }}</h2>
-            <span class="badge">{{ mod_redemption_archive|length }}</span>
+            <span class="badge">{{ archive_info.total }}</span>
           </div>
-          <details class="wallet-tx-details" style="margin-top:0; border-top:none; padding-top:0;">
-            <summary class="btn btn-secondary btn-sm">Показать архив ({{ mod_redemption_archive|length }})</summary>
+          <details id="reward-archive" {% if request.args.get('archive_page') or reward_q %}open{% endif %} class="wallet-tx-details" style="margin-top:0; border-top:none; padding-top:0;">
+            <summary class="btn btn-secondary btn-sm">Показать архив ({{ archive_info.total }})</summary>
+            {{ reward_pager(archive_info, 'archive_page', 'Архив') }}
             <div class="table-wrap" style="margin-top:10px;">
               <table>
                 <thead><tr><th>Награда</th><th>Зритель</th><th>Статус</th><th>Ответ / Дата</th></tr></thead>
@@ -1073,6 +1076,8 @@
         <h2>Очередь выдачи призов канала @{{ current_user.streamer.slug }}</h2>
         <span class="muted">Выполните или отклоните заявки зрителей на награды</span>
       </div>
+      {% from 'partials/reward_search.html' import reward_search, reward_pager with context %}
+      {{ reward_search() }}
       {% if redemption_requests %}
         {% with queue=redemption_requests, queue_channel=current_user.streamer %}
           {% include 'partials/reward_queue.html' %}
@@ -1085,11 +1090,12 @@
     <div class="card">
       <div class="card-header">
         <h2>Архив выданных и отклонённых заявок</h2>
-        {% if redemption_archive %}<span class="badge">{{ redemption_archive|length }}</span>{% endif %}
+        {% if redemption_archive %}<span class="badge">{{ archive_info.total }}</span>{% endif %}
       </div>
       {% if redemption_archive %}
-        <details class="wallet-tx-details" style="margin-top:0; border-top:none; padding-top:0;">
-          <summary class="btn btn-secondary btn-sm">Показать архив ({{ redemption_archive|length }})</summary>
+        <details id="reward-archive" {% if request.args.get('archive_page') or reward_q %}open{% endif %} class="wallet-tx-details" style="margin-top:0; border-top:none; padding-top:0;">
+          <summary class="btn btn-secondary btn-sm">Показать архив ({{ archive_info.total }})</summary>
+          {{ reward_pager(archive_info, 'archive_page', 'Архив') }}
           <div class="table-wrap" style="margin-top:10px;">
             <table>
               <thead><tr><th>Награда</th><th>Зритель</th><th>Статус</th><th>Ответ / Дата</th></tr></thead>
