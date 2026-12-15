@@ -1,50 +1,48 @@
 {% extends "base.html" %}
-
 {% block title %}Вход для администратора — CasStream{% endblock %}
-
 {% block content %}
-<section class="card" style="max-width: 440px; margin: 48px auto; padding: 32px 28px;">
-  <div style="margin-bottom: 20px;">
-    <span class="badge badge-admin" style="margin-bottom: 10px; display: inline-block;">Admin Access</span>
-    <h1 style="margin: 0 0 6px; font-size: 1.45rem;">Вход администратора</h1>
-    <p class="muted" style="margin: 0; font-size: 0.92rem;">
-      Отдельная локальная учётная запись для управления платформой.
-    </p>
+  <div class="auth-wrapper">
+    <section class="auth-card">
+      <div class="auth-header">
+        <span class="badge badge-admin">Администрирование</span>
+        <h1>Вход администратора</h1>
+        <p class="muted">Локальная учётная запись для управления платформой.</p>
+      </div>
+
+      <form method="post" action="{{ url_for('auth.admin_login') }}" class="stack-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        {% if request.args.get('next') %}
+          <input type="hidden" name="next" value="{{ request.args.get('next') }}">
+        {% endif %}
+
+        <label class="field">
+          <span>Логин</span>
+          <input
+            type="text"
+            name="username"
+            value="{{ username or '' }}"
+            autocomplete="username"
+            required
+            autofocus
+            placeholder="admin"
+          >
+        </label>
+
+        <label class="field">
+          <span>Пароль</span>
+          <input
+            type="password"
+            name="password"
+            autocomplete="current-password"
+            required
+            placeholder="••••••••••••"
+          >
+        </label>
+
+        <button type="submit" class="btn btn-primary btn-full">
+          Войти в панель администратора
+        </button>
+      </form>
+    </section>
   </div>
-
-  <form method="post" action="{{ url_for('auth.admin_login') }}" style="display: flex; flex-direction: column; gap: 14px;">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    {% if request.args.get('next') %}
-      <input type="hidden" name="next" value="{{ request.args.get('next') }}">
-    {% endif %}
-
-    <label class="field" style="display: flex; flex-direction: column; gap: 6px;">
-      <span>Логин</span>
-      <input
-        type="text"
-        name="username"
-        value="{{ username or '' }}"
-        autocomplete="username"
-        required
-        autofocus
-        placeholder="admin"
-      >
-    </label>
-
-    <label class="field" style="display: flex; flex-direction: column; gap: 6px;">
-      <span>Пароль</span>
-      <input
-        type="password"
-        name="password"
-        autocomplete="current-password"
-        required
-        placeholder="••••••••••••"
-      >
-    </label>
-
-    <button type="submit" class="btn btn-primary" style="margin-top: 6px; width: 100%;">
-      Войти в панель администратора
-    </button>
-  </form>
-</section>
 {% endblock %}

@@ -1,19 +1,17 @@
 {% extends "base.html" %}
-
 {% block title %}{{ status_code }} — {{ error_title }} | CasStream{% endblock %}
-
 {% block content %}
-<section class="card" style="max-width: 560px; margin: 48px auto; text-align: center; padding: 36px 28px;">
-  <div style="font-family: 'Unbounded', sans-serif; font-size: 3rem; font-weight: 800; color: var(--accent, #9146ff); line-height: 1.1; margin-bottom: 12px;">
-    {{ status_code }}
+  <div class="auth-wrapper">
+    <section class="error-panel">
+      <div class="error-code tabular">{{ status_code }}</div>
+      <h1>{{ error_title }}</h1>
+      <p class="muted">{{ error_message }}</p>
+      <div class="inline-form">
+        <a class="btn btn-primary" href="{{ url_for('main.index') }}">На главную</a>
+        {% if current_user %}
+          <a class="btn btn-secondary" href="{{ url_for('cabinet.index') }}">В кабинет</a>
+        {% endif %}
+      </div>
+    </section>
   </div>
-  <h1 style="margin: 0 0 10px; font-size: 1.4rem;">{{ error_title }}</h1>
-  <p class="muted" style="margin: 0 0 24px;">{{ error_message }}</p>
-  <div style="display: flex; gap: 12px; justify-content: center; flex-wrap: wrap;">
-    <a class="btn btn-primary" href="{{ url_for('main.index') }}">На главную</a>
-    {% if current_user %}
-      <a class="btn btn-secondary" href="{{ url_for('cabinet.index') }}">В кабинет</a>
-    {% endif %}
-  </div>
-</section>
 {% endblock %}

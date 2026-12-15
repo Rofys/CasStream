@@ -1,0 +1,12 @@
+<div class="cast-alert" id="alert-card" aria-live="polite" aria-atomic="true">
+  <div class="cast-medal">
+    <img alt="" src="{{ url_for('static', filename='vendor/icons/casino/trophy.svg') }}">
+    {% for i in range(10) %}<i style="--i:{{ i }}"></i>{% endfor %}
+  </div>
+  <div class="cast-copy">
+    <div id="alert-badge">Редкий дроп из кейса</div>
+    <strong id="alert-actor">FoxFan</strong>
+    <div id="alert-title">Выбор игры на стрим</div>
+    <div id="alert-subtitle">Ночной кейс</div>
+  </div>
+</div>

@@ -1,0 +1,89 @@
+/* A short entrance, a firm press and a softer release. */
+:root { --release: cubic-bezier(.18,.82,.22,1); }
+.auth-wrapper { max-width: 484px; margin: clamp(16px,6vh,72px) auto; }
+.auth-card, .error-panel {
+  background: linear-gradient(155deg,#202235,#151722 72%);
+  border: 1px solid #ffffff20; border-radius: 24px;
+  padding: clamp(18px,4vw,32px); box-shadow: 0 24px 60px #0004;
+}
+.member-login { --gutter: clamp(18px,4vw,32px); overflow: clip; }
+.login-scene {
+  display: grid; place-items: center; isolation: isolate;
+  margin: calc(-1 * var(--gutter)) calc(-1 * var(--gutter)) 22px;
+  height: clamp(146px,26vh,220px);
+  background: linear-gradient(transparent 45%,#1d1f30),url("../art/horizon.svg") 60% center / cover;
+}
+.login-scene img {
+  grid-area: 1 / 1; width: min(52%,220px); transform-origin: 50% 92%;
+  filter: drop-shadow(0 10px 10px #0f092bab);
+}
+.login-scene img:first-child { transform: translate(-43%,2%) rotate(-17deg) scale(.8); }
+.login-scene img:nth-child(2) { transform: translate(43%,2%) rotate(16deg) scale(.8); }
+.login-scene img:last-child { transform: translateY(10%); }
+.auth-header h1 { font-size: clamp(1.48rem,4vw,1.9rem); letter-spacing: -.035em; }
+.auth-header p { line-height: 1.6; }
+.member-login .btn-twitch { background: #7431df; border: 1px solid #a477ff; border-radius: 12px; min-height: 52px; }
+.member-login .btn-twitch:hover { background: #803cec; }
+.auth-note { color: #b7bbce; line-height: 1.5; }
+.auth-card .field { display: grid; gap: 6px; min-width: 0; }
+.auth-card input { width: 100%; }
+.error-panel { text-align: center; }
+.error-panel .inline-form { justify-content: center; }
+.error-panel .error-code { font-size: clamp(3rem,10vw,6rem); font-weight: 700; color: #ff8296; letter-spacing: -.06em; }
+.toast { --signal: #83b9ff; background: #1b2030; border-radius: 14px; padding: 14px; }
+.toast-success { --signal: #6de6bf; }
+.toast-warning { --signal: #ffca76; }
+.toast-error { --signal: #ff8899; }
+.toast .toast-icon { color: var(--signal); }
+.toast-progress { background: var(--signal); }
+.toast-close { min-width: 30px; min-height: 30px; margin: -5px; border-radius: 7px; }
+.toast-close:hover { background: #ffffff10; color: white; }
+.toast-message { overflow-wrap: anywhere; }
+.toast-action-link { color: #ff99a8; }
+@media (prefers-reduced-motion: no-preference) {
+  .login-scene img { animation: fan-out .78s cubic-bezier(.19,.89,.26,1.13) backwards; }
+  .login-scene img:nth-child(2) { animation-delay: .065s; }
+  .login-scene img:last-child { animation: chest-land .62s .09s cubic-bezier(.18,.82,.24,1.14) backwards; }
+  .member-login .auth-header, .member-login .btn-twitch { animation: lift-copy .44s .16s var(--release) backwards; }
+  .spotlight-info, .spotlight-actions { animation: lift-copy .46s var(--release) backwards; }
+  .spotlight-actions { animation-delay: .08s; }
+  .spotlight-media.landscape::before { animation: vista .95s var(--release) backwards; }
+  .brand-mark { transition: transform .42s cubic-bezier(.2,.8,.25,1.5); }
+  .nav-brand:hover .brand-mark { transform: rotate(-12deg) scale(1.08); }
+  .nav-toggle[aria-expanded=true] svg { transform: rotate(90deg); }
+  .nav-toggle svg { transition: transform .24s var(--release); }
+  .nav-menu.is-open { animation: lift-copy .22s var(--release); }
+  .btn, .chip-btn, .inv-filter-btn { transition: background-color .18s, border-color .18s, color .18s, scale .26s cubic-bezier(.2,.83,.3,1.5); }
+  .btn:not(:disabled):active, .chip-btn:enabled:active, .inv-filter-btn:active { scale: .965; transition-duration: 65ms; }
+  .toast { animation: notify-in .39s var(--release); }
+  .toast .toast-icon { animation: stamp .39s .06s ease-out backwards; }
+  .toast.is-leaving { animation: none; transform: translateX(16px); }
+  .wallet-tx-details[open] > .table-wrap { animation: lift-copy .24s var(--release); }
+  .slot-cell.is-winning .slot-symbol-svg { animation: stamp .43s .08s both; }
+  .slot-cabinet-frame:has(.slot-reel-col.is-active)::before,
+  .slot-cabinet-frame:has(.slot-reel-col.is-active)::after { animation: runway .42s linear infinite; }
+  .slot-cabinet-frame:has(.slot-reel-col.is-active)::after { animation-direction: reverse; }
+  .bj-score-badge.is-21 { animation: stamp .45s ease-out; }
+  .bj-result-banner:is(.status-won,.status-blackjack) #result { animation: lift-copy .36s var(--release); }
+  .roulette-winner-panel.is-visible .inline-form { animation: lift-copy .34s .23s var(--release) backwards; }
+  .roulette-card.is-winner-landed .roulette-card-icon { animation: stamp .38s; }
+  @media (hover:hover) and (pointer:fine) {
+    .streamer-entry, .activity-card { transition: translate .28s var(--release),border-color .22s,box-shadow .3s; }
+    .streamer-entry:hover, .activity-card:hover { translate: 0 -3px; box-shadow: 0 14px 28px #04051952; }
+    .activity-card:nth-child(1):hover .game-art { transform: translateY(-6px) rotate(-5deg); }
+    .activity-card:nth-child(3):hover .game-art { transform: translateY(-5px) rotate(7deg); }
+  }
+}
+@keyframes lift-copy { from { opacity: 0; transform: translateY(9px); } }
+@keyframes vista { from { transform: scale(1.045); } }
+@keyframes fan-out { from { opacity: 0; transform: translateY(20%) rotate(0) scale(.6); } }
+@keyframes chest-land { from { opacity: 0; transform: translateY(-12%) rotate(-8deg) scale(.7); } }
+@keyframes notify-in { from { opacity: 0; transform: translateX(40px); } 72% { transform: translateX(-3px); } }
+@keyframes stamp { 0% { scale: .8; } 45% { scale: 1.13; } 76% { scale: .97; } 100% { scale: 1; } }
+@keyframes runway { to { background-position: calc(50% + 22px) 50%; } }
+@media (prefers-reduced-motion: reduce) { .toast-progress { display: none; } }
+@media (max-width: 520px) {
+  .footer-inner { flex-wrap: wrap; gap: 6px; }
+  .toast-container { right: 12px; bottom: max(12px,env(safe-area-inset-bottom)); width: calc(100vw - 24px); }
+  .auth-card .btn { white-space: normal; }
+}

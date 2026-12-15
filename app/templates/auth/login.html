@@ -2,10 +2,15 @@
 {% block title %}Вход — CasStream{% endblock %}
 {% block content %}
   <div class="auth-wrapper">
-    <div class="auth-card">
+    <section class="auth-card member-login">
+      <div class="login-scene">
+        {% for art in ['cards','reels','case'] %}
+          <img src="{{ url_for('static', filename='art/' + art + '.svg') }}" alt="">
+        {% endfor %}
+      </div>
       <div class="auth-header">
         <h1>Вход в CasStream</h1>
-        <p>Авторизуйтесь через Twitch, чтобы зарабатывать валюту каналов, открывать кейсы и играть в мини-игры.</p>
+        <p class="muted">Подключите Twitch-аккаунт, чтобы получать валюту каналов за баллы стрима и участвовать в играх.</p>
       </div>
 
       {% set next_url = request.args.get('next') %}
@@ -14,12 +19,12 @@
         Войти через Twitch
       </a>
 
-      <p class="muted" style="text-align:center; margin: 14px 0 0;">
+      <p class="auth-note">
         Реальные деньги на платформе не используются.
       </p>
 
       {% if dev_auth_enabled %}
-        <div class="auth-divider">Dev-режим входа</div>
+        <div class="auth-divider">Быстрый вход (dev)</div>
         <div class="dev-login dev-login-grid">
           <a class="dev-role-btn" href="{{ url_for('auth.dev_login', role='admin', next=next_url) if next_url else url_for('auth.dev_login', role='admin') }}">
             <span class="dev-role-name">Admin</span>
@@ -37,16 +42,16 @@
             <span class="dev-role-name">Streamer</span>
             <span class="dev-role-desc">Базовый аккаунт</span>
           </a>
-          <a class="dev-role-btn dev-role-accent" href="{{ url_for('auth.dev_login', role='streamer2', next=next_url) if next_url else url_for('auth.dev_login', role='streamer2') }}">
+          <a class="dev-role-btn" href="{{ url_for('auth.dev_login', role='streamer2', next=next_url) if next_url else url_for('auth.dev_login', role='streamer2') }}">
             <span class="dev-role-name">NeonFox (LIVE)</span>
-            <span class="dev-role-desc">Стример 2 • FoxCoin 🦊</span>
+            <span class="dev-role-desc">Стример 2 · FoxCoin</span>
           </a>
-          <a class="dev-role-btn dev-role-emerald" href="{{ url_for('auth.dev_login', role='streamer3', next=next_url) if next_url else url_for('auth.dev_login', role='streamer3') }}">
+          <a class="dev-role-btn" href="{{ url_for('auth.dev_login', role='streamer3', next=next_url) if next_url else url_for('auth.dev_login', role='streamer3') }}">
             <span class="dev-role-name">CyberWolf</span>
-            <span class="dev-role-desc">Стример 3 • WolfBit ⚡</span>
+            <span class="dev-role-desc">Стример 3 · WolfBit</span>
           </a>
         </div>
       {% endif %}
-    </div>
+    </section>
   </div>
 {% endblock %}

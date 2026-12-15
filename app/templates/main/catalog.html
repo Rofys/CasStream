@@ -1,170 +1,159 @@
 {% extends "base.html" %}
-{% block title %}CasStream — Анти-казино для Twitch-каналов{% endblock %}
+{% block title %}CasStream — Каталог Twitch-каналов{% endblock %}
 {% block content %}
-  <section class="hero-banner hero-arcade">
-    <div class="home-hero-grid">
-      <div class="home-hero-main">
-        <span class="hero-kicker">Twitch Loyalty Arcade</span>
-        <h1>Игры и кейсы на баллы Twitch — без реальных денег</h1>
-        <p style="margin:0; color:var(--text-muted); max-width:560px;">
-          Зарабатывайте локальную валюту любимых стримеров за баллы канала, крутите тематические слоты, играйте в блэкджек и выбивайте реальные награды в эфире.
-        </p>
-
-        <div class="home-stats-row">
-          <span class="home-stat-chip">Каналов: <strong class="tabular">{{ platform_stats.total_streamers if platform_stats else streamers|length }}</strong></span>
-          <span class="home-stat-chip">Сейчас в эфире: <strong class="tabular">{{ platform_stats.live_streamers if platform_stats else 0 }}</strong></span>
-          <span class="home-stat-chip">Активных кейсов: <strong class="tabular">{{ platform_stats.total_cases if platform_stats else 0 }}</strong></span>
-        </div>
-
-        <div class="home-hero-actions">
-          <a class="btn btn-primary" href="#catalog">Все каналы ↓</a>
-          {% if current_user %}
-            <a class="btn btn-secondary" href="{{ url_for('cabinet.index') }}">Личный кабинет</a>
-          {% else %}
-            <a class="btn btn-twitch" href="{{ url_for('auth.login') }}">
-              <span class="icon-mask" style="--icon: url('{{ url_for('static', filename='vendor/icons/social/twitch.svg') }}');"></span>
-              Войти через Twitch
-            </a>
-          {% endif %}
-        </div>
+  {% if featured_streamer %}
+    {% set f_title = featured_streamer.user.display_name or featured_streamer.user.username %}
+    {% set f_theme = streamer_themes.get(featured_streamer.id) if streamer_themes else None %}
+    {% set f_avatar = featured_streamer.effective_avatar_url %}
+    <section class="spotlight-strip" {% if f_theme %}style="{{ f_theme.css_vars }}"{% endif %}>
+      <div class="spotlight-media{% if not featured_streamer.banner_url %} landscape{% endif %}"
+           {% if featured_streamer.banner_url %}
+             style="background-image: linear-gradient(180deg, rgba(17,18,20,0.2), rgba(17,18,20,0.82)), url('{{ featured_streamer.banner_url }}');"
+           {% elif f_theme %}
+             style="background-color: var(--channel-tint); background-image: url('{{ f_theme.pattern }}'); background-size: 26px 26px;"
+           {% endif %}>
       </div>
 
-      {% if featured_streamer %}
-        {% set f_title = featured_streamer.user.display_name or featured_streamer.user.username %}
-        {% set f_theme = streamer_themes.get(featured_streamer.id) if streamer_themes else None %}
-        {% set f_avatar = featured_streamer.effective_avatar_url %}
-        <aside class="home-spotlight-card"
-               style="{% if f_theme %}{{ f_theme.css_vars }}{% endif %} {% if featured_streamer.banner_url %}background-image: linear-gradient(180deg, rgba(11,11,14,0.35), rgba(11,11,14,0.92)), url('{{ featured_streamer.banner_url }}');{% elif f_theme %}background-image: url('{{ f_theme.pattern }}'), radial-gradient(circle at 90% 15%, var(--accent-glow), transparent 55%), linear-gradient(145deg, var(--channel-tint) 0%, #141419 85%); background-size: auto, cover, cover;{% endif %}">
-          <div class="home-spotlight-head">
-            <span class="badge {% if featured_streamer.is_live %}badge-live{% else %}badge-offline{% endif %}">
-              {{ "Сейчас в эфире" if featured_streamer.is_live else "Выбор платформы" }}
-            </span>
-            {% if featured_streamer.currency %}
-              <span class="currency-chip">{{ featured_streamer.currency.symbol }} {{ featured_streamer.currency.name }}</span>
-            {% endif %}
-          </div>
-
-          <div class="home-spotlight-user">
-            {% if f_avatar %}
-              <img src="{{ f_avatar }}" alt="{{ f_title }}" class="avatar {% if featured_streamer.is_live %}avatar-live-ring{% endif %}">
-            {% else %}
-              <span class="avatar-fallback {% if featured_streamer.is_live %}avatar-live-ring{% endif %}">{{ f_title[:1]|upper }}</span>
-            {% endif %}
-            <div>
-              <h3 style="margin:0; font-size:1.12rem;">{{ f_title }}</h3>
-              <span class="muted">@{{ featured_streamer.slug }}</span>
-            </div>
-          </div>
-
-          {% if featured_streamer.is_live and featured_streamer.stream_title %}
-            <div class="stream-title-box">{{ featured_streamer.stream_title }}</div>
-          {% elif featured_streamer.bio %}
-            <p class="streamer-bio-preview" style="margin:0;">{{ featured_streamer.bio }}</p>
+      <div class="spotlight-info">
+        <div class="spotlight-media-badges">
+          <span class="badge {% if featured_streamer.is_live %}badge-live{% else %}badge-offline{% endif %}">
+            {{ "В эфире" if featured_streamer.is_live else "Вне эфира" }}
+          </span>
+        </div>
+        <div class="spotlight-identity">
+          {% if f_avatar %}
+            <img src="{{ f_avatar }}" alt="{{ f_title }}" class="avatar {% if featured_streamer.is_live %}avatar-live-ring{% endif %}">
+          {% else %}
+            <span class="avatar-fallback {% if featured_streamer.is_live %}avatar-live-ring{% endif %}">{{ f_title[:1]|upper }}</span>
           {% endif %}
-
-          <div class="home-spotlight-actions">
-            <a class="btn btn-primary btn-sm" href="{{ url_for('main.streamer_page', slug=featured_streamer.slug) }}">Открыть канал</a>
-            <a class="btn btn-secondary btn-sm" href="{{ url_for('main.cases_page', slug=featured_streamer.slug) }}">Кейсы</a>
-            <a class="btn btn-secondary btn-sm" href="{{ url_for('main.slots_page', slug=featured_streamer.slug) }}">Слоты</a>
+          <div>
+            <h2 class="spotlight-title">{{ f_title }}</h2>
+            <span class="muted">@{{ featured_streamer.slug }}</span>
           </div>
-        </aside>
-      {% endif %}
+          {% if featured_streamer.currency %}
+            <span class="currency-chip">{{ featured_streamer.currency.symbol }} {{ featured_streamer.currency.name }}</span>
+          {% endif %}
+        </div>
+
+        {% if featured_streamer.is_live and featured_streamer.stream_title %}
+          <div class="spotlight-stream-title">{{ featured_streamer.stream_title }}</div>
+        {% elif featured_streamer.bio %}
+          <p class="muted" style="margin:0;">{{ featured_streamer.bio }}</p>
+        {% endif %}
+      </div>
+
+      <div class="spotlight-actions">
+        <a class="btn btn-primary" href="{{ url_for('main.streamer_page', slug=featured_streamer.slug) }}">Открыть канал</a>
+        <div class="spotlight-sub-actions">
+          <a class="btn btn-secondary btn-sm" href="{{ url_for('main.cases_page', slug=featured_streamer.slug) }}">Кейсы</a>
+          <a class="btn btn-secondary btn-sm" href="{{ url_for('main.slots_page', slug=featured_streamer.slug) }}">Слоты</a>
+          <a class="btn btn-secondary btn-sm" href="{{ url_for('main.blackjack_page', slug=featured_streamer.slug) }}">Блэкджек</a>
+        </div>
+      </div>
+    </section>
+  {% endif %}
+
+  <section id="channels" class="catalog-workspace-bar">
+    <div class="catalog-heading">
+      <h1>Каналы и сообщества</h1>
+      <div class="catalog-meta-row">
+        <span>Каналов: <strong class="tabular">{{ platform_stats.total_streamers if platform_stats else streamers|length }}</strong></span>
+        <span class="catalog-meta-dot">·</span>
+        <span>В эфире: <strong class="tabular">{{ platform_stats.live_streamers if platform_stats else 0 }}</strong></span>
+        <span class="catalog-meta-dot">·</span>
+        <span>Кейсов: <strong class="tabular">{{ platform_stats.total_cases if platform_stats else 0 }}</strong></span>
+      </div>
+    </div>
+
+    <div class="catalog-controls">
+      <div class="filter-segmented">
+        <a class="filter-seg-item {% if not live_only %}is-active{% endif %}"
+           href="{{ url_for('main.index', q=q) if q else url_for('main.index') }}#channels">Все</a>
+        <a class="filter-seg-item {% if live_only %}is-active{% endif %}"
+           href="{{ url_for('main.index', live='1', q=q) if q else url_for('main.index', live='1') }}#channels">В эфире</a>
+      </div>
+
+      <form class="search-bar" role="search" method="get" action="{{ url_for('main.index') }}#channels">
+        {% if live_only %}<input type="text" name="live" value="1" style="display:none">{% endif %}
+        <div class="search-input-wrap">
+          <span class="search-icon icon-mask" style="--icon: url('{{ url_for('static', filename='vendor/icons/ui/search.svg') }}');"></span>
+          <input type="text" name="q" value="{{ q }}" aria-label="Найти стримера" placeholder="Найти стримера…">
+        </div>
+        <button type="submit" class="btn btn-secondary">Найти</button>
+      </form>
     </div>
   </section>
 
-  <section id="catalog">
-    <div class="home-section-head">
-      <h2>Каталог стримеров</h2>
-
-      <div class="home-toolbar">
-        <div class="home-filter-pills">
-          <a class="home-filter-pill {% if not live_only %}is-active{% endif %}"
-             href="{{ url_for('main.index', q=q) if q else url_for('main.index') }}">Все каналы</a>
-          <a class="home-filter-pill {% if live_only %}is-active{% endif %}"
-             href="{{ url_for('main.index', live='1', q=q) if q else url_for('main.index', live='1') }}">Только LIVE</a>
-        </div>
-
-        <form class="search-bar" method="get" action="{{ url_for('main.index') }}">
-          {% if live_only %}<input type="text" name="live" value="1" style="display:none">{% endif %}
-          <div class="search-input-wrap">
-            <span class="search-icon icon-mask" style="--icon: url('{{ url_for('static', filename='vendor/icons/ui/search.svg') }}');"></span>
-            <input type="text" name="q" value="{{ q }}" placeholder="Поиск по нику или slug...">
-          </div>
-          <button type="submit" class="btn btn-primary">Найти</button>
-        </form>
-      </div>
-    </div>
-
+  <section id="catalog" class="catalog-section">
     <div class="catalog-grid">
       {% for streamer in streamers %}
         {% set display_title = streamer.user.display_name or streamer.user.username %}
         {% set st_theme = streamer_themes.get(streamer.id) if streamer_themes else None %}
         {% set avatar_src = streamer.effective_avatar_url %}
-        <article class="streamer-card streamer-card-rich {% if streamer.is_live %}is-live{% endif %}"
+        <article class="streamer-entry {% if streamer.is_live %}is-live{% endif %}"
                  {% if st_theme %}style="{{ st_theme.css_vars }}"{% endif %}>
-          <div class="streamer-card-banner"
-               {% if streamer.banner_url %}
-                 style="background-image: linear-gradient(180deg, rgba(11,11,14,0.12), rgba(11,11,14,0.9)), url('{{ streamer.banner_url }}');"
-               {% elif st_theme %}
-                 style="background-image: url('{{ st_theme.pattern }}'), radial-gradient(circle at 85% 20%, var(--channel-secondary-soft), transparent 55%), linear-gradient(135deg, var(--channel-tint) 0%, var(--channel-accent) 160%); background-size: auto, cover, cover;"
-               {% endif %}>
-            <div class="streamer-card-banner-badges">
+          <a href="{{ url_for('main.streamer_page', slug=streamer.slug) }}" aria-label="Канал {{ display_title }}" class="streamer-entry-banner{% if not streamer.banner_url %} landscape{% endif %}"
+             {% if streamer.banner_url %}
+               style="background-image: linear-gradient(180deg, rgba(17,18,20,0.18), rgba(17,18,20,0.82)), url('{{ streamer.banner_url }}');"
+             {% elif st_theme %}
+               style="background-color: var(--channel-tint); background-image: url('{{ st_theme.pattern }}'); background-size: 24px 24px;"
+             {% endif %}>
+            <span class="streamer-entry-status">
               {% if streamer.is_live %}
                 <span class="badge badge-live">LIVE</span>
               {% else %}
                 <span class="badge badge-offline">OFFLINE</span>
               {% endif %}
-            </div>
-          </div>
+            </span>
+          </a>
 
-          <div class="streamer-card-body">
-            <div class="streamer-identity-overlap">
+          <div class="streamer-entry-body">
+            <div class="streamer-entry-head">
               {% if avatar_src %}
-                <img src="{{ avatar_src }}" alt="{{ display_title }}" class="avatar avatar-card-overlap {% if streamer.is_live %}avatar-live-ring{% endif %}">
+                <img src="{{ avatar_src }}" alt="{{ display_title }}" class="avatar {% if streamer.is_live %}avatar-live-ring{% endif %}">
               {% else %}
-                <span class="avatar-fallback avatar-card-overlap {% if streamer.is_live %}avatar-live-ring{% endif %}">{{ display_title[:1]|upper }}</span>
+                <span class="avatar-fallback {% if streamer.is_live %}avatar-live-ring{% endif %}">{{ display_title[:1]|upper }}</span>
               {% endif %}
-              <div class="streamer-name-col">
-                <h3 class="streamer-name">{{ display_title }}</h3>
-                <span class="streamer-slug">@{{ streamer.slug }}</span>
+              <div class="streamer-entry-names">
+                <a class="streamer-entry-name" href="{{ url_for('main.streamer_page', slug=streamer.slug) }}">{{ display_title }}</a>
+                <span class="streamer-entry-slug">@{{ streamer.slug }}</span>
               </div>
             </div>
 
             {% if streamer.is_live and streamer.stream_title %}
-              <div class="stream-title-box">{{ streamer.stream_title }}</div>
-            {% endif %}
-
-            {% if streamer.bio %}
-              <p class="streamer-bio-preview">{{ streamer.bio }}</p>
+              <div class="streamer-entry-stream">{{ streamer.stream_title }}</div>
+            {% elif streamer.bio %}
+              <p class="streamer-entry-bio">{{ streamer.bio }}</p>
             {% else %}
-              <p class="streamer-bio-preview muted">Добро пожаловать на канал {{ display_title }}!</p>
+              <p class="streamer-entry-bio">Сообщество {{ display_title }} на CasStream</p>
             {% endif %}
 
-            <div class="streamer-card-footer">
+            <div class="streamer-entry-footer">
               {% if streamer.currency %}
                 <span class="currency-chip">{{ streamer.currency.symbol }} {{ streamer.currency.name }}</span>
               {% else %}
                 <span class="currency-chip">Валюта канала</span>
               {% endif %}
-              <div class="streamer-card-quick-links">
-                <a class="btn btn-ghost btn-sm" href="{{ url_for('main.cases_page', slug=streamer.slug) }}" title="Кейсы канала">Кейсы</a>
-                <a class="btn btn-primary btn-sm" href="{{ url_for('main.streamer_page', slug=streamer.slug) }}">Канал →</a>
+              <div class="streamer-entry-links">
+                <a class="btn btn-ghost btn-sm" href="{{ url_for('main.cases_page', slug=streamer.slug) }}">Кейсы</a>
+                <a class="btn btn-secondary btn-sm" href="{{ url_for('main.streamer_page', slug=streamer.slug) }}">Канал</a>
               </div>
             </div>
           </div>
         </article>
       {% else %}
-        <div class="card" style="grid-column: 1 / -1; text-align:center; padding: 36px;">
+        <div class="card" style="grid-column: 1 / -1; text-align:center; padding: 32px;">
           <h3>Стримеры не найдены</h3>
-          <p class="muted">Попробуйте изменить поисковый запрос или сбросить фильтр LIVE.</p>
+          <p class="muted">Попробуйте изменить поисковый запрос или сбросить фильтр эфира.</p>
           {% if q or live_only %}
             <a class="btn btn-secondary btn-sm" href="{{ url_for('main.index') }}">Показать все каналы</a>
           {% endif %}
         </div>
       {% endfor %}
     </div>
+
     {% if catalog_pages is defined and catalog_pages > 1 %}
-      <div style="display:flex; align-items:center; justify-content:space-between; margin-top:16px; gap:10px; flex-wrap:wrap;">
+      <div class="pagination-bar">
         <span class="expand-list-meta">Страница {{ catalog_page }} из {{ catalog_pages }} (всего {{ catalog_total }})</span>
         <div class="inline-form">
           {% if catalog_page > 1 %}
@@ -178,114 +167,124 @@
     {% endif %}
   </section>
 
-  {% if recent_drops %}
-    <section>
-      <div class="home-section-head">
-        <h2>Свежие награды зрителей</h2>
-        <span class="muted">Последние предметы, выпавшие из кейсов каналов</span>
-      </div>
-      {% set drop_icons = {'common': 'gift.svg', 'rare': 'gem.svg', 'epic': 'crown.svg', 'legendary': 'trophy.svg'} %}
-      <div class="home-drops-grid">
-        {% for d in recent_drops %}
-          <a class="home-drop-card rarity-{{ d.rarity }}" href="{{ url_for('main.cases_page', slug=d.slug) }}">
-            <img src="{{ url_for('static', filename='vendor/icons/casino/' + drop_icons.get(d.rarity, 'gift.svg')) }}" alt="" class="inv-item-icon">
-            <div style="min-width:0; flex:1;">
-              <strong class="drop-card-title">{{ d.title }}</strong>
-              <span class="muted" style="font-size:0.76rem;">{{ d.viewer_name }} • у {{ d.streamer_name }}</span>
-            </div>
-          </a>
-        {% endfor %}
-      </div>
+  {% if recent_drops or first_active_slug %}
+    <section class="home-lower-split">
+      {% if recent_drops %}
+        <div>
+          <div class="section-bar">
+            <h2>Свежие награды зрителей</h2>
+            <span class="muted">Награды из кейсов каналов</span>
+          </div>
+          {% set drop_icons = {'common': 'gift.svg', 'rare': 'gem.svg', 'epic': 'crown.svg', 'legendary': 'trophy.svg'} %}
+          <div class="drops-feed">
+            {% for d in recent_drops %}
+              <a class="drop-row rarity-{{ d.rarity }}" href="{{ url_for('main.cases_page', slug=d.slug) }}">
+                <img src="{{ url_for('static', filename='vendor/icons/casino/' + drop_icons.get(d.rarity, 'gift.svg')) }}" alt="" class="drop-row-icon">
+                <div class="drop-row-main">
+                  <span class="drop-row-title">{{ d.title }}</span>
+                  <span class="drop-row-meta">{{ d.viewer_name }} · у {{ d.streamer_name }}</span>
+                </div>
+              </a>
+            {% endfor %}
+          </div>
+        </div>
+      {% endif %}
+
+      {% if first_active_slug %}
+        <div>
+          <div class="section-bar">
+            <h2>Быстрый запуск</h2>
+            <select id="home-game-channel-select" aria-label="Канал для игры">
+              {% if streamers %}
+                {% for st in streamers %}
+                  <option value="{{ st.slug }}" {% if st.slug == first_active_slug %}selected{% endif %}>
+                    {{ st.user.display_name or st.user.username }} (@{{ st.slug }})
+                  </option>
+                {% endfor %}
+              {% else %}
+                <option value="{{ first_active_slug }}">@{{ first_active_slug }}</option>
+              {% endif %}
+            </select>
+          </div>
+          <div class="quick-games-list">
+            <a class="quick-game-row" id="home-mode-cases" href="{{ url_for('main.cases_page', slug=first_active_slug) }}">
+              <span class="quick-game-icon">
+                <img src="{{ url_for('static', filename='vendor/icons/casino/gift.svg') }}" alt="">
+              </span>
+              <div class="quick-game-info">
+                <span class="quick-game-title">Кейсы</span>
+                <span class="quick-game-desc">Призы от стримера и бонусная валюта за баллы канала</span>
+              </div>
+              <span class="muted">→</span>
+            </a>
+            <a class="quick-game-row" id="home-mode-slots" href="{{ url_for('main.slots_page', slug=first_active_slug) }}">
+              <span class="quick-game-icon">
+                <img src="{{ url_for('static', filename='vendor/icons/casino/cherries.svg') }}" alt="">
+              </span>
+              <div class="quick-game-info">
+                <span class="quick-game-title">Слоты 3×3</span>
+                <span class="quick-game-desc">5 линий выплат и тема автомата под стиль канала</span>
+              </div>
+              <span class="muted">→</span>
+            </a>
+            <a class="quick-game-row" id="home-mode-bj" href="{{ url_for('main.blackjack_page', slug=first_active_slug) }}">
+              <span class="quick-game-icon">
+                <span class="icon-mask" style="--icon: url('{{ url_for('static', filename='vendor/icons/ui/spade.svg') }}'); width:18px; height:18px;"></span>
+              </span>
+              <div class="quick-game-info">
+                <span class="quick-game-title">Блэкджек</span>
+                <span class="quick-game-desc">Классический стол 21 против дилера без реальных ставок</span>
+              </div>
+              <span class="muted">→</span>
+            </a>
+          </div>
+        </div>
+        <script>
+          (function () {
+            var sel = document.getElementById("home-game-channel-select");
+            if (!sel) return;
+            sel.addEventListener("change", function () {
+              var slug = encodeURIComponent(sel.value);
+              var c = document.getElementById("home-mode-cases");
+              var s = document.getElementById("home-mode-slots");
+              var b = document.getElementById("home-mode-bj");
+              if (c) c.href = "/s/" + slug + "/cases";
+              if (s) s.href = "/s/" + slug + "/slots";
+              if (b) b.href = "/s/" + slug + "/blackjack";
+            });
+          })();
+        </script>
+      {% endif %}
     </section>
   {% endif %}
 
-  <section>
-    <div class="home-section-head">
+  <section id="how" class="how-strip">
+    <div class="section-bar">
       <h2>Как это работает</h2>
-      <span class="muted">Никаких депозитов — только баллы Twitch и фан на стриме</span>
+      <span class="muted">Только баллы Twitch — без реальных ставок</span>
     </div>
-    <div class="home-how-grid">
-      <div class="home-how-card">
-        <span class="home-how-step">
-          <span class="icon-mask" style="--icon: url('{{ url_for('static', filename='vendor/icons/ui/coins.svg') }}');"></span>
-          Шаг 1 • Баллы канала
-        </span>
-        <h3 style="margin:0;">Получайте валюту стримера</h3>
-        <p class="muted" style="margin:0;">Активируйте привязанные награды за баллы канала на Twitch — валюта автоматически зачислится на ваш кошелёк этого стримера.</p>
+    <div class="how-strip-grid">
+      <div class="how-strip-item">
+        <span class="how-strip-num">1</span>
+        <div>
+          <strong>Баллы канала</strong>
+          <p class="muted">Активируйте награду на Twitch — валюта стримера зачислится в кошелёк.</p>
+        </div>
       </div>
-      <div class="home-how-card">
-        <span class="home-how-step">
-          <span class="icon-mask" style="--icon: url('{{ url_for('static', filename='vendor/icons/ui/gamepad-2.svg') }}');"></span>
-          Шаг 2 • Игры и кейсы
-        </span>
-        <h3 style="margin:0;">Приумножайте в активностях</h3>
-        <p class="muted" style="margin:0;">Крутите слоты в фирменном скине канала, играйте в блэкджек с 3D-картами или открывайте кейсы с рулеткой наград.</p>
+      <div class="how-strip-item">
+        <span class="how-strip-num">2</span>
+        <div>
+          <strong>Игры и кейсы</strong>
+          <p class="muted">Открывайте кейсы, крутите слоты или играйте в блэкджек на валюту канала.</p>
+        </div>
       </div>
-      <div class="home-how-card">
-        <span class="home-how-step">
-          <span class="icon-mask" style="--icon: url('{{ url_for('static', filename='vendor/icons/ui/gift.svg') }}');"></span>
-          Шаг 3 • Призы на стриме
-        </span>
-        <h3 style="margin:0;">Забирайте награды</h3>
-        <p class="muted" style="margin:0;">Активируйте выпавшие призы из инвентаря в Личном кабинете — заявка попадёт в очередь стримеру и его модераторам.</p>
+      <div class="how-strip-item">
+        <span class="how-strip-num">3</span>
+        <div>
+          <strong>Призы на стриме</strong>
+          <p class="muted">Активируйте выпавшие награды в кабинете — заявка попадёт стримеру.</p>
+        </div>
       </div>
     </div>
   </section>
-
-  {% if first_active_slug %}
-    <section>
-      <div class="home-section-head">
-        <h2>Во что можно сыграть</h2>
-        <div class="inline-form">
-          <label for="home-game-channel-select" class="muted" style="font-size:0.86rem;">Канал для игры:</label>
-          <select id="home-game-channel-select" style="min-width:170px;">
-            {% if streamers %}
-              {% for st in streamers %}
-                <option value="{{ st.slug }}" {% if st.slug == first_active_slug %}selected{% endif %}>
-                  {{ st.user.display_name or st.user.username }} (@{{ st.slug }})
-                </option>
-              {% endfor %}
-            {% else %}
-              <option value="{{ first_active_slug }}">@{{ first_active_slug }}</option>
-            {% endif %}
-          </select>
-        </div>
-      </div>
-      <div class="home-modes-grid">
-        <a class="activity-card" id="home-mode-cases" href="{{ url_for('main.cases_page', slug=first_active_slug) }}">
-          <span class="activity-icon"><img src="{{ url_for('static', filename='vendor/icons/casino/gift.svg') }}" alt="" class="casino-art-icon"></span>
-          <span class="activity-title">Кейсы и рулетка</span>
-          <span class="muted">Лента наград с редкостями от обычных до легендарных, быстрое открытие и честные шансы.</span>
-          <span class="activity-cta">Открыть кейсы →</span>
-        </a>
-        <a class="activity-card activity-card-slots" id="home-mode-slots" href="{{ url_for('main.slots_page', slug=first_active_slug) }}">
-          <span class="activity-icon"><img src="{{ url_for('static', filename='vendor/icons/casino/cherries.svg') }}" alt="" class="casino-art-icon"></span>
-          <span class="activity-title">Слоты 3×3</span>
-          <span class="muted">5 линий выплат, режим «Турбо» и 4 визуальных стиля автомата, включая винтажный ретро-скин.</span>
-          <span class="activity-cta">Крутить слоты →</span>
-        </a>
-        <a class="activity-card activity-card-bj" id="home-mode-bj" href="{{ url_for('main.blackjack_page', slug=first_active_slug) }}">
-          <span class="activity-icon"><span class="icon-mask" style="--icon: url('{{ url_for('static', filename='vendor/icons/ui/spade.svg') }}'); width:24px; height:24px;"></span></span>
-          <span class="activity-title">Блэкджек</span>
-          <span class="muted">Векторные карты с 3D-переворотом, сохранение активной партии и удвоение ставки.</span>
-          <span class="activity-cta">Сесть за стол →</span>
-        </a>
-      </div>
-    </section>
-    <script>
-      (function () {
-        var sel = document.getElementById("home-game-channel-select");
-        if (!sel) return;
-        sel.addEventListener("change", function () {
-          var slug = encodeURIComponent(sel.value);
-          var c = document.getElementById("home-mode-cases");
-          var s = document.getElementById("home-mode-slots");
-          var b = document.getElementById("home-mode-bj");
-          if (c) c.href = "/s/" + slug + "/cases";
-          if (s) s.href = "/s/" + slug + "/slots";
-          if (b) b.href = "/s/" + slug + "/blackjack";
-        });
-      })();
-    </script>
-  {% endif %}
 {% endblock %}

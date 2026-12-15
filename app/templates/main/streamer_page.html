@@ -3,14 +3,14 @@
 {% set avatar_src = streamer.effective_avatar_url %}
 {% block title %}{{ display_title }} — CasStream{% endblock %}
 {% block content %}
-  <div class="channel-themed-page" style="{{ streamer_theme.css_vars }}">
-    <a class="breadcrumb-link" href="{{ url_for('main.index') }}">← Назад в каталог</a>
+  <div class="channel-themed-page channel-home" style="{{ streamer_theme.css_vars }}">
+    <a class="breadcrumb-link" href="{{ url_for('main.index') }}">← Все каналы</a>
 
-    <section class="streamer-hero streamer-hero-banner"
+    <section class="streamer-hero-banner{% if not streamer.banner_url %} landscape{% endif %}"
              {% if streamer.banner_url %}
-               style="background-image: linear-gradient(180deg, rgba(11,11,14,0.22) 0%, rgba(11,11,14,0.94) 84%), url('{{ streamer.banner_url }}');"
+               style="background-image: linear-gradient(180deg, rgba(17,18,20,0.45) 0%, rgba(17,18,20,0.92) 85%), url('{{ streamer.banner_url }}');"
              {% else %}
-               style="background-image: url('{{ streamer_theme.pattern }}'), radial-gradient(circle at 85% 20%, var(--accent-glow), transparent 50%), linear-gradient(135deg, var(--channel-tint) 0%, #15151b 75%); background-size: auto, cover, cover;"
+               style="background-color: var(--channel-tint); background-image: url('{{ streamer_theme.pattern }}'); background-size: 26px 26px;"
              {% endif %}>
       <div class="streamer-header">
         {% if avatar_src %}
@@ -38,9 +38,22 @@
             <div class="live-stream-banner">
               <span>{{ streamer.stream_title or "Прямая трансляция на Twitch" }}</span>
               <div class="inline-form">
-                <button type="button" class="btn btn-secondary btn-sm" id="toggle-stream-player-btn">Свернуть плеер</button>
-                <a class="btn btn-twitch btn-sm" href="https://twitch.tv/{{ streamer.user.username }}" target="_blank" rel="noopener noreferrer">Открыть на Twitch ↗</a>
+                <button type="button" class="btn btn-secondary btn-sm" id="toggle-stream-player-btn" aria-controls="twitch-embed-shell" aria-expanded="true">Свернуть плеер</button>
+                {% if not social_buttons|selectattr('platform', 'equalto', 'twitch')|list %}
+                  <a class="btn btn-twitch btn-sm" href="https://twitch.tv/{{ streamer.user.username }}" target="_blank" rel="noopener noreferrer">Twitch ↗</a>
+                {% endif %}
               </div>
+            </div>
+          {% endif %}
+          {% if social_buttons %}
+            <div class="social-buttons" aria-label="Ссылки канала" role="group">
+              {% for button in social_buttons %}
+                <a class="social-button social-{{ button.platform }}" href="{{ button.url }}" target="_blank" rel="noopener noreferrer">
+                  <span class="icon-mask" style="--icon: url('{{ url_for('static', filename='vendor/icons/social/' + button.platform + '.svg') }}');"></span>
+                  <span>{{ button.label }}</span>
+                  <span class="icon-mask" style="--icon: url('{{ url_for('static', filename='vendor/icons/ui/external-link.svg') }}'); width:13px; height:13px; opacity:0.6;"></span>
+                </a>
+              {% endfor %}
             </div>
           {% endif %}
         </div>
@@ -58,10 +71,10 @@
       {% endif %}
     </section>
 
-    <div class="streamer-two-col">
-      <section class="card card-themed-glow" style="margin-bottom:0;">
+    <div class="channel-wallet">
+      <section class="card{% if user %} wallet-summary{% endif %}">
         <div class="card-header">
-          <h2>Ваш баланс</h2>
+          <h2>Баланс на канале</h2>
           {% if currency %}
             <span class="currency-chip">{{ currency.symbol }} {{ currency.name }}</span>
           {% endif %}
@@ -71,10 +84,11 @@
           <div class="balance-hero">
             <span class="balance-value">{{ wallet.balance if wallet else 0 }}</span>
             {% if currency %}
-              <span class="balance-currency">{{ currency.symbol }} ({{ currency.name }})</span>
+              <span class="balance-currency">{{ currency.symbol }}</span>
             {% endif %}
           </div>
-          <p class="muted" style="margin-bottom:14px;">Валюту можно получить за активацию наград за баллы канала на Twitch — они начисляются сразу после покупки награды, если ваш аккаунт привязан к CasStream.</p>
+          <a class="btn btn-secondary inventory-shortcut" href="{{ url_for('cabinet.index', tab='inventory') }}">Мой инвентарь →</a>
+          <p class="muted">Чтобы пополнить баланс, привяжите Twitch и обменяйте баллы канала на награду стримера.</p>
           {% if dev_auth_enabled %}
             <form method="post" action="{{ url_for('main.dev_faucet', slug=streamer.slug) }}">
               <button type="submit" class="btn btn-secondary btn-sm">[DEV] +500 валюты</button>
@@ -82,66 +96,43 @@
           {% endif %}
         {% else %}
           <div class="twitch-points-callout">
-            <strong>Важно перед покупкой за баллы Twitch</strong>
-            <span class="muted">Чтобы за баллы канала на Twitch вам зачислилась валюта, предварительно войдите на CasStream через Twitch — иначе потраченные баллы автоматически вернутся обратно.</span>
+            <strong>Перед покупкой за баллы Twitch</strong>
+            <span class="muted">Войдите через Twitch, чтобы потраченные баллы зачислились в кошелёк канала — иначе потраченные баллы автоматически вернутся обратно.</span>
           </div>
           <div class="inline-form">
             <a class="btn btn-twitch" href="{{ url_for('auth.twitch_login') }}">Войти через Twitch</a>
-            <a class="btn btn-secondary btn-sm" href="{{ url_for('auth.login') }}">Другие способы входа</a>
+            <a class="btn btn-secondary btn-sm" href="{{ url_for('auth.login') }}">Другие способы</a>
           </div>
         {% endif %}
       </section>
 
-      <section class="card" style="margin-bottom:0;">
-        <div class="card-header">
-          <h2>Соцсети канала</h2>
-        </div>
-        <div class="social-buttons">
-          {% for button in social_buttons %}
-            <a class="social-button social-{{ button.platform }}" href="{{ button.url }}" target="_blank" rel="noopener noreferrer">
-              <span class="icon-mask" style="--icon: url('{{ url_for('static', filename='vendor/icons/social/' + button.platform + '.svg') }}');"></span>
-              <span>{{ button.label }}</span>
-              <span class="icon-mask" style="--icon: url('{{ url_for('static', filename='vendor/icons/ui/external-link.svg') }}'); width:13px; height:13px; opacity:0.65;"></span>
-            </a>
-          {% endfor %}
-          {% if not social_buttons %}
-            <span class="muted">Соцсети пока не указаны.</span>
-          {% endif %}
-        </div>
-      </section>
+
     </div>
 
     <section class="card">
       <div class="card-header">
-        <h2>Активности канала</h2>
-        <span class="muted">Оформление игр подстраивается под тему {{ display_title }}</span>
+        <h2>Развлечения канала</h2>
       </div>
 
       <div class="activities-grid">
         <a class="activity-card" href="{{ url_for('main.cases_page', slug=streamer.slug) }}">
-          <span class="activity-icon">
-            <img src="{{ url_for('static', filename='vendor/icons/casino/gift.svg') }}" alt="" class="casino-art-icon">
-          </span>
-          <span class="activity-title">Кейсы</span>
-          <span class="muted">Открывайте кейсы с призами от стримера и бонусной валютой.</span>
+          <img class="game-art" src="{{ url_for('static', filename='art/case.svg') }}" alt="">
+          <span class="activity-title"><img src="{{ url_for('static', filename='vendor/icons/casino/gift.svg') }}" width="18" height="18" alt=""> Кейсы</span>
+          <span class="muted">Призы стримера и валюта канала. Шансы видны до открытия.</span>
           <span class="activity-cta">Открыть кейсы →</span>
         </a>
 
-        <a class="activity-card activity-card-slots" href="{{ url_for('main.slots_page', slug=streamer.slug) }}">
-          <span class="activity-icon">
-            <img src="{{ url_for('static', filename='vendor/icons/casino/cherries.svg') }}" alt="" class="casino-art-icon">
-          </span>
-          <span class="activity-title">Слоты</span>
-          <span class="muted">Классический барабан 3×3 с 5 линиями выплат и множителями до ×20.</span>
-          <span class="activity-cta">Крутить слоты →</span>
+        <a class="activity-card" href="{{ url_for('main.slots_page', slug=streamer.slug) }}">
+          <img class="game-art" src="{{ url_for('static', filename='art/reels.svg') }}" alt="">
+          <span class="activity-title"><img src="{{ url_for('static', filename='vendor/icons/casino/cherries.svg') }}" width="18" height="18" alt=""> Слоты</span>
+          <span class="muted">Три барабана и пять линий выплат.</span>
+          <span class="activity-cta">Перейти к слотам →</span>
         </a>
 
-        <a class="activity-card activity-card-bj" href="{{ url_for('main.blackjack_page', slug=streamer.slug) }}">
-          <span class="activity-icon">
-            <span class="icon-mask" style="--icon: url('{{ url_for('static', filename='vendor/icons/ui/spade.svg') }}'); width:24px; height:24px;"></span>
-          </span>
-          <span class="activity-title">Блэкджек</span>
-          <span class="muted">Наберите 21 против дилера: добор, стоп и удвоение ставки.</span>
+        <a class="activity-card" href="{{ url_for('main.blackjack_page', slug=streamer.slug) }}">
+          <img class="game-art" src="{{ url_for('static', filename='art/cards.svg') }}" alt="">
+          <span class="activity-title"><span class="icon-mask" style="--icon: url('{{ url_for('static', filename='vendor/icons/ui/spade.svg') }}');"></span> Блэкджек</span>
+          <span class="muted">Партия против дилера: добор, стоп и удвоение ставки.</span>
           <span class="activity-cta">Сесть за стол →</span>
         </a>
       </div>
@@ -155,6 +146,7 @@
       if (toggleBtn && shell) {
         toggleBtn.addEventListener("click", function () {
           const collapsed = shell.classList.toggle("is-collapsed-item");
+          toggleBtn.setAttribute("aria-expanded", String(!collapsed));
           toggleBtn.textContent = collapsed ? "Показать плеер" : "Свернуть плеер";
         });
       }

@@ -2,16 +2,19 @@
 {% set display_title = streamer.user.display_name or streamer.user.username %}
 {% set switcher_endpoint = 'main.slots_page' %}
 {% block title %}Слоты — {{ display_title }}{% endblock %}
+{% block page_styles %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/slots.css') }}">
+{% endblock %}
 {% block content %}
-  <div class="channel-themed-page" style="{{ streamer_theme.css_vars }}">
+  <div class="channel-themed-page slots-room" style="{{ streamer_theme.css_vars }}">
     <div class="game-shell-header">
       <div class="game-title-group">
         <a class="btn btn-ghost btn-sm" href="{{ url_for('main.streamer_page', slug=streamer.slug) }}">← Канал</a>
         {% if streamer.effective_avatar_url %}
-          <img src="{{ streamer.effective_avatar_url }}" alt="{{ display_title }}" class="avatar" style="width:40px; height:40px;">
+          <img src="{{ streamer.effective_avatar_url }}" alt="{{ display_title }}" class="avatar" style="width:36px; height:36px;">
         {% endif %}
         <div>
-          <h1>Слоты • {{ display_title }}</h1>
+          <h1>Слоты · {{ display_title }}</h1>
           <span class="muted">Тема: {{ streamer_theme.label }}</span>
         </div>
       </div>
@@ -20,39 +23,38 @@
         <div class="hud-balance-pill">
           <span class="muted">Баланс:</span>
           <span id="balance">{{ wallet.balance if wallet else 0 }}</span>
-          <span style="color:var(--accent-hover);">{{ currency.symbol if currency else '' }}</span>
+          <span>{{ currency.symbol if currency else '' }}</span>
         </div>
       </div>
     </div>
 
     <div class="slots-layout">
       <section class="slot-machine-card skin-{{ streamer_theme.slots_skin }}" id="slot-machine-card">
-        <div class="slot-marquee">
-          <span>{{ display_title|upper }} ARCADE</span>
+        <div class="slot-marquee"{% if streamer.banner_url %} style="background-image:linear-gradient(90deg,#090b18e8,#090b18a8),url('{{ streamer.banner_url }}')"{% endif %}>
+          <strong class="slot-owner">
+            {% if streamer.effective_avatar_url %}
+              <img src="{{ streamer.effective_avatar_url }}" alt="">
+            {% endif %}
+            {{ display_title }}
+          </strong>
           <span class="badge">{{ currency.symbol if currency else '' }} {{ currency.name if currency else 'Валюта' }}</span>
         </div>
         <div class="slot-particles" id="slot-particles"></div>
 
         <div class="slot-cabinet-frame" id="slot-cabinet-frame">
-          <div class="slot-mega-banner" id="slot-mega-banner">MEGA WIN!</div>
+          <div class="slot-mega-banner" id="slot-mega-banner">Крупный спин!</div>
           <div id="slot-grid" class="slot-grid">
-            <div class="slot-cell"><div class="slot-reel-strip"><div class="slot-symbol-wrap">?</div></div></div>
-            <div class="slot-cell"><div class="slot-reel-strip"><div class="slot-symbol-wrap">?</div></div></div>
-            <div class="slot-cell"><div class="slot-reel-strip"><div class="slot-symbol-wrap">?</div></div></div>
-            <div class="slot-cell"><div class="slot-reel-strip"><div class="slot-symbol-wrap">?</div></div></div>
-            <div class="slot-cell"><div class="slot-reel-strip"><div class="slot-symbol-wrap">?</div></div></div>
-            <div class="slot-cell"><div class="slot-reel-strip"><div class="slot-symbol-wrap">?</div></div></div>
-            <div class="slot-cell"><div class="slot-reel-strip"><div class="slot-symbol-wrap">?</div></div></div>
-            <div class="slot-cell"><div class="slot-reel-strip"><div class="slot-symbol-wrap">?</div></div></div>
-            <div class="slot-cell"><div class="slot-reel-strip"><div class="slot-symbol-wrap">?</div></div></div>
+            {% for i in range(9) %}
+              <div class="slot-cell"><div class="slot-reel-strip"></div></div>
+            {% endfor %}
             <svg class="slot-payline-svg" id="slot-payline-svg" viewBox="0 0 300 300" preserveAspectRatio="none"></svg>
           </div>
         </div>
 
         <div class="slot-status-bar">
           <div>
-            <p id="result" class="slot-result-text">Выберите ставку и нажмите «Крутить»</p>
-            <div class="session-stats-pill" id="slots-session-stats" style="margin-top:6px;">Спинов: 0 • Итог: 0</div>
+            <p id="result" role="status" class="slot-result-text">Выберите ставку и запустите барабаны</p>
+            <div class="session-stats-pill" id="slots-session-stats" style="margin-top:6px;">Спинов: 0 · Итог: 0</div>
           </div>
           <div style="display:flex; flex-direction:column; align-items:flex-end; gap:4px;">
             <span class="muted tabular" id="slot-win-badge"></span>
@@ -62,13 +64,12 @@
 
         <div class="slot-controls">
           <div class="bet-row">
-            <label for="bet">Ставка:</label>
-            <input type="number" id="bet" value="{{ game_min_bet if game_min_bet else 10 }}" min="1" style="width:110px;">
+            <label for="bet" class="muted">Ставка:</label>
+            <input type="number" id="bet" value="{{ game_min_bet if game_min_bet else 10 }}" min="{{ game_min_bet }}" max="{{ game_max_bet }}" step="1" style="width:100px;">
             <div class="bet-chips">
-              <button type="button" class="chip-btn" data-bet-set="10">10</button>
-              <button type="button" class="chip-btn" data-bet-set="25">25</button>
-              <button type="button" class="chip-btn" data-bet-set="50">50</button>
-              <button type="button" class="chip-btn" data-bet-set="100">100</button>
+              {% for amount in [game_min_bet, 10, 25, 50, 100]|unique if game_min_bet <= amount <= game_max_bet %}
+                <button type="button" class="chip-btn" data-bet-set="{{ amount }}">{{ amount }}</button>
+              {% endfor %}
               <button type="button" class="chip-btn" data-bet-mult="0.5">1/2</button>
               <button type="button" class="chip-btn" data-bet-mult="2">×2</button>
             </div>
@@ -77,7 +78,7 @@
               <span>Турбо</span>
             </label>
           </div>
-          <button id="spin-btn" class="btn btn-twitch btn-lg btn-full" type="button">Крутить барабан</button>
+          <button id="spin-btn" class="btn btn-primary btn-lg btn-full" type="button">Крутить</button>
         </div>
       </section>
 
@@ -87,28 +88,23 @@
           <span class="badge">5 линий</span>
         </div>
         <div class="paytable-list" id="slot-paytable">
-          <div class="paytable-row" data-symbol="7">
-            <span class="paytable-symbol"><span class="paytable-icon"></span> Семёрка</span>
-            <span class="paytable-mult">×20</span>
-          </div>
-          <div class="paytable-row" data-symbol="⭐">
-            <span class="paytable-symbol"><span class="paytable-icon"></span> Звезда</span>
-            <span class="paytable-mult">×10</span>
-          </div>
-          <div class="paytable-row" data-symbol="🔔">
-            <span class="paytable-symbol"><span class="paytable-icon"></span> Колокол</span>
-            <span class="paytable-mult">×5</span>
-          </div>
-          <div class="paytable-row" data-symbol="🍋">
-            <span class="paytable-symbol"><span class="paytable-icon"></span> Лимон</span>
-            <span class="paytable-mult">×3</span>
-          </div>
-          <div class="paytable-row" data-symbol="🍒">
-            <span class="paytable-symbol"><span class="paytable-icon"></span> Вишня</span>
-            <span class="paytable-mult">×2</span>
-          </div>
+          {% set payouts = (game_config.config_json or {}).get('payouts') or {} if game_config else {} %}
+          {% for symbol, label, default in [('7','Семёрка',20), ('⭐','Звезда',10), ('🔔','Колокол',5), ('🍋','Лимон',3), ('🍒','Вишня',2)] %}
+            <div class="paytable-row" data-symbol="{{ symbol }}">
+              <span class="paytable-symbol"><span class="paytable-icon"></span> {{ label }}</span>
+              <span class="paytable-mult">×{{ [0, payouts.get(symbol, default)|int]|max }}</span>
+            </div>
+          {% endfor %}
         </div>
-        <p class="muted" style="margin:14px 0 0;">Выигрышные линии: 3 горизонтали и 2 диагонали. Все расчёты выполняются на сервере.</p>
+        <h3 class="lines-title">Выигрышные линии</h3>
+        <div class="line-examples" aria-label="Три горизонтали и две диагонали">
+          {% for line in [[0,1,2], [3,4,5], [6,7,8], [0,4,8], [2,4,6]] %}
+            <div data-line="{{ line|join(',') }}">
+              {% for i in range(9) %}<i{% if i in line %} class="hit"{% endif %}></i>{% endfor %}
+            </div>
+          {% endfor %}
+        </div>
+        <p class="muted">Три одинаковых символа на линии дают выплату в валюте канала. Выплаты по нескольким линиям складываются.</p>
       </aside>
     </div>
   </div>

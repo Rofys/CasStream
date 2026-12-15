@@ -39,15 +39,15 @@ document.addEventListener("DOMContentLoaded", function () {
   };
 
   const RARITY_ICONS = {
-    common: "/static/vendor/icons/casino/gift.svg",
-    rare: "/static/vendor/icons/casino/gem.svg",
-    epic: "/static/vendor/icons/casino/crown.svg",
-    legendary: "/static/vendor/icons/casino/trophy.svg"
+    common: window.CASES_CONFIG.iconBase + "gift.svg",
+    rare: window.CASES_CONFIG.iconBase + "gem.svg",
+    epic: window.CASES_CONFIG.iconBase + "crown.svg",
+    legendary: window.CASES_CONFIG.iconBase + "trophy.svg"
   };
 
   function getItemIconUrl(item) {
     if (item && item.item_type === "currency") {
-      return "/static/vendor/icons/casino/coin.svg";
+      return window.CASES_CONFIG.iconBase + "coin.svg";
     }
     return RARITY_ICONS[(item && item.rarity) || "common"] || RARITY_ICONS.common;
   }
@@ -68,7 +68,21 @@ document.addEventListener("DOMContentLoaded", function () {
   renderCasesStats();
 
   let isSpinning = false;
-  let tickTimer = null;
+  const skipBtn = document.getElementById("roulette-skip-btn");
+  const resultBalance = document.getElementById("roulette-balance");
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const errorEl = document.getElementById("roulette-error");
+  let requesting = false;
+  let finishSpin = null;
+  skipBtn.addEventListener("click", () => finishSpin?.());
+  reducedMotion.addEventListener("change", () => {
+    if (reducedMotion.matches) finishSpin?.();
+  });
+  backdrop.addEventListener("cancel", (event) => {
+    event.preventDefault();
+    if (isSpinning) finishSpin?.();
+    else closeModal();
+  });
   let activeCaseId = null;
   let activeCaseTitle = "";
 
@@ -88,11 +102,6 @@ document.addEventListener("DOMContentLoaded", function () {
     return Boolean(fastToggle && fastToggle.checked);
   }
 
-  function parseBalance() {
-    if (!balanceEl) return 0;
-    return parseInt(String(balanceEl.textContent || "0").replace(/\s+/g, ""), 10) || 0;
-  }
-
   function setButtonsDisabled(disabled) {
     document.querySelectorAll(".open-case-btn").forEach(function (b) {
       b.disabled = disabled;
@@ -101,8 +110,10 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function closeModal() {
-    if (isSpinning) return;
-    if (backdrop) backdrop.classList.remove("is-open");
+    if (isSpinning || requesting) return;
+    backdrop.classList.remove("is-open");
+    backdrop.close();
+    document.getElementById("case-card-" + activeCaseId)?.querySelector(".open-case-btn")?.focus({ preventScroll: true });
   }
 
   if (closeBtn) closeBtn.addEventListener("click", closeModal);
@@ -122,7 +133,7 @@ document.addEventListener("DOMContentLoaded", function () {
           title: el.dataset.caseItemTitle,
           rarity: el.dataset.caseItemRarity || "common",
           item_type: el.dataset.caseItemType || "prize",
-          chance: parseFloat(el.dataset.caseItemChance || "10") || 10
+          chance: Number(el.dataset.caseItemChance) || 0
         });
       });
     }
@@ -131,10 +142,10 @@ document.addEventListener("DOMContentLoaded", function () {
 
   function pickWeightedRandom(pool, fallback) {
     if (!pool.length) return fallback;
-    const total = pool.reduce(function (sum, it) { return sum + Math.max(1, it.chance); }, 0);
+    const total = pool.reduce(function (sum, it) { return sum + Math.max(0, it.chance); }, 0);
     let r = Math.random() * total;
     for (let i = 0; i < pool.length; i++) {
-      r -= Math.max(1, pool[i].chance);
+      r -= Math.max(0, pool[i].chance);
       if (r <= 0) return pool[i];
     }
     return pool[pool.length - 1];
@@ -167,7 +178,11 @@ document.addEventListener("DOMContentLoaded", function () {
 
   function showWinnerReveal(wonItem, newBalance) {
     isSpinning = false;
-    if (tickTimer) cancelAnimationFrame(tickTimer);
+    skipBtn.hidden = true;
+    closeBtn.hidden = false;
+    viewport.style.display = "none";
+    resultBalance.textContent = newBalance + " " + window.CASES_CONFIG.currency;
+    againBtn.textContent = "Открыть за " + activePrice + " " + window.CASES_CONFIG.currency;
     if (closeBtn) closeBtn.disabled = false;
     setButtonsDisabled(false);
 
@@ -204,26 +219,14 @@ document.addEventListener("DOMContentLoaded", function () {
     if (resultBox) {
       resultBox.className = "roulette-result-box is-visible glow-" + rarity;
     }
-    if (modalEl && (rarity === "epic" || rarity === "legendary")) {
-      modalEl.classList.remove("is-shake");
-      void modalEl.offsetWidth;
-      modalEl.classList.add("is-shake");
-    }
-
-    if (window.CasParticles) {
+    winTitleEl.focus({ preventScroll: true });
+    modalEl.scrollTop = 0;
+    if (!reducedMotion.matches && window.CasParticles) {
       window.CasParticles.celebrateRarity(rarity, winIconEl || resultBox);
     }
     if (window.CasSound) window.CasSound.playCaseReveal(rarity);
-    if (window.CasToast) {
-      window.CasToast.show("success", "Выпало: " + (wonItem.title || "предмет"));
-    }
     if (balanceEl && newBalance !== undefined) {
-      const prevBal = parseBalance();
-      if (window.CasAnimateNumber) {
-        window.CasAnimateNumber(balanceEl, prevBal, newBalance, 450);
-      } else {
-        balanceEl.textContent = newBalance;
-      }
+      balanceEl.textContent = newBalance;
       if (window.CasSyncSwitcherBalance) window.CasSyncSwitcherBalance(newBalance);
     }
 
@@ -269,79 +272,80 @@ document.addEventListener("DOMContentLoaded", function () {
       resultBox.className = "roulette-result-box is-spinning";
     }
 
-    if (fastMode) {
-      if (viewport) viewport.style.display = "none";
-      if (statusLabelEl) statusLabelEl.textContent = "Быстрое открытие...";
-      backdrop.classList.add("is-open");
-      setTimeout(function () {
-        showWinnerReveal(wonItem, newBalance);
-      }, 180);
+    const instant = fastMode || reducedMotion.matches;
+    skipBtn.hidden = instant;
+    closeBtn.hidden = !instant;
+    viewport.style.display = instant ? "none" : "block";
+    backdrop.classList.add("is-open");
+    if (!backdrop.open) backdrop.showModal();
+    modalEl.scrollTop = 0;
+    if (instant) {
+      showWinnerReveal(wonItem, newBalance);
       return;
     }
 
-    if (viewport) viewport.style.display = "block";
-    if (statusLabelEl) statusLabelEl.textContent = "Крутим ленту наград...";
-
-    const totalCards = 52;
-    const winIndex = 41;
-    track.style.transition = "none";
-    track.style.transform = "translate3d(0, 0, 0)";
-    track.innerHTML = "";
-
-    for (let i = 0; i < totalCards; i++) {
-      const entry = (i === winIndex) ? wonItem : pickWeightedRandom(pool, wonItem);
-      const node = renderRouletteCard(entry);
-      if (i === winIndex) node.dataset.winnerCard = "1";
-      track.appendChild(node);
+    skipBtn.focus();
+    statusLabelEl.textContent = "Открываем кейс…";
+    track.replaceChildren();
+    const winIndex = 33;
+    for (let i = 0; i < winIndex + 6; i++) {
+      track.appendChild(renderRouletteCard(i === winIndex ? wonItem : pickWeightedRandom(pool, wonItem)));
     }
 
-    backdrop.classList.add("is-open");
+    // The track starts at 50% of the viewport, including after a resize.
+    const winner = track.children[winIndex];
+    const stride = winner.offsetLeft - track.children[winIndex - 1].offsetLeft;
+    const target = winner.offsetLeft + winner.offsetWidth / 2;
+    const start = target - stride * (winIndex - 5);
+    const duration = 3650;
+    let frame, landingTimer, lastIndex = 5, lastTick = 0;
+    const marker = viewport.querySelector(".roulette-marker");
+    const started = performance.now();
 
-    // Card width (140) + gap (10) = 150px
-    const stepPx = 150;
-    const cardCenter = winIndex * stepPx + 70;
-    const viewportCenter = viewport.clientWidth / 2;
-    const jitter = (Math.random() - 0.5) * 44;
-    const targetX = -(cardCenter - viewportCenter + jitter);
+    finishSpin = () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(landingTimer);
+      finishSpin = null;
+      showWinnerReveal(wonItem, newBalance);
+    };
 
-    const spinDurationMs = 3800;
-    const startTime = performance.now();
-    let lastTickStep = 0;
-
-    function scheduleTick() {
-      if (!isSpinning) return;
-      const elapsed = performance.now() - startTime;
-      const t = Math.min(1, elapsed / spinDurationMs);
-      if (window.CasSound && t < 0.96) {
-        const expectedDelay = 55 + Math.pow(t, 2.3) * 280;
-        if (elapsed - lastTickStep >= expectedDelay) {
-          lastTickStep = elapsed;
+    function spin(now) {
+      const t = Math.max(0, Math.min(1, (now - started) / duration));
+      const progress = 1 - Math.pow(1 - t, 3.2);
+      const position = start + (target - start) * progress;
+      track.style.transform = "translate3d(" + (-position) + "px,0,0)";
+      const index = winIndex - Math.round((target - position) / stride);
+      if (index !== lastIndex) {
+        lastIndex = index;
+        if (t > .52 && !reducedMotion.matches && marker.animate) {
+          marker.animate([{ scale: "1 1" }, { scale: "1.18 .94" }, { scale: "1 1" }],
+            { duration: 110, easing: "ease-out" });
+        }
+        if (window.CasSound && now - lastTick > 48) {
           window.CasSound.playRouletteTick(t);
+          lastTick = now;
         }
       }
       if (t < 1) {
-        tickTimer = requestAnimationFrame(scheduleTick);
+        frame = requestAnimationFrame(spin);
+      } else {
+        winner.classList.add("is-winner-landed");
+        landingTimer = setTimeout(finishSpin, 420);
       }
     }
-
-    requestAnimationFrame(function () {
-      requestAnimationFrame(function () {
-        track.style.transition = "transform " + (spinDurationMs / 1000) + "s cubic-bezier(0.06, 0.9, 0.14, 1)";
-        track.style.transform = "translate3d(" + targetX + "px, 0, 0)";
-        tickTimer = requestAnimationFrame(scheduleTick);
-      });
-    });
-
-    setTimeout(function () {
-      const winNode = track.querySelector('[data-winner-card="1"]');
-      if (winNode) winNode.classList.add("is-winner-landed");
-      showWinnerReveal(wonItem, newBalance);
-    }, spinDurationMs + 90);
+    spin(started);
   }
 
   let activePrice;
   async function triggerOpenCase(caseId, caseTitle, price) {
-    if (isSpinning || !caseId) return;
+    if (isSpinning || requesting || !caseId) return;
+    requesting = true;
+    errorEl.textContent = "";
+    const source = backdrop.open ? againBtn : document.getElementById("case-card-" + caseId).querySelector(".open-case-btn");
+    const previousLabel = source.textContent;
+    let completed = false;
+    source.textContent = "Открываем…";
+    source.setAttribute("aria-busy", "true");
     activePrice = price;
     activeCaseId = caseId;
     activeCaseTitle = caseTitle || "Открытие кейса";
@@ -356,24 +360,34 @@ document.addEventListener("DOMContentLoaded", function () {
         setButtonsDisabled(false);
         const errMsg = data.error || "Не удалось открыть кейс";
         const isFunds = /недостаточно|средств/i.test(errMsg);
-        if (window.CasToast) {
+        if (backdrop.open) {
+          errorEl.textContent = errMsg;
+        } else if (window.CasToast) {
           window.CasToast.show(
             isFunds ? "warning" : "error",
             errMsg,
             isFunds ? 6500 : 4200,
             isFunds && window.CASES_CONFIG && window.CASES_CONFIG.streamerUrl
-              ? { label: "На страницу канала (баллы / DEV)", href: window.CASES_CONFIG.streamerUrl }
+              ? { label: "На страницу канала", href: window.CASES_CONFIG.streamerUrl }
               : null
           );
         }
         return;
       }
+      completed = true;
+      source.textContent = previousLabel;
       const pool = collectCasePool(caseId);
       const item = data.item || { title: "Предмет", rarity: "common", item_type: "prize" };
       runRoulette(activeCaseTitle, pool, item, data.balance, isFastOpen());
     } catch (e) {
       setButtonsDisabled(false);
-      if (window.CasToast) window.CasToast.show("error", "Ошибка сети");
+      const message = "Не удалось получить результат. Проверьте баланс и инвентарь.";
+      if (backdrop.open) errorEl.textContent = message;
+      else if (window.CasToast) window.CasToast.show("error", message);
+    } finally {
+      requesting = false;
+      source.removeAttribute("aria-busy");
+      if (!completed) source.textContent = previousLabel;
     }
   }
 
@@ -391,15 +405,4 @@ document.addEventListener("DOMContentLoaded", function () {
     });
   }
 
-  document.addEventListener("keydown", function (e) {
-    if (!backdrop || !backdrop.classList.contains("is-open") || isSpinning) return;
-    if (e.code === "Escape") {
-      closeModal();
-    } else if ((e.code === "Space" || e.code === "Enter") && againBtn && !againBtn.disabled) {
-      const tag = (document.activeElement && document.activeElement.tagName || "").toUpperCase();
-      if (["INPUT", "TEXTAREA", "SELECT", "A"].includes(tag)) return;
-      e.preventDefault();
-      againBtn.click();
-    }
-  });
 });

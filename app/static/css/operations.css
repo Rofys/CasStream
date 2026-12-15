@@ -1,0 +1,69 @@
+#admin-invites > form { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(150px,100%),1fr)); align-items: end; }
+#admin-invites > form label { display: grid; gap: 6px; min-width: 0; font-size: .79rem; color: var(--text-muted); }
+#admin-invites > form input { width: 100%; min-width: 0; }
+.ops-header {
+  padding: clamp(18px,3vw,32px); border-radius: 20px; gap: 12px;
+  background: linear-gradient(90deg,#121525 15%,#161631bb 55%,#16163155),url("../art/horizon.svg") 70% 45% / cover;
+}
+.ops-header .muted { color: #dddff4; }
+.ops-header h1 { font-size: clamp(1.35rem,3vw,2rem); }
+.ops-header ~ .card { border-radius: 16px; overflow-wrap: anywhere; }
+.ops-header ~ .card :is(.card-header,.audit-filter-form,.expand-list-bar) { flex-wrap: wrap; gap: 10px; }
+.ops-header ~ .card :is(input, select, button, .btn) { max-width: 100%; min-height: 36px; border-radius: 9px; }
+.ops-header ~ .card input[type=checkbox] { min-height: auto; accent-color: var(--accent); }
+.ops-header ~ .card :is(th,td) { padding: 14px; }
+.ops-header ~ .card pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.admin-links { display: grid; grid-template-columns: repeat(4,1fr); gap: 10px; margin-bottom: 18px; }
+.admin-links a {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  background: linear-gradient(110deg,#212337,#181b25); border: 1px solid var(--border);
+  color: var(--text); padding: 16px; border-radius: 14px;
+}
+.admin-links a:hover, .admin-section:target { border-color: #ff82988c; }
+.admin-links strong { color: #ffa8b3; font-family: var(--font-mono); }
+.admin-section .game-config-card, #admin-invites > form {
+  padding: 16px; background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 12px;
+}
+.game-config-card label { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.ops-search { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; color: var(--text-muted); }
+.ops-search input { width: min(100%,320px); padding: 10px 14px; color: var(--text); background: var(--bg-secondary); border: 1px solid var(--border); }
+.searching tr.is-collapsed-item:not([hidden]) { display: table-row !important; }
+.searching + .expand-list-bar, .reward-decision [hidden], .searching tr[hidden] { display: none !important; }
+.reward-queue table { table-layout: fixed; }
+.reward-queue th:last-child { width: 246px; }
+.reward-queue th:nth-child(2) { width: 18%; }
+.reward-title { display: flex; align-items: center; gap: 12px; }
+.reward-title strong { display: block; margin-bottom: 6px; }
+.reward-title img { filter: drop-shadow(0 6px 6px #08091580); }
+.reward-queue small { display: block; margin-top: 12px; color: var(--text-muted); font: .74rem var(--font-mono); }
+.reward-decision { display: grid; grid-template-columns: minmax(0,1fr); gap: 7px; }
+.reward-decision :is(select,input[type=text]) { width: 100%; min-width: 0; }
+.refund-choice { display: flex; align-items: center; gap: 8px; padding: 6px; color: #ffcf95; }
+.reward-decision:has(option[value=complete]:checked) button { color: #80edbf; border-color: #38a77188; }
+.reward-decision:has(option[value=reject]:checked) button { color: #ffaab6; border-color: #ff697b88; }
+#action-review {
+  color: var(--text); background: var(--card); padding: 24px; width: min(94vw,450px);
+  border-radius: 20px; border: 1px solid var(--border-strong); overflow-wrap: anywhere;
+}
+#action-review::backdrop { background: #070914ce; backdrop-filter: blur(7px); }
+#action-review[open] { animation: stage-in .2s ease-out; }
+#review-detail { white-space: pre-wrap; padding: 14px; border-radius: 12px; background: var(--bg-secondary); }
+#action-review .inline-form { justify-content: flex-end; }
+@media (max-width: 900px) {
+  .admin-links { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .admin-links a { flex-wrap: wrap; padding: 12px; overflow-wrap: anywhere; }
+  .ops-header ~ .card { padding: 14px; }
+  .ops-header ~ .card :is(table,tbody) { display: block; min-width: 0; }
+  .ops-header ~ .card thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .ops-header ~ .card .table-wrap { border: 0; }
+  .ops-header ~ .card :is(tr,.searching tr.is-collapsed-item:not([hidden])) {
+    display: grid; grid-template-columns: minmax(0,1fr); padding: 12px; gap: 10px;
+    background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 14px; margin-bottom: 10px;
+  }
+  .ops-header ~ .card .searching tr.is-collapsed-item:not([hidden]) { display: grid !important; }
+  .ops-header ~ .card td { padding: 0; border: 0; white-space: normal; }
+  .ops-header ~ .card td::before { content: attr(data-label); display: block; color: var(--text-muted); font-size: .75rem; margin-bottom: 4px; }
+  .ops-header ~ .card :is(select,input,form,.audit-filter-form,.game-config-card,.badge) { min-width: 0 !important; max-width: 100%; white-space: normal; }
+  .ops-header ~ .card :is(select,input[type=text],input[type=number],button) { width: 100% !important; }
+  .ops-header ~ .card .game-config-card label { width: 100%; }
+}

@@ -1,4 +1,7 @@
 document.addEventListener("DOMContentLoaded", function () {
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const chips = document.querySelectorAll("[data-bj-bet]");
+  const shoe = document.querySelector(".bj-shoe");
   const startBtn = document.getElementById("start-btn");
   const hitBtn = document.getElementById("hit-btn");
   const standBtn = document.getElementById("stand-btn");
@@ -65,11 +68,11 @@ document.addEventListener("DOMContentLoaded", function () {
 
   function getCardSvgPath(rank, suitObj) {
     const r = RANK_FILE_MAP[String(rank).toUpperCase()] || String(rank);
-    return "/static/vendor/cards/" + r + "_of_" + suitObj.name + ".svg";
+    return window.BJ_CONFIG.cardBase + r + "_of_" + suitObj.name + ".svg";
   }
 
   const STATUS_TEXT = {
-    active: "Ваш ход: возьмите карту, остановитесь или удвойте ставку",
+    active: "Ваш ход",
     won: "Победа! Вы обыграли дилера",
     blackjack: "БЛЭКДЖЕК! Выплата 2.5×",
     lost: "Дилер победил",
@@ -90,7 +93,7 @@ document.addEventListener("DOMContentLoaded", function () {
   const BJ_BET_KEY = "casstream_bj_bet_" + ((window.BJ_CONFIG && window.BJ_CONFIG.slug) || "default");
   try {
     const savedBet = parseInt(sessionStorage.getItem(BJ_BET_KEY) || "", 10);
-    if (savedBet > 0 && betInput) betInput.value = String(savedBet);
+    if (betInput && savedBet >= Number(betInput.min) && savedBet <= Number(betInput.max)) betInput.value = String(savedBet);
   } catch (e) {}
 
   function saveBjBet() {
@@ -115,6 +118,8 @@ document.addEventListener("DOMContentLoaded", function () {
     slot.className = "bj-card-slot";
     if (!faceUp) {
       slot.dataset.holeCard = "1";
+      slot.setAttribute("role", "img");
+      slot.setAttribute("aria-label", "Закрытая карта");
     }
 
     const inner = document.createElement("div");
@@ -147,13 +152,6 @@ document.addEventListener("DOMContentLoaded", function () {
     inner.appendChild(front);
     slot.appendChild(inner);
 
-    if (faceUp && animateFlip) {
-      requestAnimationFrame(function () {
-        requestAnimationFrame(function () {
-          inner.classList.add("is-flipped");
-        });
-      });
-    }
     return slot;
   }
 
@@ -178,66 +176,62 @@ document.addEventListener("DOMContentLoaded", function () {
       return;
     }
 
-    const existingSession = container.dataset.sessionId || "";
-    const sameSession = existingSession === String(sessionId || "");
-    const existingFaceUpNodes = Array.from(container.querySelectorAll(".bj-card-slot:not([data-hole-card='1'])"));
-    let canAppendOnly = sameSession && existingFaceUpNodes.length > 0 && list.length >= existingFaceUpNodes.length;
-    if (canAppendOnly) {
-      for (let i = 0; i < existingFaceUpNodes.length; i++) {
-        if (existingFaceUpNodes[i].dataset.rank !== String(list[i])) {
-          canAppendOnly = false;
-          break;
-        }
-      }
-    }
-
-    if (canAppendOnly) {
-      container.querySelectorAll("[data-hole-card='1']").forEach(function (el) {
-        el.remove();
-      });
-      for (let idx = existingFaceUpNodes.length; idx < list.length; idx++) {
-        const rank = list[idx];
-        const suit = pickSuit(sessionId, side, idx, rank);
-        const node = createCardNode(rank, suit, true, animateNew);
-        node.dataset.rank = String(rank);
-        container.appendChild(node);
-      }
-      if (showHoleBack) {
-        container.appendChild(createCardNode("?", SUITS[0], false, false));
-      }
-    } else {
-      container.innerHTML = "";
-      container.dataset.sessionId = String(sessionId || "");
-      list.forEach(function (rank, idx) {
-        const suit = pickSuit(sessionId, side, idx, rank);
-        const node = createCardNode(rank, suit, true, animateNew);
-        node.dataset.rank = String(rank);
-        container.appendChild(node);
-      });
-      if (showHoleBack) {
-        container.appendChild(createCardNode("?", SUITS[0], false, false));
+    const same = container.dataset.sessionId === String(sessionId);
+    if (!same) container.replaceChildren();
+    container.dataset.sessionId = String(sessionId);
+    let delayEnd = 0;
+    const ranks = showHoleBack ? [...list, null] : list;
+    ranks.forEach((rank, index) => {
+      const previous = container.children[index];
+      const hidden = rank === null;
+      if (previous && (hidden ? previous.dataset.holeCard : previous.dataset.rank === String(rank))) return;
+      const flip = Boolean(previous?.dataset.holeCard);
+      const animate = animateNew && !reduced.matches;
+      const suit = hidden ? SUITS[0] : pickSuit(sessionId, side, index, rank);
+      const node = createCardNode(rank, suit, !hidden, animate);
+      if (!hidden) node.dataset.rank = String(rank);
+      if (previous) previous.replaceWith(node);
+      else container.appendChild(node);
+      if (!animate) return;
+      const order = same ? (side === "dealer" ? Math.max(0, index - 1) : 0)
+                         : 2 * index + (side === "dealer" ? 1 : 0);
+      const delay = order * (same ? 210 : 115);
+      node.style.setProperty("--deal-delay", delay + "ms");
+      node.classList.add(flip ? "revealing" : "dealing");
+      if (!hidden) node.firstChild.classList.add("is-flipped");
+      delayEnd = Math.max(delayEnd, delay + (flip ? 365 : 490));
+    });
+    while (container.children.length > ranks.length) container.lastChild.remove();
+    if (delayEnd) {
+      const origin = shoe.getBoundingClientRect();
+      for (const card of container.querySelectorAll(".dealing")) {
+        const rc = card.getBoundingClientRect();
+        card.style.setProperty("--dx", (origin.left - rc.left) + "px");
+        card.style.setProperty("--dy", (origin.top - rc.top) + "px");
+        card.classList.add("in-flight");
       }
     }
 
     if (side === "player") renderedPlayerKey = nextKey;
     else renderedDealerKey = nextKey;
+    return delayEnd;
   }
 
   function syncButtons(state) {
     const active = state && state.status === "active";
+    resultBannerEl.closest(".bj-controls-bar").classList.toggle("in-play", active);
     startBtn.disabled = !isInitialized || isBusy || active;
     betInput.disabled = !isInitialized || isBusy || active;
+    chips.forEach(chip => {
+      chip.disabled = betInput.disabled;
+      chip.classList.toggle("selected", chip.dataset.bjBet === betInput.value);
+    });
     hitBtn.disabled = !isInitialized || isBusy || !active;
     standBtn.disabled = !isInitialized || isBusy || !active;
     doubleBtn.disabled = !isInitialized || isBusy || !active || ((state.player_hand || []).length !== 2);
   }
 
-  function parseBalance() {
-    if (!balanceEl) return 0;
-    return parseInt(String(balanceEl.textContent || "0").replace(/\s+/g, ""), 10) || 0;
-  }
-
-  function renderState(state, fromAction) {
+  async function renderState(state, fromAction) {
     if (!state) return;
 
     const pCards = state.player_hand || [];
@@ -246,8 +240,8 @@ document.addEventListener("DOMContentLoaded", function () {
     const prevSession = currentSessionId;
     const isSameSession = prevSession !== null && prevSession === state.session_id;
 
-    renderHand(playerHandEl, pCards, state.session_id, "player", fromAction, false);
-    renderHand(dealerHandEl, dCards, state.session_id, "dealer", fromAction, showHole);
+    const playerDelay = renderHand(playerHandEl, pCards, state.session_id, "player", fromAction, false);
+    const dealerDelay = renderHand(dealerHandEl, dCards, state.session_id, "dealer", fromAction, showHole);
 
     if (fromAction) {
       if (!isSameSession || pCards.length > prevPlayerLen || dCards.length > prevDealerLen) {
@@ -261,6 +255,14 @@ document.addEventListener("DOMContentLoaded", function () {
       }
     }
 
+    const wait = Math.max(playerDelay || 0, dealerDelay || 0);
+    if (wait) {
+      resultEl.textContent = "Раздача…";
+      await new Promise(resolve => setTimeout(resolve, wait));
+      document.querySelectorAll(".bj-card-slot.in-flight, .bj-card-slot.revealing").forEach(card => {
+        card.classList.remove("in-flight", "dealing", "revealing");
+      });
+    }
     const softLow = state.status === "active" && state.player_is_soft ? state.player_soft_low : null;
     updateScoreBadge(playerValueEl, state.player_value || 0, softLow);
     updateScoreBadge(dealerValueEl, state.dealer_value || 0, null);
@@ -279,6 +281,7 @@ document.addEventListener("DOMContentLoaded", function () {
     }
     if (currentBetEl && state.bet_amount !== undefined) {
       currentBetEl.textContent = state.bet_amount;
+      if (state.status === "active") betInput.value = String(state.bet_amount);
     }
 
     if (resultBannerEl) {
@@ -296,13 +299,13 @@ document.addEventListener("DOMContentLoaded", function () {
         bjStats.wins += 1;
         bjStats.net += Math.floor(betAmt * 1.5);
         if (window.CasSound) window.CasSound.playWin(true);
-        if (window.CasParticles) window.CasParticles.celebrateRarity("legendary", playerHandEl);
+        if (!reduced.matches && window.CasParticles) window.CasParticles.celebrateRarity("legendary", playerHandEl);
         if (window.CasToast) window.CasToast.show("success", "Блэкджек! Отличная раздача!");
       } else if (state.status === "won") {
         bjStats.wins += 1;
         bjStats.net += betAmt;
         if (window.CasSound) window.CasSound.playWin(false);
-        if (window.CasParticles) window.CasParticles.burstElement(playerHandEl, { palette: "win", count: 28, speed: 8 });
+        if (!reduced.matches && window.CasParticles) window.CasParticles.burstElement(playerHandEl, { palette: "win", count: 28, speed: 8 });
       } else if (state.status === "lost") {
         bjStats.net -= betAmt;
         if (window.CasSound) window.CasSound.playLose();
@@ -314,12 +317,7 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 
     if (state.balance !== undefined && balanceEl) {
-      const prevBal = parseBalance();
-      if (fromAction && window.CasAnimateNumber) {
-        window.CasAnimateNumber(balanceEl, prevBal, state.balance, 420);
-      } else {
-        balanceEl.textContent = state.balance;
-      }
+      balanceEl.textContent = state.balance;
       if (window.CasSyncSwitcherBalance) window.CasSyncSwitcherBalance(state.balance);
     }
 
@@ -361,7 +359,6 @@ document.addEventListener("DOMContentLoaded", function () {
     if (isBusy || !isInitialized) return;
     isBusy = true;
     stateEpoch += 1;
-    const actionEpoch = stateEpoch;
     saveBjBet();
     syncButtons({ status: prevStatus, player_hand: new Array(prevPlayerLen) });
     let shouldResync = false;
@@ -370,7 +367,7 @@ document.addEventListener("DOMContentLoaded", function () {
       if (!result.res.ok) {
         const errMsg = result.data.error || "Ошибка";
         if (result.data && result.data.state) {
-          renderState(result.data.state, false);
+          await renderState(result.data.state, false);
           if (window.CasToast) {
             window.CasToast.show("info", errMsg, 3500);
           }
@@ -384,7 +381,7 @@ document.addEventListener("DOMContentLoaded", function () {
             errMsg,
             isFunds ? 6500 : 4200,
             isFunds && window.BJ_CONFIG && window.BJ_CONFIG.streamerUrl
-              ? { label: "На страницу канала (баллы / DEV)", href: window.BJ_CONFIG.streamerUrl }
+              ? { label: "На страницу канала", href: window.BJ_CONFIG.streamerUrl }
               : null
           );
         }
@@ -393,7 +390,7 @@ document.addEventListener("DOMContentLoaded", function () {
         }
         return;
       }
-      renderState(result.data, true);
+      await renderState(result.data, true);
     } catch (e) {
       resultEl.textContent = "Связь прервана — синхронизируем стол...";
       if (window.CasToast) window.CasToast.show("warning", "Запрос прерван — обновляем состояние стола");
@@ -401,9 +398,7 @@ document.addEventListener("DOMContentLoaded", function () {
     } finally {
       isBusy = false;
       syncButtons({ status: prevStatus, player_hand: new Array(prevPlayerLen) });
-    }
-    if (shouldResync) {
-      await loadState(false);
+      if (shouldResync) await loadState(false);
     }
   }
 
@@ -412,11 +407,17 @@ document.addEventListener("DOMContentLoaded", function () {
       if (betInput.disabled) return;
       if (window.CasSound) window.CasSound.playClick();
       betInput.value = btn.dataset.bjBet;
+      betInput.dispatchEvent(new Event("input"));
       saveBjBet();
     });
   });
 
+  betInput.addEventListener("input", () => {
+    chips.forEach(chip => chip.classList.toggle("selected", chip.dataset.bjBet === betInput.value));
+  });
+
   startBtn.addEventListener("click", function () {
+    if (!betInput.reportValidity()) return;
     runAction(window.BJ_CONFIG.startUrl, { bet: parseInt(betInput.value, 10) });
   });
 
@@ -467,7 +468,7 @@ document.addEventListener("DOMContentLoaded", function () {
       const data = result.data || {};
       isInitialized = true;
       if (data.status && data.status !== "none") {
-        renderState(data, false);
+        await renderState(data, false);
       } else if (!preserveFinishedResult || prevStatus === "active" || prevStatus === "none") {
         if (prevStatus === "active") {
           playerHandEl.innerHTML = "";
@@ -482,7 +483,11 @@ document.addEventListener("DOMContentLoaded", function () {
         prevDealerLen = 0;
         prevStatus = "none";
         if (playerHintEl) playerHintEl.textContent = "";
-        resultEl.textContent = "Нет активной партии — сделайте ставку и нажмите «Раздать»";
+        resultBannerEl.className = "bj-result-banner";
+        currentBetEl.textContent = "0";
+        deckRemainingEl.textContent = "52";
+        statusSubEl.textContent = "";
+        resultEl.textContent = "Выберите ставку для раздачи";
         syncButtons({ status: "none" });
       }
     } catch (e) {

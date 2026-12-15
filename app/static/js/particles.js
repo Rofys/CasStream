@@ -1,4 +1,5 @@
 (function () {
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
   let canvas = null;
   let ctx = null;
   let particles = [];
@@ -23,7 +24,7 @@
     canvas.style.height = "100vh";
     canvas.style.pointerEvents = "none";
     canvas.style.zIndex = "1300";
-    document.body.appendChild(canvas);
+    (document.querySelector("dialog[open]") || document.body).appendChild(canvas);
     ctx = canvas.getContext("2d");
     resize();
     window.addEventListener("resize", resize);
@@ -69,7 +70,14 @@
 
   function startLoop() {
     if (rafId) return;
-    function tick() {
+    let previous = performance.now();
+    function tick(now) {
+      // Velocities use a 60 Hz reference. Bound the step after tab suspension.
+      const dt = Math.min(3, Math.max(0, (now - previous) * .06));
+      previous = now;
+      if (reduced.matches || document.hidden) {
+        particles.length = rings.length = 0;
+      }
       if (!ctx || !canvas) {
         rafId = null;
         return;
@@ -78,8 +86,8 @@
 
       for (let i = rings.length - 1; i >= 0; i--) {
         const ring = rings[i];
-        ring.radius += (ring.maxRadius - ring.radius) * 0.14 + 3;
-        ring.alpha *= 0.9;
+        ring.radius += (ring.maxRadius - ring.radius + 3 / .14) * (1 - .86 ** dt);
+        ring.alpha *= .9 ** dt;
         ctx.save();
         ctx.beginPath();
         ctx.arc(ring.x, ring.y, ring.radius, 0, Math.PI * 2);
@@ -95,12 +103,15 @@
 
       for (let i = particles.length - 1; i >= 0; i--) {
         const p = particles[i];
-        p.vx *= p.drag;
-        p.vy = p.vy * p.drag + p.gravity;
-        p.x += p.vx;
-        p.y += p.vy;
-        p.rot += p.vrot;
-        p.life -= 1;
+        const friction = p.drag ** dt;
+        const distance = p.drag * (1 - friction) / (1 - p.drag);
+        const terminal = p.gravity / (1 - p.drag);
+        p.x += p.vx * distance;
+        p.y += terminal * dt + (p.vy - terminal) * distance;
+        p.vx *= friction;
+        p.vy = terminal + (p.vy - terminal) * friction;
+        p.rot += p.vrot * dt;
+        p.life -= dt;
 
         const alpha = Math.max(0, p.life / p.maxLife);
         ctx.save();
@@ -145,6 +156,7 @@
   }
 
   function burstAt(x, y, options) {
+    if (reduced.matches || document.hidden) return;
     ensureCanvas();
     const opts = options || {};
     const palette = RARITY_PALETTES[opts.palette] || RARITY_PALETTES.win;

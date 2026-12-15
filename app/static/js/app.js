@@ -109,10 +109,31 @@
     const ttl = durationMs || (action ? 6500 : 4200);
     progress.style.animationDuration = ttl + "ms";
 
+    let timer;
+    let remaining = ttl;
+    let started;
+    const pauses = new Set();
+    function pause(reason) {
+      if (!pauses.size) {
+        clearTimeout(timer);
+        remaining -= performance.now() - started;
+        progress.style.animationPlayState = "paused";
+      }
+      pauses.add(reason);
+    }
+    function resume(reason) {
+      pauses.delete(reason);
+      if (removed || pauses.size) return;
+      clearTimeout(timer);
+      started = performance.now();
+      timer = setTimeout(dismiss, Math.max(0, remaining));
+      progress.style.animationPlayState = "running";
+    }
     let removed = false;
     function dismiss() {
       if (removed) return;
       removed = true;
+      clearTimeout(timer);
       toast.classList.add("is-leaving");
       setTimeout(function () {
         if (toast.parentNode) toast.parentNode.removeChild(toast);
@@ -126,21 +147,27 @@
     toast.appendChild(progress);
     container.appendChild(toast);
 
-    setTimeout(dismiss, ttl);
+    toast.addEventListener("mouseenter", () => pause("mouse"));
+    toast.addEventListener("mouseleave", () => resume("mouse"));
+    toast.addEventListener("focusin", () => pause("focus"));
+    toast.addEventListener("focusout", event => {
+      if (!toast.contains(event.relatedTarget)) resume("focus");
+    });
+    resume();
   }
 
   function animateValue(el, fromVal, toVal, duration) {
     if (!el) return;
     const start = Number(fromVal) || 0;
     const end = Number(toVal) || 0;
-    if (start === end) {
+    if (start === end || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       el.textContent = end.toLocaleString("ru-RU");
       return;
     }
     const dur = duration || 450;
     const startTime = performance.now();
     function step(now) {
-      const t = Math.min(1, (now - startTime) / dur);
+      const t = Math.max(0, Math.min(1, (now - startTime) / dur));
       const eased = 1 - Math.pow(1 - t, 3);
       const current = Math.round(start + (end - start) * eased);
       el.textContent = current.toLocaleString("ru-RU");
@@ -186,6 +213,22 @@
       navToggle.addEventListener("click", function () {
         const open = navMenu.classList.toggle("is-open");
         navToggle.setAttribute("aria-expanded", open ? "true" : "false");
+      });
+      function closeNavigation() {
+        navMenu.classList.remove("is-open");
+        navToggle.setAttribute("aria-expanded", "false");
+      }
+      document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape" && navMenu.classList.contains("is-open")) {
+          closeNavigation();
+          navToggle.focus();
+        }
+      });
+      document.addEventListener("click", (event) => {
+        if (!navToggle.contains(event.target) &&
+            (!navMenu.contains(event.target) || event.target.closest("a"))) {
+          closeNavigation();
+        }
       });
     }
 

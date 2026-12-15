@@ -7,46 +7,42 @@
   <title>{% block title %}CasStream{% endblock %}</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Onest:wght@400;500;600;700;800&family=Unbounded:wght@600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/community.css') }}">
+  {% block page_styles %}{% endblock %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/finish.css') }}">
 </head>
 <body>
   <header class="top-nav">
     <div class="nav-inner">
       <a class="nav-brand" href="{{ url_for('main.index') }}">
         <span class="brand-mark">
-          <svg viewBox="0 0 28 28" fill="none">
-            <rect x="2" y="2" width="24" height="24" rx="7" fill="url(#cs-brand-grad)"/>
-            <path d="M9 9.5L13.5 7L19 9.5V16.5L14.5 21H10.5L9 19.5V9.5Z" fill="#0e0e10" fill-opacity="0.35"/>
-            <path d="M11 10.5V17.5M16.5 10.5V15.5M11 14L16.5 14" stroke="#ffffff" stroke-width="2" stroke-linecap="round"/>
-            <defs>
-              <linearGradient id="cs-brand-grad" x1="2" y1="2" x2="26" y2="26" gradientUnits="userSpaceOnUse">
-                <stop stop-color="#9146ff"/>
-                <stop offset="1" stop-color="#5865f2"/>
-              </linearGradient>
-            </defs>
+          <svg viewBox="0 0 36 36" fill="none">
+            <path d="M24 7A14 14 0 1 0 24 29" stroke="#ff5269" stroke-width="7" stroke-linecap="round"/>
+            <path d="M16 10 31 18 16 26Z" fill="#faf8ff" stroke="#faf8ff" stroke-linejoin="round" stroke-width="2"/>
           </svg>
         </span>
         <span class="brand-text">CasStream</span>
-        <span class="brand-pill">Twitch Loyalty</span>
       </a>
 
-      <button type="button" class="nav-toggle" id="nav-toggle" aria-expanded="false" aria-label="Меню">
+      <button type="button" class="nav-toggle" id="nav-toggle" aria-controls="nav-menu" aria-expanded="false" aria-label="Меню">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <path d="M4 7h16M4 12h16M4 17h16" stroke-linecap="round"/>
         </svg>
       </button>
 
-      <nav class="nav-menu" id="nav-menu">
+      <nav aria-label="Основная навигация" class="nav-menu" id="nav-menu">
         <div class="nav-links">
           <a class="nav-link {% if request.endpoint == 'main.index' %}is-active{% endif %}" href="{{ url_for('main.index') }}">
             <span class="icon-mask" style="--icon: url('{{ url_for('static', filename='vendor/icons/ui/tv.svg') }}');"></span>
-            Каталог
+            <span>Каналы</span>
           </a>
           <a class="nav-link {% if request.endpoint and request.endpoint.startswith('cabinet.') %}is-active{% endif %}" href="{{ url_for('cabinet.index') }}">
             <span class="icon-mask" style="--icon: url('{{ url_for('static', filename='vendor/icons/ui/sliders-horizontal.svg') }}');"></span>
-            Кабинет
+            <span>Кабинет</span>
           </a>
+          <a class="nav-link" href="{{ url_for('main.index') }}#how">Как играть</a>
         </div>
 
         <div class="nav-actions">
@@ -72,7 +68,7 @@
                 <span class="badge badge-admin">admin</span>
               {% endif %}
             </div>
-            <form method="post" action="{{ url_for('auth.logout') }}" style="display:inline;margin:0;">
+            <form method="post" action="{{ url_for('auth.logout') }}" class="inline-reset">
               <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
               <button type="submit" class="btn btn-ghost btn-sm">Выйти</button>
             </form>
@@ -95,8 +91,8 @@
 
   <footer class="site-footer">
     <div class="footer-inner">
-      <span>CasStream — платформа активностей для Twitch-каналов</span>
-      <span class="muted">Без реальных денег • Виртуальная валюта за баллы канала</span>
+      <span>CasStream — игры и кейсы для Twitch-сообществ</span>
+      <span class="muted">Без реальных денег · только баллы канала</span>
     </div>
   </footer>
 

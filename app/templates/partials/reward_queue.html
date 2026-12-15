@@ -1,0 +1,41 @@
+<div class="table-wrap reward-queue">
+  <table>
+    <thead><tr><th>Награда</th><th>Зритель</th><th>Комментарий</th><th>Решение</th></tr></thead>
+    <tbody data-expandable-list data-initial="5" data-step="10">
+      {% for req in queue %}
+        {% set viewer = redemption_users.get(req.user_id) if redemption_users else None %}
+        {% set title = req.inventory_item.item_title_snapshot if req.inventory_item else 'Награда' %}
+        {% set rarity = req.inventory_item.item_rarity_snapshot if req.inventory_item else 'common' %}
+        {% set icon = {'rare':'gem','epic':'crown','legendary':'trophy'}.get(rarity,'gift') %}
+        {% set recipient = '@' ~ viewer.username if viewer else '#' ~ req.user_id %}
+        <tr>
+          <td>
+            <div class="reward-title">
+              <img src="{{ url_for('static', filename='vendor/icons/casino/' ~ icon ~ '.svg') }}" alt="" width="40" height="40">
+              <div><strong>{{ title }}</strong>
+                <span class="badge rarity-pill-{{ rarity }}">{{ rarity_labels.get(rarity, rarity) }}</span>
+              </div>
+            </div>
+            <small>№ {{ req.id }}{% if req.created_at %} · {{ req.created_at.strftime('%d.%m.%Y %H:%M') }}{% endif %}</small>
+          </td>
+          <td>{% if viewer %}<strong>{{ viewer.display_name or viewer.username }}</strong>{% endif %}<div class="muted">{{ recipient }}</div></td>
+          <td>{{ req.user_comment or "—" }}</td>
+          <td>
+            <form method="post" class="reward-decision" data-review="reward" data-recipient="{{ recipient }}" data-prize="{{ title }}" data-channel="{{ queue_channel.slug }}" action="{{ url_for('cabinet.process_redemption_route', request_id=req.id) }}">
+              <input type="hidden" name="tab" value="{{ tab }}">
+              {% if tab == 'moderator' %}<input type="hidden" name="streamer_id" value="{{ queue_channel.id }}">{% endif %}
+              <select name="action" aria-label="Решение по заявке № {{ req.id }}" required>
+                <option value="">Выберите решение</option>
+                <option value="complete">Выполнено</option>
+                <option value="reject">Отклонить</option>
+              </select>
+              <label class="refund-choice"><input type="checkbox" name="refund" value="1"> Вернуть валюту</label>
+              <input type="text" name="processor_comment" maxlength="500" aria-label="Ответ зрителю {{ recipient }}" placeholder="Ответ зрителю">
+              <button type="submit" class="btn btn-secondary btn-sm">Проверить решение</button>
+            </form>
+          </td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
