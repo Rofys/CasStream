@@ -125,3 +125,38 @@ def test_twitch_retry_makes_progress(channel, monkeypatch):
     first = TwitchEventLog.query.filter_by(message_id="first").one()
     assert first.retry_count == 1 and first.next_retry_at > first.last_attempt_at
     assert eventsub.retry_pending_redemption_syncs(batch_limit=1)["succeeded"] == 1
+
+
+def test_case_two_tabs_share_last_balance(app, channel):
+    uid, sid, cid = channel
+    change_balance(uid, sid, -30, "manual_adjust")
+
+    def attempt(wallet, key):
+        client = app.test_client()
+        client.get("/auth/dev/viewer")
+        response = client.post(f"/api/s/teststream/cases/{cid}/open",
+                               json={"expected_price": 70, "request_id": key})
+        return response.status_code, response.json
+
+    results = dict(concurrent(app, [lambda w: attempt(w, "tab1"), lambda w: attempt(w, "tab2")]))
+    assert results[200]["balance"] == 0
+    assert results[400] == {"error": "Недостаточно средств", "balance": 0}
+    assert UserInventory.query.count() == 1
+    assert Transaction.query.filter_by(tx_type="case_open").count() == 1
+    assert Wallet.query.one().balance == 0
+
+
+def test_balance_refresh_is_read_only_and_scoped(client, channel):
+    uid, sid, _ = channel
+    url = "/api/s/teststream/balance"
+    assert client.get(url).status_code != 200
+    client.get("/auth/dev/viewer")
+    result = client.get(url)
+    assert result.headers["Cache-Control"] == "no-store"
+    assert result.json == {"balance": 100}
+    change_balance(uid, sid, -15, "manual_adjust")
+    assert client.get(url).json == {"balance": 85}
+    assert client.get("/api/s/unknown/balance").status_code == 404
+    client.get("/auth/dev/mod")
+    assert client.get(url).json == {"balance": 0}
+    assert Wallet.query.count() == 1

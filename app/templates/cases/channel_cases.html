@@ -146,7 +146,7 @@
             <h2 id="roulette-win-title" tabindex="-1" style="margin:10px 0 6px;"></h2>
             <p class="muted" id="roulette-win-desc" style="margin:0 0 16px;"></p>
             <div role="alert" id="roulette-error"></div>
-            <p class="result-balance">Баланс после открытия <strong id="roulette-balance"></strong></p>
+            <p class="result-balance">Текущий баланс <strong id="roulette-balance"></strong></p>
             <div class="inline-form" style="justify-content:center;">
               <button type="button" class="btn btn-primary btn-sm" id="roulette-again-btn">Открыть ещё</button>
               <a class="btn btn-secondary btn-sm" href="{{ url_for('cabinet.index', tab='inventory') }}" id="roulette-inv-link">В инвентарь</a>
@@ -162,10 +162,11 @@
     window.CASES_CONFIG = {
       iconBase: {{ url_for('static', filename='vendor/icons/casino/')|tojson }},
       currency: {{ (currency.symbol if currency else '')|tojson }},
+      balanceUrl: {{ url_for('cases_api.channel_balance', slug=streamer.slug)|tojson }},
       openUrlBase: "/api/s/{{ streamer.slug }}/cases/",
       streamerUrl: "{{ url_for('main.streamer_page', slug=streamer.slug) }}",
       slug: "{{ streamer.slug }}"
     };
   </script>
-  <script src="{{ url_for('static', filename='js/cases.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/cases.js') }}?v=2"></script>
 {% endblock %}

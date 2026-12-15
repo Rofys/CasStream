@@ -74,6 +74,47 @@ document.addEventListener("DOMContentLoaded", function () {
   const errorEl = document.getElementById("roulette-error");
   let requesting = false;
   let finishSpin = null;
+  let balanceVersion = 0;
+  let refreshPending = false;
+
+  function displayBalance(value) {
+    if (!Number.isFinite(value)) return;
+    balanceEl.textContent = value;
+    resultBalance.textContent = value + " " + window.CASES_CONFIG.currency;
+    window.CasSyncSwitcherBalance?.(value);
+  }
+
+  async function refreshBalance() {
+    if (requesting || isSpinning) {
+      refreshPending = true;
+      return;
+    }
+    refreshPending = false;
+    const version = ++balanceVersion;
+    try {
+      const response = await fetch(window.CASES_CONFIG.balanceUrl, { cache: "no-store" });
+      if (!response.ok) return;
+      const data = await response.json();
+      // A newer refresh or case opening supersedes this read.
+      if (version === balanceVersion) displayBalance(data.balance);
+    } catch {
+      // Keep the last confirmed value until focus or connectivity returns.
+    }
+  }
+
+  // Switching tabs can fire both focus and visibilitychange.
+  let refreshTimer;
+  function scheduleRefresh() {
+    clearTimeout(refreshTimer);
+    if (!document.hidden) refreshTimer = setTimeout(refreshBalance, 50);
+  }
+  document.addEventListener("visibilitychange", scheduleRefresh);
+  window.addEventListener("focus", scheduleRefresh);
+  window.addEventListener("online", refreshBalance);
+  window.addEventListener("pageshow", event => {
+    if (event.persisted) refreshBalance();
+  });
+
   skipBtn.addEventListener("click", () => finishSpin?.());
   reducedMotion.addEventListener("change", () => {
     if (reducedMotion.matches) finishSpin?.();
@@ -181,7 +222,8 @@ document.addEventListener("DOMContentLoaded", function () {
     skipBtn.hidden = true;
     closeBtn.hidden = false;
     viewport.style.display = "none";
-    resultBalance.textContent = newBalance + " " + window.CASES_CONFIG.currency;
+    displayBalance(newBalance);
+    if (refreshPending) refreshBalance();
     againBtn.textContent = "Открыть за " + activePrice + " " + window.CASES_CONFIG.currency;
     if (closeBtn) closeBtn.disabled = false;
     setButtonsDisabled(false);
@@ -225,10 +267,6 @@ document.addEventListener("DOMContentLoaded", function () {
       window.CasParticles.celebrateRarity(rarity, winIconEl || resultBox);
     }
     if (window.CasSound) window.CasSound.playCaseReveal(rarity);
-    if (balanceEl && newBalance !== undefined) {
-      balanceEl.textContent = newBalance;
-      if (window.CasSyncSwitcherBalance) window.CasSyncSwitcherBalance(newBalance);
-    }
 
     casesStats.opened += 1;
     if (!casesStats.bestRarity || (RARITY_RANK[rarity] || 0) >= (RARITY_RANK[casesStats.bestRarity] || 0)) {
@@ -340,6 +378,7 @@ document.addEventListener("DOMContentLoaded", function () {
   async function triggerOpenCase(caseId, caseTitle, price) {
     if (isSpinning || requesting || !caseId) return;
     requesting = true;
+    balanceVersion++;
     errorEl.textContent = "";
     const source = backdrop.open ? againBtn : document.getElementById("case-card-" + caseId).querySelector(".open-case-btn");
     const previousLabel = source.textContent;
@@ -360,6 +399,7 @@ document.addEventListener("DOMContentLoaded", function () {
         setButtonsDisabled(false);
         const errMsg = data.error || "Не удалось открыть кейс";
         const isFunds = /недостаточно|средств/i.test(errMsg);
+        displayBalance(data.balance);
         if (backdrop.open) {
           errorEl.textContent = errMsg;
         } else if (window.CasToast) {
@@ -386,6 +426,7 @@ document.addEventListener("DOMContentLoaded", function () {
       else if (window.CasToast) window.CasToast.show("error", message);
     } finally {
       requesting = false;
+      if (refreshPending && !isSpinning) refreshBalance();
       source.removeAttribute("aria-busy");
       if (!completed) source.textContent = previousLabel;
     }
