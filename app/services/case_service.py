@@ -234,6 +234,41 @@ def update_case_item_weight(streamer, item_id, new_weight):
     return item
 
 
+def update_case_item_weights(streamer, case_id, item_ids, weights, original_weights):
+    """Save the complete preview only if the editor still matches the database."""
+    if not item_ids or not (len(item_ids) == len(weights) == len(original_weights)):
+        raise CaseError("Передайте все предметы кейса и их веса")
+    changes = {}
+    for raw_id, value, original in zip(item_ids, weights, original_weights):
+        item_id = _parse_positive_int(raw_id, "ID предмета")
+        if item_id in changes:
+            raise CaseError("Предмет указан дважды")
+        changes[item_id] = (
+            _parse_positive_int(value, "Значение веса"),
+            _parse_positive_int(original, "Исходный вес"),
+        )
+
+    try:
+        begin_sqlite_write()
+        case = Case.query.filter_by(id=case_id, streamer_id=streamer.id).with_for_update().first()
+        if case is None:
+            raise CaseAccessError("Кейс не найден или нет доступа")
+        items = (
+            CaseItem.query.filter_by(case_id=case.id)
+            .order_by(CaseItem.id).populate_existing().with_for_update().all()
+        )
+        if len(items) != len(changes) or any(
+            item.id not in changes or item.weight != changes[item.id][1] for item in items
+        ):
+            raise CaseError("Состав или веса кейса изменились. Проверьте их и повторите сохранение")
+        for item in items:
+            item.weight = changes[item.id][0]
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        raise
+
+
 def delete_case_item(streamer, item_id):
     item = db.session.get(CaseItem, item_id)
     if item is None:

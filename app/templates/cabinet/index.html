@@ -922,7 +922,7 @@
                 <div class="inline-form">
                   <form class="inline-form" method="post" action="{{ url_for('cabinet.update_case_item_weight_route', item_id=item.id) }}">
                     <input type="hidden" name="tab" value="streamer">
-                    <input type="number" name="weight" min="1" required aria-label="Вес предмета {{ item.title }}" value="{{ item.weight }}" style="width:82px;">
+                    <input type="number" name="weight" data-item-id="{{ item.id }}" min="1" max="2147483647" required aria-label="Вес предмета {{ item.title }}" value="{{ item.weight }}" style="width:82px;">
                     <button type="submit" class="btn btn-secondary btn-sm">Сохранить вес</button>
                   </form>
                   <form method="post" action="{{ url_for('cabinet.delete_case_item_route', item_id=item.id) }}" style="display:inline">
@@ -936,6 +936,12 @@
             {% endfor %}
           </div>
 
+          {% if entry['case_items'] %}
+            <form method="post" data-save-weights hidden action="{{ url_for('cabinet.update_case_item_weights_route', case_id=c.id) }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button class="btn btn-primary btn-sm" type="submit" disabled>Сохранить состав</button>
+            </form>
+          {% endif %}
           <h3 class="new-item-title">Новый предмет</h3>
           <form class="inline-form new-item" method="post" action="{{ url_for('cabinet.add_case_item_route', case_id=c.id) }}" style="margin-bottom:10px;">
             <input type="hidden" name="tab" value="streamer">
@@ -1067,7 +1073,7 @@
     </div>
       </div>
     </div>
-    <script defer src="{{ url_for('static', filename='js/studio.js') }}"></script>
+    <script defer src="{{ url_for('static', filename='js/studio.js') }}?v=2"></script>
   {% endif %}
 
   {% if tab == 'redemptions' and current_user.streamer %}

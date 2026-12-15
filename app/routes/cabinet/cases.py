@@ -14,6 +14,7 @@ from app.services.case_service import (
     toggle_case,
     update_case,
     update_case_item_weight,
+    update_case_item_weights,
 )
 from app.utils.decorators import login_required, streamer_required
 
@@ -158,6 +159,26 @@ def add_case_item_from_template_route(case_id):
     else:
         flash("Предмет из шаблона добавлен", "success")
     return redirect(url_for("cabinet.index", tab="streamer"))
+
+
+@cabinet_bp.route("/cases/<int:case_id>/weights", methods=["POST"])
+@login_required
+@streamer_required
+def update_case_item_weights_route(case_id):
+    streamer = get_active_streamer(get_current_user())
+    try:
+        update_case_item_weights(
+            streamer, case_id, request.form.getlist("item_id"),
+            request.form.getlist("weight"), request.form.getlist("original_weight"),
+        )
+    except (CaseError, CaseAccessError) as exc:
+        flash(str(exc), "error")
+    except Exception:
+        current_app.logger.exception("Unexpected error saving weights for case %s", case_id)
+        flash("Не удалось сохранить веса предметов", "error")
+    else:
+        flash("Все веса кейса сохранены", "success")
+    return redirect(url_for("cabinet.index", tab="streamer", _anchor="studio-cases"))
 
 
 @cabinet_bp.route("/cases/items/<int:item_id>/weight", methods=["POST"])

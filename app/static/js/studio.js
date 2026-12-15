@@ -76,14 +76,26 @@
 
     const rows = [...editor.querySelectorAll(".case-item-row")];
     const weights = rows.map(row => row.querySelector('[name="weight"]'));
+    const batch = editor.querySelector("[data-save-weights]");
+    if (batch) {
+      batch.hidden = false;
+      batch.addEventListener("formdata", event => {
+        for (const input of weights) {
+          event.formData.append("item_id", input.dataset.itemId);
+          event.formData.append("weight", String(input.valueAsNumber));
+          event.formData.append("original_weight", input.defaultValue);
+        }
+      });
+    }
     const caption = editor.querySelector(".odds-caption span");
     const saved = rows.map(row => row.querySelector(".tabular").textContent);
     function calculate() {
       const changes = weights.filter(input => input.value !== input.defaultValue);
       const invalid = weights.some(input => !input.validity.valid);
       const total = weights.reduce((sum, input) => sum + input.valueAsNumber, 0);
-      caption.textContent = invalid ? "Вес должен быть целым числом от 1" :
-        changes.length ? "Предпросмотр · каждый вес сохраняется отдельно" : "Шансы по сохранённым весам";
+      if (batch) batch.querySelector("button").disabled = invalid || !changes.length;
+      caption.textContent = invalid ? "Укажите целый вес от 1 до 2147483647" :
+        changes.length ? "Предпросмотр · сохраните состав, чтобы применить все веса" : "Шансы по сохранённым весам";
       rows.forEach((row, i) => {
         const chance = invalid ? 0 : weights[i].valueAsNumber * 100 / total;
         const text = invalid ? "—" : changes.length ? chance.toFixed(2) + "%" : saved[i];
@@ -94,6 +106,7 @@
       });
     }
     weights.forEach(input => input.addEventListener("input", calculate));
+    calculate();
     const type = editor.querySelector('[name="item_type"]');
     const amount = editor.querySelector('[name="currency_amount"]');
     function syncAmount() {
