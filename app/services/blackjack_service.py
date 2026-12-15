@@ -394,7 +394,7 @@ def double(user_id, streamer_id, expected_session_id=None):
             raise InvalidBetError("Удвоение доступно только с двумя картами")
 
         bet = session.bet_amount
-        change_balance(user_id, streamer_id, -bet, "bj_bet", commit=False)
+        change_balance(user_id, streamer_id, -bet, "bj_double", commit=False)
         session.bet_amount = bet * 2
 
         deck = list(session.deck_json or [])

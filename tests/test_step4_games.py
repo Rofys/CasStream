@@ -321,3 +321,22 @@ def test_invalid_blackjack_recovery_id(client, app):
     for invalid in ("", "0", "-1", "abc", "1.5", "9" * 100):
         response = client.get(f"/api/s/{slug}/games/blackjack/state", query_string={"session_id": invalid})
         assert response.status_code == 400
+
+
+def test_blackjack_double_wallet_history(client, app, monkeypatch):
+    from app.models import Transaction
+
+    slug = _setup_game_env(app)
+    client.get("/auth/dev/viewer")
+    # Player starts at 19 and busts on double, so there is no payout.
+    monkeypatch.setattr("app.services.blackjack_service._new_deck",
+                        lambda decks: ["9", "8", "10", "9", "10"])
+    base = f"/api/s/{slug}/games/blackjack"
+    hand = client.post(base + "/start", json={"bet": 10}).get_json()
+    result = client.post(base + "/double", json={"session_id": hand["session_id"]}).get_json()
+    assert result["balance"] == hand["balance"] - 10
+    debits = Transaction.query.filter(Transaction.amount < 0).order_by(Transaction.id).all()
+    assert [(tx.tx_type, tx.amount) for tx in debits] == [("bj_bet", -10), ("bj_double", -10)]
+    history = client.get("/cabinet?tab=viewer").get_data(as_text=True)
+    assert history.count("Ставка (Блэкджек)") == 1
+    assert history.count("Удвоение ставки (Блэкджек)") == 1
