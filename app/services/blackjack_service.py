@@ -227,6 +227,16 @@ def get_active_session(user_id, streamer_id):
     return _serialize(session, reveal=False)
 
 
+def get_session_state(user_id, streamer_id, session_id):
+    """Read a specific hand without replaying the move or settling it again."""
+    session = BlackjackSession.query.filter_by(
+        id=session_id, user_id=user_id, streamer_id=streamer_id
+    ).first()
+    if session is None:
+        return None
+    return _serialize(session, reveal=session.status in {"won", "lost", "push", "blackjack"})
+
+
 def start_game(user_id, streamer_id, bet_amount):
     bet = parse_strict_int(
         bet_amount, "Ставка", min_value=1, max_value=INT32_MAX, exc_cls=InvalidBetError

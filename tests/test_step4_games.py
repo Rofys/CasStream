@@ -275,3 +275,49 @@ def test_slots_win_chance_100_end_to_end(client, app):
         st = Streamer.query.filter_by(slug="dev_viewer").first()
         after = get_or_create_wallet(viewer.id, st.id).balance
     assert after == before - 50 + data["total_win"]
+
+
+@pytest.mark.parametrize("move,expected", [("stand", "won"), ("hit", "lost"), ("double", "lost")])
+def test_recover_blackjack_result(client, app, monkeypatch, move, expected):
+    from app.models import Transaction
+
+    slug = _setup_game_env(app)
+    client.get("/auth/dev/viewer")
+    viewer = authenticate_dev("viewer")
+    streamer = Streamer.query.filter_by(slug=slug).one()
+    html = client.get(f"/s/{slug}/blackjack").get_data(as_text=True)
+    assert f'bj_pending_{viewer.id}_{streamer.id}' in html
+    monkeypatch.setattr("app.services.blackjack_service._new_deck",
+                        lambda decks: ["9", "8", "10", "9", "10"])
+    base = f"/api/s/{slug}/games/blackjack"
+    hand = client.post(base + "/start", json={"bet": 10}).get_json()
+    state_url = base + f"/state?session_id={hand['session_id']}"
+    assert client.get(state_url).get_json() == hand
+    assert hand["dealer_hand"] == ["10"]
+    final = client.post(base + "/" + move, json={"session_id": hand["session_id"]}).get_json()
+    assert final["status"] == expected
+    assert client.get(base + "/state").get_json() == {"status": "none"}
+    change_balance(viewer.id, streamer.id, 13, "manual_adjust", reason="after game")
+    count = Transaction.query.count()
+    for _ in range(2):
+        response = client.get(state_url)
+        assert response.headers["Cache-Control"] == "no-store"
+        assert response.get_json() == {**final, "balance": final["balance"] + 13}
+        assert response.get_json()["dealer_hand"] == ["10", "8"]
+    assert Transaction.query.count() == count
+    new = client.post(base + "/start", json={"bet": 10}).get_json()
+    assert client.get(state_url).get_json()["status"] == expected
+    assert client.get(base + "/state").get_json() == new
+    db.session.add(Streamer(user=User(username="other_owner"), slug="other_channel", is_active=True))
+    db.session.commit()
+    assert client.get(state_url.replace(slug, "other_channel")).get_json() == {"status": "none"}
+    client.get("/auth/dev/admin")
+    assert client.get(state_url).get_json() == {"status": "none"}
+
+
+def test_invalid_blackjack_recovery_id(client, app):
+    slug = _setup_game_env(app)
+    client.get("/auth/dev/viewer")
+    for invalid in ("", "0", "-1", "abc", "1.5", "9" * 100):
+        response = client.get(f"/api/s/{slug}/games/blackjack/state", query_string={"session_id": invalid})
+        assert response.status_code == 400

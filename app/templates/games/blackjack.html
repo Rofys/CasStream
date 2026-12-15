@@ -106,6 +106,7 @@
 
   <script>
     window.BJ_CONFIG = {
+      recoveryKey: "bj_pending_{{ current_user.id }}_{{ streamer.id }}",
       cardBase: {{ url_for('static', filename='vendor/cards/')|tojson }},
       stateUrl: "{{ url_for('games_api.blackjack_state_route', slug=streamer.slug) }}",
       startUrl: "{{ url_for('games_api.blackjack_start_route', slug=streamer.slug) }}",
@@ -116,5 +117,5 @@
       slug: "{{ streamer.slug }}"
     };
   </script>
-  <script src="{{ url_for('static', filename='js/blackjack.js') }}?v=3"></script>
+  <script src="{{ url_for('static', filename='js/blackjack.js') }}?v=4"></script>
 {% endblock %}

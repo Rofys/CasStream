@@ -8,6 +8,7 @@ from app.services.blackjack_service import (
     ActiveSessionExistsError,
     SessionMismatchError,
     get_active_session,
+    get_session_state,
     start_game,
     hit,
     stand,
@@ -64,7 +65,14 @@ def blackjack_state_route(slug):
     if streamer is None:
         return jsonify({"error": "Стример не найден"}), 404
     user = get_current_user()
-    state = get_active_session(user.id, streamer.id)
+    raw_id = request.args.get("session_id")
+    if raw_id is None:
+        state = get_active_session(user.id, streamer.id)
+    else:
+        if not (1 <= len(raw_id) <= 10 and raw_id.isascii() and raw_id.isdigit()
+                and 0 < int(raw_id) <= 2**31 - 1):
+            return jsonify({"error": "Некорректный идентификатор партии"}), 400
+        state = get_session_state(user.id, streamer.id, int(raw_id))
     if state is None:
         return jsonify({"status": "none"})
     return jsonify(state)
