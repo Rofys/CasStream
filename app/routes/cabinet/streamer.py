@@ -5,6 +5,7 @@ from app.routes.cabinet.helpers import cabinet_bp, get_active_streamer, safe_cab
 from app.services.alert_service import emit_stream_alert, ensure_overlay_token
 from app.services.auth_service import get_current_user
 from app.services.streamer_service import update_streamer_appearance
+from app.services.twitch_service import TwitchError, sync_streamer_twitch_media
 from app.utils.decorators import login_required, streamer_required
 from app.utils.uploads import UploadValidationError, remove_uploaded_image, save_streamer_image
 
@@ -95,4 +96,31 @@ def update_appearance_route():
         flash("Не удалось обновить оформление канала", "error")
     else:
         flash("Оформление канала сохранено", "success")
+    return redirect(url_for("cabinet.index", tab="streamer"))
+
+
+@cabinet_bp.route("/streamer/sync-twitch-media", methods=["POST"])
+@login_required
+@streamer_required
+def sync_twitch_media_route():
+    user = get_current_user()
+    streamer = get_active_streamer(user)
+    if streamer is None:
+        flash("Канал не найден", "error")
+        return safe_cabinet_redirect(user)
+    try:
+        res = sync_streamer_twitch_media(streamer)
+    except TwitchError as exc:
+        flash(str(exc), "error")
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception("Failed to sync Twitch media for streamer %s", streamer.id)
+        flash("Не удалось загрузить аватарку и баннер с Twitch", "error")
+    else:
+        if res.get("avatar_updated") and res.get("banner_updated"):
+            flash("Аватарка и баннер обновлены с Twitch", "success")
+        elif res.get("avatar_updated"):
+            flash("Аватарка обновлена с Twitch (баннер на Twitch не задан)", "info")
+        else:
+            flash("Данные профиля Twitch проверены", "info")
     return redirect(url_for("cabinet.index", tab="streamer"))

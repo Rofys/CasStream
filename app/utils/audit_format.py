@@ -27,6 +27,7 @@ ACTION_META = {
     "case_deleted": ("Удалён кейс", "badge-danger"),
     "case_updated": ("Изменён кейс", "badge-info"),
     "case_toggled": ("Статус кейса", "badge-info"),
+    "streamer_twitch_media_synced": ("Медиа с Twitch", "badge-success"),
 }
 
 

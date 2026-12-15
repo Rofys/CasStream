@@ -17,7 +17,7 @@
         </div>
 
         <div class="home-hero-actions">
-          <a class="btn btn-primary" href="#catalog">Выбрать канал</a>
+          <a class="btn btn-primary" href="#catalog">Все каналы ↓</a>
           {% if current_user %}
             <a class="btn btn-secondary" href="{{ url_for('cabinet.index') }}">Личный кабинет</a>
           {% else %}
@@ -236,22 +236,35 @@
     <section>
       <div class="home-section-head">
         <h2>Во что можно сыграть</h2>
-        <span class="muted">Быстрый старт на канале @{{ first_active_slug }}</span>
+        <div class="inline-form">
+          <label for="home-game-channel-select" class="muted" style="font-size:0.86rem;">Канал для игры:</label>
+          <select id="home-game-channel-select" style="min-width:170px;">
+            {% if streamers %}
+              {% for st in streamers %}
+                <option value="{{ st.slug }}" {% if st.slug == first_active_slug %}selected{% endif %}>
+                  {{ st.user.display_name or st.user.username }} (@{{ st.slug }})
+                </option>
+              {% endfor %}
+            {% else %}
+              <option value="{{ first_active_slug }}">@{{ first_active_slug }}</option>
+            {% endif %}
+          </select>
+        </div>
       </div>
       <div class="home-modes-grid">
-        <a class="activity-card" href="{{ url_for('main.cases_page', slug=first_active_slug) }}">
+        <a class="activity-card" id="home-mode-cases" href="{{ url_for('main.cases_page', slug=first_active_slug) }}">
           <span class="activity-icon"><img src="{{ url_for('static', filename='vendor/icons/casino/gift.svg') }}" alt="" class="casino-art-icon"></span>
           <span class="activity-title">Кейсы и рулетка</span>
           <span class="muted">Лента наград с редкостями от обычных до легендарных, быстрое открытие и честные шансы.</span>
           <span class="activity-cta">Открыть кейсы →</span>
         </a>
-        <a class="activity-card activity-card-slots" href="{{ url_for('main.slots_page', slug=first_active_slug) }}">
+        <a class="activity-card activity-card-slots" id="home-mode-slots" href="{{ url_for('main.slots_page', slug=first_active_slug) }}">
           <span class="activity-icon"><img src="{{ url_for('static', filename='vendor/icons/casino/cherries.svg') }}" alt="" class="casino-art-icon"></span>
           <span class="activity-title">Слоты 3×3</span>
           <span class="muted">5 линий выплат, режим «Турбо» и 4 визуальных стиля автомата, включая винтажный ретро-скин.</span>
           <span class="activity-cta">Крутить слоты →</span>
         </a>
-        <a class="activity-card activity-card-bj" href="{{ url_for('main.blackjack_page', slug=first_active_slug) }}">
+        <a class="activity-card activity-card-bj" id="home-mode-bj" href="{{ url_for('main.blackjack_page', slug=first_active_slug) }}">
           <span class="activity-icon"><span class="icon-mask" style="--icon: url('{{ url_for('static', filename='vendor/icons/ui/spade.svg') }}'); width:24px; height:24px;"></span></span>
           <span class="activity-title">Блэкджек</span>
           <span class="muted">Векторные карты с 3D-переворотом, сохранение активной партии и удвоение ставки.</span>
@@ -259,5 +272,20 @@
         </a>
       </div>
     </section>
+    <script>
+      (function () {
+        var sel = document.getElementById("home-game-channel-select");
+        if (!sel) return;
+        sel.addEventListener("change", function () {
+          var slug = encodeURIComponent(sel.value);
+          var c = document.getElementById("home-mode-cases");
+          var s = document.getElementById("home-mode-slots");
+          var b = document.getElementById("home-mode-bj");
+          if (c) c.href = "/s/" + slug + "/cases";
+          if (s) s.href = "/s/" + slug + "/slots";
+          if (b) b.href = "/s/" + slug + "/blackjack";
+        });
+      })();
+    </script>
   {% endif %}
 {% endblock %}

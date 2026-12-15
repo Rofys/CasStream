@@ -48,6 +48,20 @@
           <div class="case-items">
             {% set rarity_icons = {'common': 'gift.svg', 'rare': 'gem.svg', 'epic': 'crown.svg', 'legendary': 'trophy.svg'} %}
             {% set rarity_names = {'common': 'Обычный', 'rare': 'Редкий', 'epic': 'Эпический', 'legendary': 'Легендарный'} %}
+            {% set r_sums = namespace(common=0.0, rare=0.0, epic=0.0, legendary=0.0) %}
+            {% for it in entry['case_items'] %}
+              {% if it.rarity == 'common' %}{% set r_sums.common = r_sums.common + (it.chance_percent|float) %}
+              {% elif it.rarity == 'rare' %}{% set r_sums.rare = r_sums.rare + (it.chance_percent|float) %}
+              {% elif it.rarity == 'epic' %}{% set r_sums.epic = r_sums.epic + (it.chance_percent|float) %}
+              {% elif it.rarity == 'legendary' %}{% set r_sums.legendary = r_sums.legendary + (it.chance_percent|float) %}
+              {% endif %}
+            {% endfor %}
+            <div class="case-rarity-summary">
+              {% if r_sums.common > 0 %}<span class="badge rarity-pill-common">Обычный: {{ '%.1f'|format(r_sums.common) }}%</span>{% endif %}
+              {% if r_sums.rare > 0 %}<span class="badge rarity-pill-rare">Редкий: {{ '%.1f'|format(r_sums.rare) }}%</span>{% endif %}
+              {% if r_sums.epic > 0 %}<span class="badge rarity-pill-epic">Эпический: {{ '%.1f'|format(r_sums.epic) }}%</span>{% endif %}
+              {% if r_sums.legendary > 0 %}<span class="badge rarity-pill-legendary">Легендарный: {{ '%.1f'|format(r_sums.legendary) }}%</span>{% endif %}
+            </div>
             {% for item in entry['case_items'] %}
               {% set icon_name = 'coin.svg' if item.item_type == 'currency' else rarity_icons.get(item.rarity, 'gift.svg') %}
               <div class="case-item rarity-{{ item.rarity }}" tabindex="0"
@@ -57,7 +71,9 @@
                    data-case-item-chance="{{ item.chance_percent }}">
                 <img src="{{ url_for('static', filename='vendor/icons/casino/' + icon_name) }}" alt="" class="case-item-icon">
                 <span>{{ item.title }}</span>
-                <span class="case-item-chance">({{ item.chance_percent }}%)</span>
+                {% if item.item_type == 'currency' %}
+                  <span class="case-item-chance">(на баланс)</span>
+                {% endif %}
                 <div class="case-item-tooltip" role="tooltip">
                   <span class="case-item-tooltip-title">{{ item.title }}</span>
                   <div class="case-item-tooltip-meta">
@@ -116,17 +132,23 @@
         </div>
 
         <div class="roulette-result-box" id="roulette-result-box">
-          <div class="roulette-reveal-stage">
-            <div class="roulette-godrays" id="roulette-godrays"></div>
-            <div id="roulette-win-icon" class="roulette-win-icon-wrap"></div>
+          <div class="roulette-odds-panel" id="roulette-odds-panel">
+            <div class="muted" style="font-size:0.84rem; margin-bottom:8px;">Шансы выпадения по редкости</div>
+            <div class="roulette-odds-list" id="roulette-odds-list"></div>
           </div>
-          <span class="badge" id="roulette-win-rarity"></span>
-          <h2 id="roulette-win-title" style="margin:10px 0 6px;"></h2>
-          <p class="muted" id="roulette-win-desc" style="margin:0 0 16px;"></p>
-          <div class="inline-form" style="justify-content:center;">
-            <button type="button" class="btn btn-twitch btn-sm" id="roulette-again-btn">Открыть ещё раз</button>
-            <a class="btn btn-secondary btn-sm" href="{{ url_for('cabinet.index', tab='inventory') }}" id="roulette-inv-link">В инвентарь</a>
-            <button type="button" class="btn btn-ghost btn-sm" id="roulette-ok-btn">Закрыть</button>
+          <div class="roulette-winner-panel" id="roulette-winner-panel">
+            <div class="roulette-reveal-stage">
+              <div class="roulette-godrays" id="roulette-godrays"></div>
+              <div id="roulette-win-icon" class="roulette-win-icon-wrap"></div>
+            </div>
+            <span class="badge" id="roulette-win-rarity"></span>
+            <h2 id="roulette-win-title" style="margin:10px 0 6px;"></h2>
+            <p class="muted" id="roulette-win-desc" style="margin:0 0 16px;"></p>
+            <div class="inline-form" style="justify-content:center;">
+              <button type="button" class="btn btn-twitch btn-sm" id="roulette-again-btn">Открыть ещё раз</button>
+              <a class="btn btn-secondary btn-sm" href="{{ url_for('cabinet.index', tab='inventory') }}" id="roulette-inv-link">В инвентарь</a>
+              <button type="button" class="btn btn-ghost btn-sm" id="roulette-ok-btn">Закрыть</button>
+            </div>
           </div>
         </div>
       </div>

@@ -321,3 +321,146 @@ def test_cabinet_redemptions_tab_and_collapsible_wallets(client, app):
     redemptions = client.get("/cabinet?tab=redemptions")
     assert redemptions.status_code == 200
     assert "Очередь выдачи призов" in redemptions.get_data(as_text=True)
+
+
+def test_twitch_ui_subsections_and_streamer_callout(client, app):
+    with app.app_context():
+        from app.models import TwitchRewardMapping
+        from app.utils.crypto import encrypt_token
+        db.create_all()
+        app.test_cli_runner().invoke(args=["seed"])
+        authenticate_dev("streamer2")
+        st = Streamer.query.filter_by(slug="neonfox").first()
+        st.twitch_access_token_enc = encrypt_token("tok_ui_test")
+        db.session.add(
+            TwitchRewardMapping(
+                streamer_id=st.id,
+                twitch_reward_id="rew-ui-1",
+                reward_title="Пополнение баланса +100",
+                twitch_cost=100,
+                currency_amount=100,
+                managed_by_app=True,
+                is_active=True,
+            )
+        )
+        db.session.commit()
+
+    # Unauthenticated viewer sees Twitch login & auto-refund callout on streamer page
+    guest_page = client.get("/s/neonfox").get_data(as_text=True)
+    assert "twitch-points-callout" in guest_page
+    assert "автоматически вернутся" in guest_page
+
+    # Connected streamer sees clean Twitch UI subsections, labeled cost pair, and delete confirmation
+    client.get("/auth/dev/streamer2")
+    cab_html = client.get("/cabinet?tab=streamer").get_data(as_text=True)
+    assert "Базовые награды пополнения" in cab_html
+    assert "Создать новую награду на Twitch" in cab_html
+    assert "twitch-manual-bind-details" in cab_html
+    assert "twitch-cost-edit-row" in cab_html
+    assert "Удалить награду «Пополнение баланса +100»?" in cab_html
+    assert "600×240 px" in cab_html
+
+
+def test_sync_twitch_media_route(client, app, monkeypatch):
+    class _FakeResp:
+        def __init__(self, status_code, payload):
+            self.status_code = status_code
+            self._payload = payload
+
+        def raise_for_status(self):
+            if self.status_code >= 400:
+                raise RuntimeError(f"HTTP {self.status_code}")
+
+        def json(self):
+            return self._payload
+
+    client.get("/auth/dev/streamer2")
+    from app.models import User
+
+    st = Streamer.query.filter_by(slug="neonfox").first()
+    user = db.session.get(User, st.user_id)
+    user.twitch_id = "99887766"
+    st.custom_avatar_url = "/static/uploads/streamers/old_avatar.png"
+    db.session.commit()
+    assert db.session.get(User, st.user_id).twitch_id == "99887766"
+
+    def _fake_http_request(method, url, **kwargs):
+        return _FakeResp(
+            200,
+            {
+                "data": [
+                    {
+                        "id": "99887766",
+                        "display_name": "NeonFoxNew",
+                        "profile_image_url": "https://static-cdn.jtvnw.net/jtv_user_pictures/new-avatar.png",
+                        "offline_image_url": "https://static-cdn.jtvnw.net/jtv_user_pictures/new-banner.png",
+                    }
+                ]
+            },
+        )
+
+    monkeypatch.setattr("app.services.twitch.streams.get_app_access_token", lambda force_refresh=False: "app_tok")
+    monkeypatch.setattr("app.services.twitch.streams.http_request", _fake_http_request)
+
+    resp = client.post("/cabinet/streamer/sync-twitch-media", follow_redirects=True)
+    assert resp.status_code == 200
+    html = resp.get_data(as_text=True)
+    assert "Обновить аватарку и баннер с Twitch" in html
+    assert "new-banner.png" in html
+
+    with app.app_context():
+        st = Streamer.query.filter_by(slug="neonfox").first()
+        assert st.user.avatar_url == "https://static-cdn.jtvnw.net/jtv_user_pictures/new-avatar.png"
+        assert st.custom_avatar_url is None
+        assert st.banner_url == "https://static-cdn.jtvnw.net/jtv_user_pictures/new-banner.png"
+        assert st.user.display_name == "NeonFoxNew"
+
+
+def test_inventory_server_side_filters(client, app):
+    from app.models import UserInventory
+
+    app.test_cli_runner().invoke(args=["seed"])
+    authenticate_dev("streamer2")
+    authenticate_dev("streamer3")
+    viewer = authenticate_dev("viewer")
+    st_fox = Streamer.query.filter_by(slug="neonfox").first()
+    st_wolf = Streamer.query.filter_by(slug="cyberwolf").first()
+
+    db.session.add_all([
+        UserInventory(
+            user_id=viewer.id,
+            streamer_id=st_fox.id,
+            item_title_snapshot="Лисий эпик",
+            item_rarity_snapshot="epic",
+            status="in_inventory",
+        ),
+        UserInventory(
+            user_id=viewer.id,
+            streamer_id=st_wolf.id,
+            item_title_snapshot="Волчья лега",
+            item_rarity_snapshot="legendary",
+            status="completed",
+        ),
+        UserInventory(
+            user_id=viewer.id,
+            streamer_id=st_fox.id,
+            item_title_snapshot="Лисий обычный",
+            item_rarity_snapshot="common",
+            status="pending",
+        ),
+    ])
+    db.session.commit()
+
+    client.get("/auth/dev/viewer")
+    res_fox_epic = client.get("/cabinet?tab=inventory&inv_streamer=neonfox&inv_rarity=epic&inv_status=in_inventory")
+    assert res_fox_epic.status_code == 200
+    html1 = res_fox_epic.get_data(as_text=True)
+    assert "Лисий эпик" in html1
+    assert "Волчья лега" not in html1
+    assert "Лисий обычный" not in html1
+
+    res_history = client.get("/cabinet?tab=inventory&inv_status=history&inv_streamer=cyberwolf")
+    assert res_history.status_code == 200
+    html2 = res_history.get_data(as_text=True)
+    assert "Волчья лега" in html2
+    assert "Лисий эпик" not in html2

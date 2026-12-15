@@ -85,6 +85,22 @@ document.addEventListener("DOMContentLoaded", function () {
   let isBusy = false;
   let isInitialized = false;
   let isSyncingState = false;
+  let stateEpoch = 0;
+
+  const BJ_BET_KEY = "casstream_bj_bet_" + ((window.BJ_CONFIG && window.BJ_CONFIG.slug) || "default");
+  try {
+    const savedBet = parseInt(sessionStorage.getItem(BJ_BET_KEY) || "", 10);
+    if (savedBet > 0 && betInput) betInput.value = String(savedBet);
+  } catch (e) {}
+
+  function saveBjBet() {
+    if (!betInput) return;
+    const v = parseInt(betInput.value, 10);
+    if (v > 0) {
+      try { sessionStorage.setItem(BJ_BET_KEY, String(v)); } catch (e) {}
+    }
+  }
+  if (betInput) betInput.addEventListener("change", saveBjBet);
 
   function pickSuit(sessionId, side, index, rank) {
     let hash = (Number(sessionId) || 1) * 31 + index * 17 + (side === "dealer" ? 7 : 3);
@@ -249,9 +265,13 @@ document.addEventListener("DOMContentLoaded", function () {
     updateScoreBadge(playerValueEl, state.player_value || 0, softLow);
     updateScoreBadge(dealerValueEl, state.dealer_value || 0, null);
     if (playerHintEl) {
-      playerHintEl.textContent = (state.status === "active" && state.player_is_soft && (state.player_value || 0) < 21)
-        ? "Мягкая рука (Туз = 1 или 11)"
-        : "";
+      if (state.status === "active" && state.player_is_soft && (state.player_value || 0) < 21) {
+        playerHintEl.textContent = "Мягкая рука (Туз = 1 или 11)";
+      } else if (state.status === "active") {
+        playerHintEl.textContent = "Туз = 1 или 11 • J/Q/K = 10";
+      } else {
+        playerHintEl.textContent = "";
+      }
     }
 
     if (deckRemainingEl && state.deck_remaining !== undefined) {
@@ -340,6 +360,9 @@ document.addEventListener("DOMContentLoaded", function () {
   async function runAction(url, body) {
     if (isBusy || !isInitialized) return;
     isBusy = true;
+    stateEpoch += 1;
+    const actionEpoch = stateEpoch;
+    saveBjBet();
     syncButtons({ status: prevStatus, player_hand: new Array(prevPlayerLen) });
     let shouldResync = false;
     try {
@@ -389,6 +412,7 @@ document.addEventListener("DOMContentLoaded", function () {
       if (betInput.disabled) return;
       if (window.CasSound) window.CasSound.playClick();
       betInput.value = btn.dataset.bjBet;
+      saveBjBet();
     });
   });
 
@@ -426,10 +450,14 @@ document.addEventListener("DOMContentLoaded", function () {
   });
 
   async function loadState(preserveFinishedResult) {
-    if (isSyncingState) return;
+    if (isSyncingState || isBusy) return;
     isSyncingState = true;
+    const reqEpoch = stateEpoch;
     try {
       const result = await fetchJsonWithTimeout(window.BJ_CONFIG.stateUrl, { method: "GET" }, 12000);
+      if (reqEpoch !== stateEpoch || isBusy) {
+        return;
+      }
       if (!result.res.ok) {
         if (!preserveFinishedResult) {
           resultEl.textContent = result.data.error || "Ошибка загрузки состояния стола";

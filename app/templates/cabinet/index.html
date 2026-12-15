@@ -182,20 +182,43 @@
         <h2>Мой инвентарь</h2>
         <span class="muted">Активируйте выпавшие призы, чтобы отправить заявку стримеру</span>
       </div>
-      {% if inventories %}
+      {% set cur_status = inv_status_filter|default('all') %}
+      {% set cur_rarity = inv_rarity_filter|default('all') %}
+      {% set cur_streamer = inv_streamer_filter|default('all') %}
+      {% set total_unfiltered = inventories_unfiltered_total|default(inventories|length) %}
+      {% if total_unfiltered > 0 or inventories %}
         {% set inv_rarity_icons = {'common': 'gift.svg', 'rare': 'gem.svg', 'epic': 'crown.svg', 'legendary': 'trophy.svg'} %}
-        <div class="inv-filter-bar" id="inv-filter-bar">
-          <button type="button" class="inv-filter-btn is-active" data-inv-filter="all">Все ({{ inventories|length }})</button>
-          <button type="button" class="inv-filter-btn" data-inv-filter="in_inventory">В инвентаре</button>
-          <button type="button" class="inv-filter-btn" data-inv-filter="pending">Ожидают</button>
-          <button type="button" class="inv-filter-btn" data-inv-filter="history">История (выдано/откл.)</button>
+        <div class="inv-controls-row">
+          <div class="inv-filter-bar" id="inv-filter-bar">
+            <button type="button" class="inv-filter-btn {% if cur_status == 'all' %}is-active{% endif %}" data-inv-filter="all">Все ({{ total_unfiltered }})</button>
+            <button type="button" class="inv-filter-btn {% if cur_status == 'in_inventory' %}is-active{% endif %}" data-inv-filter="in_inventory">В инвентаре</button>
+            <button type="button" class="inv-filter-btn {% if cur_status == 'pending' %}is-active{% endif %}" data-inv-filter="pending">Ожидают</button>
+            <button type="button" class="inv-filter-btn {% if cur_status == 'history' %}is-active{% endif %}" data-inv-filter="history">История (выдано/откл.)</button>
+          </div>
+          <div class="inv-extra-filters">
+            <select id="inv-streamer-filter" aria-label="Фильтр по стримеру">
+              <option value="all" {% if cur_streamer == 'all' %}selected{% endif %}>Все стримеры</option>
+              {% for st_choice in inv_streamer_choices|default([]) %}
+                <option value="{{ st_choice.slug }}" {% if cur_streamer == st_choice.slug %}selected{% endif %}>@{{ st_choice.slug }}</option>
+              {% endfor %}
+            </select>
+            <select id="inv-rarity-filter" aria-label="Фильтр по редкости">
+              <option value="all" {% if cur_rarity == 'all' %}selected{% endif %}>Любая редкость</option>
+              <option value="common" {% if cur_rarity == 'common' %}selected{% endif %}>Обычный</option>
+              <option value="rare" {% if cur_rarity == 'rare' %}selected{% endif %}>Редкий</option>
+              <option value="epic" {% if cur_rarity == 'epic' %}selected{% endif %}>Эпический</option>
+              <option value="legendary" {% if cur_rarity == 'legendary' %}selected{% endif %}>Легендарный</option>
+            </select>
+            <button type="button" class="btn btn-secondary btn-sm" id="inv-view-toggle" title="Переключить вид: плитка или список">Вид: Список</button>
+          </div>
         </div>
-        <div class="inventory-grid" id="inventory-grid" data-expandable-list data-initial="5" data-step="10">
+        {% if inventories %}
+        <div class="inventory-grid" id="inventory-grid" {% if cur_status == 'all' and cur_rarity == 'all' and cur_streamer == 'all' %}data-expandable-list data-initial="5" data-step="10"{% endif %}>
           {% for inv in inventories %}
             {% set inv_st = inventory_streamers.get(inv.streamer_id) if inventory_streamers else None %}
             {% set inv_req = inventory_redemptions.get(inv.id) if inventory_redemptions else None %}
             {% set inv_icon = inv_rarity_icons.get(inv.item_rarity_snapshot, 'gift.svg') %}
-            <div class="inventory-card rarity-{{ inv.item_rarity_snapshot }}" id="inv-card-{{ inv.id }}" data-inv-status="{{ inv.status }}">
+            <div class="inventory-card rarity-{{ inv.item_rarity_snapshot }}" id="inv-card-{{ inv.id }}" data-inv-status="{{ inv.status }}" data-inv-rarity="{{ inv.item_rarity_snapshot }}" data-inv-streamer="{{ inv_st.slug if inv_st else '' }}">
               <div class="inventory-card-head">
                 <div style="display:flex; align-items:flex-start; gap:10px;">
                   <img src="{{ url_for('static', filename='vendor/icons/casino/' + inv_icon) }}" alt="" class="inv-item-icon">
@@ -231,7 +254,7 @@
 
               {% if inv.status == 'in_inventory' %}
                 <form class="inline-form" onsubmit="return activateInventory(event, {{ inv.id }})" id="inv-form-{{ inv.id }}">
-                  <input type="text" id="comment-{{ inv.id }}" placeholder="Комментарий (ник, пожелание)" style="flex:1; min-width:140px;">
+                  <input type="text" id="comment-{{ inv.id }}" maxlength="500" placeholder="Комментарий (ник, пожелание)" style="flex:1; min-width:140px;">
                   <button type="submit" class="btn btn-primary btn-sm" id="inv-btn-{{ inv.id }}">Активировать</button>
                 </form>
               {% elif inv_req and (inv_req.processor_comment or inv_req.refunded or inv_req.user_comment) %}
@@ -255,12 +278,18 @@
             <span class="expand-list-meta">Страница {{ inv_page }} из {{ inv_pages }} (всего {{ inventories_total }})</span>
             <div class="inline-form">
               {% if inv_page > 1 %}
-                <a class="btn btn-secondary btn-sm" href="{{ url_for('cabinet.index', tab='inventory', inv_page=inv_page-1) }}">← Назад</a>
+                <a class="btn btn-secondary btn-sm" href="{{ url_for('cabinet.index', tab='inventory', inv_page=inv_page-1, inv_status=(cur_status if cur_status != 'all' else None), inv_streamer=(cur_streamer if cur_streamer != 'all' else None), inv_rarity=(cur_rarity if cur_rarity != 'all' else None)) }}">← Назад</a>
               {% endif %}
               {% if inv_page < inv_pages %}
-                <a class="btn btn-secondary btn-sm" href="{{ url_for('cabinet.index', tab='inventory', inv_page=inv_page+1) }}">Вперёд →</a>
+                <a class="btn btn-secondary btn-sm" href="{{ url_for('cabinet.index', tab='inventory', inv_page=inv_page+1, inv_status=(cur_status if cur_status != 'all' else None), inv_streamer=(cur_streamer if cur_streamer != 'all' else None), inv_rarity=(cur_rarity if cur_rarity != 'all' else None)) }}">Вперёд →</a>
               {% endif %}
             </div>
+          </div>
+        {% endif %}
+        {% else %}
+          <div style="padding:18px 0; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
+            <p class="muted" style="margin:0;">По выбранным фильтрам предметов не найдено.</p>
+            <a class="btn btn-secondary btn-sm" href="{{ url_for('cabinet.index', tab='inventory') }}">Сбросить фильтры</a>
           </div>
         {% endif %}
       {% else %}
@@ -350,39 +379,43 @@
         <div class="card">
           <div class="card-header">
             <h2>Архив обработанных заявок: @{{ selected_mod_streamer.slug }}</h2>
+            <span class="badge">{{ mod_redemption_archive|length }}</span>
           </div>
-          <div class="table-wrap">
-            <table>
-              <thead><tr><th>Награда</th><th>Зритель</th><th>Статус</th><th>Ответ / Дата</th></tr></thead>
-              <tbody data-expandable-list data-initial="5" data-step="10">
-                {% for req in mod_redemption_archive %}
-                  {% set viewer_u = redemption_users.get(req.user_id) if redemption_users else None %}
-                  {% set proc_u = redemption_users.get(req.processed_by_id) if (redemption_users and req.processed_by_id) else None %}
-                  <tr>
-                    <td>
-                      <strong>{{ req.inventory_item.item_title_snapshot if req.inventory_item else "Награда" }}</strong>
-                    </td>
-                    <td>
-                      {% if viewer_u %}@{{ viewer_u.username }}{% else %}#{{ req.user_id }}{% endif %}
-                    </td>
-                    <td>
-                      <span class="badge {% if req.status == 'completed' %}badge-success{% else %}badge-danger{% endif %}">
-                        {{ "Выполнено" if req.status == "completed" else "Отклонено" }}
-                      </span>
-                      {% if req.refunded %}<span class="badge badge-warning">Возврат</span>{% endif %}
-                    </td>
-                    <td>
-                      <div>{{ req.processor_comment or "—" }}</div>
-                      <div class="muted tabular" style="font-size:0.76rem;">
-                        {% if proc_u %}@{{ proc_u.username }} • {% endif %}
-                        {{ req.processed_at.strftime('%d.%m %H:%M') if req.processed_at else '' }}
-                      </div>
-                    </td>
-                  </tr>
-                {% endfor %}
-              </tbody>
-            </table>
-          </div>
+          <details class="wallet-tx-details" style="margin-top:0; border-top:none; padding-top:0;">
+            <summary class="btn btn-secondary btn-sm">Показать архив ({{ mod_redemption_archive|length }})</summary>
+            <div class="table-wrap" style="margin-top:10px;">
+              <table>
+                <thead><tr><th>Награда</th><th>Зритель</th><th>Статус</th><th>Ответ / Дата</th></tr></thead>
+                <tbody data-expandable-list data-initial="5" data-step="10">
+                  {% for req in mod_redemption_archive %}
+                    {% set viewer_u = redemption_users.get(req.user_id) if redemption_users else None %}
+                    {% set proc_u = redemption_users.get(req.processed_by_id) if (redemption_users and req.processed_by_id) else None %}
+                    <tr>
+                      <td>
+                        <strong>{{ req.inventory_item.item_title_snapshot if req.inventory_item else "Награда" }}</strong>
+                      </td>
+                      <td>
+                        {% if viewer_u %}@{{ viewer_u.username }}{% else %}#{{ req.user_id }}{% endif %}
+                      </td>
+                      <td>
+                        <span class="badge {% if req.status == 'completed' %}badge-success{% else %}badge-danger{% endif %}">
+                          {{ "Выполнено" if req.status == "completed" else "Отклонено" }}
+                        </span>
+                        {% if req.refunded %}<span class="badge badge-warning">Возврат</span>{% endif %}
+                      </td>
+                      <td>
+                        <div>{{ req.processor_comment or "—" }}</div>
+                        <div class="muted tabular" style="font-size:0.76rem;">
+                          {% if proc_u %}@{{ proc_u.username }} • {% endif %}
+                          {{ req.processed_at.strftime('%d.%m %H:%M') if req.processed_at else '' }}
+                        </div>
+                      </td>
+                    </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+          </details>
         </div>
       {% endif %}
 
@@ -534,8 +567,14 @@
         </div>
 
         <div class="form-field form-field-full" style="align-items:flex-start;">
-          <button type="submit" class="btn btn-primary">Сохранить оформление</button>
+          <div class="inline-form">
+            <button type="submit" class="btn btn-primary">Сохранить оформление</button>
+            <button type="submit" form="sync-twitch-media-form" class="btn btn-twitch" title="Подтянуть актуальную аватарку и оффлайн-баннер из профиля Twitch">Обновить аватарку и баннер с Twitch</button>
+          </div>
         </div>
+      </form>
+      <form id="sync-twitch-media-form" method="post" action="{{ url_for('cabinet.sync_twitch_media_route') }}" style="display:none;">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       </form>
     </div>
 
@@ -548,22 +587,25 @@
       </div>
       <p class="muted" style="margin-top:0;">Добавьте эту секретную ссылку как <strong>Browser Source</strong> в OBS Studio, чтобы показывать алерты о редких дропах, крупных выигрышах и активациях наград в реальном времени.</p>
       {% if overlay_url %}
-        <div class="inline-form" style="margin-bottom:12px;">
-          <input type="text" id="obs-overlay-url" value="{{ overlay_url }}" readonly style="flex:1; min-width:260px; font-family:var(--font-mono);">
-          <button type="button" class="btn btn-secondary btn-sm" onclick="copyTextValue('obs-overlay-url', 'OBS-ссылка скопирована')">Копировать</button>
+        <div class="obs-url-row">
+          <input type="text" id="obs-overlay-url" value="{{ overlay_url }}" readonly aria-label="Секретная ссылка OBS-оверлея">
+          <button type="button" class="btn btn-secondary btn-sm" onclick="copyTextValue('obs-overlay-url', 'OBS-ссылка скопирована', this)">Копировать</button>
           <a class="btn btn-ghost btn-sm" href="{{ overlay_url }}" target="_blank" rel="noopener noreferrer">Открыть окно ↗</a>
         </div>
       {% endif %}
-      <div class="inline-form">
-        <form method="post" action="{{ url_for('cabinet.manage_overlay_token_route') }}" style="display:inline">
-          <input type="hidden" name="regenerate" value="{{ '1' if overlay_url else '0' }}">
-          <button type="submit" class="btn btn-primary btn-sm">
-            {{ "Перевыпустить OBS-токен" if overlay_url else "Сгенерировать OBS-ссылку" }}
-          </button>
-        </form>
-        <form method="post" action="{{ url_for('cabinet.test_overlay_alert_route') }}" style="display:inline">
-          <button type="submit" class="btn btn-secondary btn-sm">Отправить тестовый алерт</button>
-        </form>
+      <div class="obs-meta-row">
+        <div class="inline-form">
+          <form method="post" action="{{ url_for('cabinet.manage_overlay_token_route') }}" style="display:inline">
+            <input type="hidden" name="regenerate" value="{{ '1' if overlay_url else '0' }}">
+            <button type="submit" class="btn btn-primary btn-sm">
+              {{ "Перевыпустить OBS-токен" if overlay_url else "Сгенерировать OBS-ссылку" }}
+            </button>
+          </form>
+          <form method="post" action="{{ url_for('cabinet.test_overlay_alert_route') }}" style="display:inline">
+            <button type="submit" class="btn btn-secondary btn-sm">Отправить тестовый алерт</button>
+          </form>
+        </div>
+        <span class="obs-hint-pill">Рекомендуемый размер в OBS: 600×240 px</span>
       </div>
     </div>
 
@@ -578,19 +620,37 @@
       </div>
 
       <div class="twitch-connect-panel">
-        <div>
+        <div style="flex:1; min-width:240px;">
           <strong>OAuth-подключение и EventSub</strong>
-          <p class="muted" style="margin:4px 0 0;">Подключите Twitch-аккаунт со scope <code>channel:manage:redemptions</code>, чтобы создавать награды на канале, начислять валюту и автоматически возвращать баллы незарегистрированным зрителям.</p>
+          <p class="muted" style="margin:4px 0 0;">Подключите Twitch со scope <code>channel:manage:redemptions</code>, чтобы управлять наградами канала и принимать покупки за баллы в реальном времени.</p>
         </div>
         <div class="inline-form">
           <form method="post" action="{{ url_for('auth.twitch_connect') }}" style="display:inline">
             <button type="submit" class="btn btn-twitch btn-sm">Подключить Twitch-канал</button>
           </form>
           {% if twitch_connected %}
-            <form method="post" action="{{ url_for('cabinet.fetch_twitch_rewards_route') }}" style="display:inline">
-              <button type="submit" class="btn btn-secondary btn-sm">Загрузить награды с Twitch</button>
+            <form method="post" action="{{ url_for('cabinet.subscribe_twitch_eventsub_route') }}" style="display:inline">
+              <button type="submit" class="btn btn-primary btn-sm">Активировать EventSub-подписку</button>
             </form>
-            <button type="button" class="btn btn-ghost btn-sm" id="live-fetch-rewards-btn" onclick="loadTwitchRewardsAjax()">Обновить список (API)</button>
+          {% endif %}
+        </div>
+      </div>
+
+      <div class="twitch-refund-note">
+        <span class="icon-mask" style="--icon: url('{{ url_for('static', filename='vendor/icons/ui/info.svg') }}'); width:18px; height:18px; flex-shrink:0; color:#c49dff; margin-top:2px;"></span>
+        <div>
+          <strong>Автовозврат баллов незалогиненным зрителям:</strong> если зритель купит награду за баллы Twitch, не войдя заранее на CasStream через Twitch, валюта не зачислится, а для наград <code>CasStream</code> баллы автоматически вернутся обратно зрителю.
+        </div>
+      </div>
+
+      {% if twitch_connected %}
+        {% set missing_titles = missing_default_rewards|map(attribute='title')|list %}
+        <div class="twitch-subsection">
+          <div class="twitch-subsection-head">
+            <div>
+              <h3>1. Базовые награды пополнения</h3>
+              <span class="muted" style="font-size:0.82rem;">Создаются автоматически на Twitch без дубликатов</span>
+            </div>
             <form method="post" action="{{ url_for('cabinet.create_default_twitch_rewards_route') }}" style="display:inline">
               <button type="submit" class="btn btn-secondary btn-sm">
                 {% if missing_default_rewards %}
@@ -600,83 +660,143 @@
                 {% endif %}
               </button>
             </form>
-            <form method="post" action="{{ url_for('cabinet.subscribe_twitch_eventsub_route') }}" style="display:inline">
-              <button type="submit" class="btn btn-primary btn-sm">Активировать EventSub-подписку</button>
-            </form>
+          </div>
+          <div class="twitch-presets-grid">
+            {% for d in default_topup_rewards %}
+              {% set preset_ready = d.title not in missing_titles %}
+              <div class="twitch-preset-card {% if preset_ready %}is-synced{% endif %}">
+                <div class="twitch-preset-top">
+                  <span class="twitch-preset-title">{{ d.title }}</span>
+                  <span class="badge {% if preset_ready %}badge-success{% else %}badge-offline{% endif %}">
+                    {{ "Готово" if preset_ready else "Нет на канале" }}
+                  </span>
+                </div>
+                <div class="twitch-preset-meta">
+                  <span>{{ d.cost }} баллов Twitch</span>
+                  <span>→</span>
+                  <strong>+{{ d.currency_amount }} {{ currency.symbol if currency else 'валюты' }}</strong>
+                </div>
+              </div>
+            {% endfor %}
+          </div>
+        </div>
+
+        <div class="twitch-subsection">
+          <div class="twitch-subsection-head">
+            <div>
+              <h3>2. Создать новую награду на Twitch</h3>
+              <span class="muted" style="font-size:0.82rem;">Сразу появится на Twitch и в привязках с поддержкой автовозврата</span>
+            </div>
+          </div>
+          <form class="twitch-create-grid" method="post" action="{{ url_for('cabinet.create_twitch_reward_route') }}">
+            <div class="twitch-field-group">
+              <label for="new-twitch-reward-title">Название на Twitch (до 45 симв.)</label>
+              <input id="new-twitch-reward-title" type="text" name="title" placeholder="Напр. +250 монет" maxlength="45" required>
+            </div>
+            <div class="twitch-field-group">
+              <label for="new-twitch-reward-cost">Баллы Twitch</label>
+              <input id="new-twitch-reward-cost" type="number" name="cost" placeholder="250" required min="1">
+            </div>
+            <div class="twitch-field-group">
+              <label for="new-twitch-reward-currency">Валюта канала ({{ currency.symbol if currency else 'ед.' }})</label>
+              <input id="new-twitch-reward-currency" type="number" name="currency_amount" placeholder="250" required min="1">
+            </div>
+            <div class="twitch-field-group">
+              <label for="new-twitch-reward-prompt">Подсказка на Twitch (необяз.)</label>
+              <input id="new-twitch-reward-prompt" type="text" name="prompt" placeholder="Войдите на CasStream через Twitch" maxlength="200">
+            </div>
+            <div class="twitch-create-submit">
+              <button type="submit" class="btn btn-primary">Создать награду на Twitch</button>
+            </div>
+          </form>
+        </div>
+      {% endif %}
+
+      <details class="wallet-tx-details" id="twitch-manual-bind-details" style="margin-top:16px;" {% if fetched_twitch_rewards %}open{% endif %}>
+        <summary class="btn btn-secondary btn-sm">Привязать существующую награду Twitch вручную</summary>
+        <div class="twitch-subsection" style="margin-top:10px;">
+          {% if twitch_connected %}
+            <div class="inline-form" style="margin-bottom:12px;">
+              <form method="post" action="{{ url_for('cabinet.fetch_twitch_rewards_route') }}" style="display:inline">
+                <button type="submit" class="btn btn-secondary btn-sm">Загрузить награды с Twitch</button>
+              </form>
+              <button type="button" class="btn btn-ghost btn-sm" id="live-fetch-rewards-btn" onclick="loadTwitchRewardsAjax()">Обновить список (API)</button>
+            </div>
           {% endif %}
-        </div>
-      </div>
-
-      {% if twitch_connected %}
-        <form class="inline-form" method="post" action="{{ url_for('cabinet.create_twitch_reward_route') }}" style="margin-bottom:14px;">
-          <input type="text" name="title" placeholder="Название новой награды на Twitch" maxlength="45" required style="min-width:220px;">
-          <input type="number" name="cost" placeholder="Баллы Twitch" required min="1" style="width:140px;">
-          <input type="number" name="currency_amount" placeholder="Номинал валюты" required min="1" style="width:165px;">
-          <button type="submit" class="btn btn-primary">Создать награду на Twitch</button>
-        </form>
-      {% endif %}
-
-      <form class="inline-form" method="post" action="{{ url_for('cabinet.save_twitch_reward_route') }}" style="margin-bottom:16px;">
-        <select name="twitch_reward_select" id="twitch-reward-select" {% if not fetched_twitch_rewards %}style="display:none"{% endif %}>
-          <option value="">-- Выбрать награду канала --</option>
-          {% for r in fetched_twitch_rewards %}
-            <option value="{{ r.id }}" data-title="{{ r.title }}">{{ r.title }}{% if r.cost %} ({{ r.cost }} баллов){% endif %}</option>
-          {% endfor %}
-        </select>
-        <input type="text" name="twitch_reward_id" id="twitch-reward-id-input" placeholder="ID награды Twitch{% if fetched_twitch_rewards %} (или из списка){% endif %}"{% if not fetched_twitch_rewards %} required{% endif %}>
-        <input type="text" name="reward_title" id="twitch-reward-title-input" placeholder="Название награды">
-        <input type="number" name="currency_amount" placeholder="Начисление валюты" required min="1" style="width:165px;">
-        <button type="submit" class="btn btn-primary">Сохранить награду</button>
-      </form>
-
-      {% if reward_mappings %}
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th>ID награды</th><th>Название</th><th>Баллы / Начисление</th><th>Статус</th><th>Действия</th></tr></thead>
-            <tbody data-expandable-list data-initial="5" data-step="10">
-              {% for m in reward_mappings %}
-                <tr>
-                  <td><code>{{ m.twitch_reward_id }}</code></td>
-                  <td>
-                    {{ m.reward_title or '—' }}
-                    {% if m.managed_by_app %}
-                      <span class="badge badge-info" title="Создано через CasStream — поддерживается автовозврат и смена стоимости на Twitch">CasStream</span>
-                    {% endif %}
-                  </td>
-                  <td>
-                    <form method="post" action="{{ url_for('cabinet.update_twitch_reward_route', mapping_id=m.id) }}" class="inline-form" style="gap:6px;">
-                      {% if m.managed_by_app %}
-                        <input type="number" name="twitch_cost" value="{{ m.twitch_cost or '' }}" min="1" placeholder="Баллы" title="Стоимость в баллах Twitch" style="width:92px;">
-                      {% elif m.twitch_cost %}
-                        <span class="muted">{{ m.twitch_cost }} баллов →</span>
-                      {% endif %}
-                      <input type="number" name="currency_amount" value="{{ m.currency_amount }}" min="1" required title="Начисление валюты канала" style="width:96px;">
-                      <button type="submit" class="btn btn-secondary btn-sm">Обновить</button>
-                    </form>
-                  </td>
-                  <td>
-                    <span class="badge {% if m.is_active %}badge-success{% else %}badge-offline{% endif %}">
-                      {{ 'Вкл' if m.is_active else 'Выкл' }}
-                    </span>
-                  </td>
-                  <td>
-                    <div class="inline-form">
-                      <form method="post" action="{{ url_for('cabinet.toggle_twitch_reward_route', mapping_id=m.id) }}" style="display:inline">
-                        <button type="submit" class="btn btn-secondary btn-sm">{{ 'Выкл' if m.is_active else 'Вкл' }}</button>
-                      </form>
-                      <form method="post" action="{{ url_for('cabinet.delete_twitch_reward_route', mapping_id=m.id) }}" style="display:inline">
-                        <button type="submit" class="btn btn-danger btn-sm">Удалить</button>
-                      </form>
-                    </div>
-                  </td>
-                </tr>
+          <form class="inline-form" method="post" action="{{ url_for('cabinet.save_twitch_reward_route') }}">
+            <select name="twitch_reward_select" id="twitch-reward-select" {% if not fetched_twitch_rewards %}style="display:none"{% endif %}>
+              <option value="">-- Выбрать награду канала --</option>
+              {% for r in fetched_twitch_rewards %}
+                <option value="{{ r.id }}" data-title="{{ r.title }}">{{ r.title }}{% if r.cost %} ({{ r.cost }} баллов){% endif %}</option>
               {% endfor %}
-            </tbody>
-          </table>
+            </select>
+            <input type="text" name="twitch_reward_id" id="twitch-reward-id-input" placeholder="ID награды Twitch{% if fetched_twitch_rewards %} (или из списка){% endif %}"{% if not fetched_twitch_rewards %} required{% endif %}>
+            <input type="text" name="reward_title" id="twitch-reward-title-input" placeholder="Название награды">
+            <input type="number" name="currency_amount" placeholder="Начисление валюты" required min="1" style="width:190px;">
+            <button type="submit" class="btn btn-primary">Сохранить награду</button>
+          </form>
         </div>
-      {% else %}
-        <p class="muted" style="margin:0;">Привязанных наград Twitch пока нет.</p>
-      {% endif %}
+      </details>
+
+      <div style="margin-top:18px;">
+        {% if reward_mappings %}
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Награда</th><th>Баллы Twitch / Валюта канала</th><th>Статус</th><th>Действия</th></tr></thead>
+              <tbody data-expandable-list data-initial="5" data-step="10">
+                {% for m in reward_mappings %}
+                  <tr>
+                    <td>
+                      <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                        <strong>{{ m.reward_title or '—' }}</strong>
+                        {% if m.managed_by_app %}
+                          <span class="badge badge-info" title="Создано через CasStream — синхронизируется с Twitch, поддерживается автовозврат">CasStream</span>
+                        {% endif %}
+                      </div>
+                      <code style="font-size:0.74rem; color:var(--text-dim);">{{ m.twitch_reward_id }}</code>
+                    </td>
+                    <td>
+                      <form method="post" action="{{ url_for('cabinet.update_twitch_reward_route', mapping_id=m.id) }}" class="twitch-cost-edit-row">
+                        {% if m.managed_by_app %}
+                          <label class="twitch-cost-pair">
+                            <span>Баллы Twitch</span>
+                            <input type="number" name="twitch_cost" value="{{ m.twitch_cost or '' }}" min="1" placeholder="Баллы" style="width:94px;">
+                          </label>
+                        {% elif m.twitch_cost %}
+                          <span class="muted tabular" style="padding-bottom:8px;">{{ m.twitch_cost }} баллов →</span>
+                        {% endif %}
+                        <label class="twitch-cost-pair">
+                          <span>Валюта канала</span>
+                          <input type="number" name="currency_amount" value="{{ m.currency_amount }}" min="1" required style="width:100px;">
+                        </label>
+                        <button type="submit" class="btn btn-secondary btn-sm">Обновить</button>
+                      </form>
+                    </td>
+                    <td>
+                      <span class="badge {% if m.is_active %}badge-success{% else %}badge-offline{% endif %}">
+                        {{ 'Вкл' if m.is_active else 'Выкл' }}
+                      </span>
+                    </td>
+                    <td>
+                      <div class="inline-form">
+                        <form method="post" action="{{ url_for('cabinet.toggle_twitch_reward_route', mapping_id=m.id) }}" style="display:inline">
+                          <button type="submit" class="btn btn-secondary btn-sm" {% if m.managed_by_app %}title="Также включит/выключит награду на Twitch"{% endif %}>{{ 'Выкл' if m.is_active else 'Вкл' }}</button>
+                        </form>
+                        <form method="post" action="{{ url_for('cabinet.delete_twitch_reward_route', mapping_id=m.id) }}" style="display:inline"
+                              {% if m.managed_by_app %}onsubmit="return confirm('Удалить награду «{{ (m.reward_title or m.twitch_reward_id)|e }}»? Она также будет удалена с вашего Twitch-канала.');"{% endif %}>
+                          <button type="submit" class="btn btn-danger btn-sm">Удалить</button>
+                        </form>
+                      </div>
+                    </td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% else %}
+          <p class="muted" style="margin:0;">Привязанных наград Twitch пока нет.</p>
+        {% endif %}
+      </div>
     </div>
 
     <div class="card">
@@ -943,40 +1063,44 @@
     <div class="card">
       <div class="card-header">
         <h2>Архив выданных и отклонённых заявок</h2>
+        {% if redemption_archive %}<span class="badge">{{ redemption_archive|length }}</span>{% endif %}
       </div>
       {% if redemption_archive %}
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th>Награда</th><th>Зритель</th><th>Статус</th><th>Ответ / Дата</th></tr></thead>
-            <tbody data-expandable-list data-initial="5" data-step="10">
-              {% for req in redemption_archive %}
-                {% set viewer_u = redemption_users.get(req.user_id) if redemption_users else None %}
-                {% set proc_u = redemption_users.get(req.processed_by_id) if (redemption_users and req.processed_by_id) else None %}
-                <tr>
-                  <td>
-                    <strong>{{ req.inventory_item.item_title_snapshot if req.inventory_item else "Награда" }}</strong>
-                  </td>
-                  <td>
-                    {% if viewer_u %}@{{ viewer_u.username }}{% else %}#{{ req.user_id }}{% endif %}
-                  </td>
-                  <td>
-                    <span class="badge {% if req.status == 'completed' %}badge-success{% else %}badge-danger{% endif %}">
-                      {{ "Выполнено" if req.status == "completed" else "Отклонено" }}
-                    </span>
-                    {% if req.refunded %}<span class="badge badge-warning">Возврат</span>{% endif %}
-                  </td>
-                  <td>
-                    <div>{{ req.processor_comment or "—" }}</div>
-                    <div class="muted tabular" style="font-size:0.76rem;">
-                      {% if proc_u %}@{{ proc_u.username }} • {% endif %}
-                      {{ req.processed_at.strftime('%d.%m %H:%M') if req.processed_at else '' }}
-                    </div>
-                  </td>
-                </tr>
-              {% endfor %}
-            </tbody>
-          </table>
-        </div>
+        <details class="wallet-tx-details" style="margin-top:0; border-top:none; padding-top:0;">
+          <summary class="btn btn-secondary btn-sm">Показать архив ({{ redemption_archive|length }})</summary>
+          <div class="table-wrap" style="margin-top:10px;">
+            <table>
+              <thead><tr><th>Награда</th><th>Зритель</th><th>Статус</th><th>Ответ / Дата</th></tr></thead>
+              <tbody data-expandable-list data-initial="5" data-step="10">
+                {% for req in redemption_archive %}
+                  {% set viewer_u = redemption_users.get(req.user_id) if redemption_users else None %}
+                  {% set proc_u = redemption_users.get(req.processed_by_id) if (redemption_users and req.processed_by_id) else None %}
+                  <tr>
+                    <td>
+                      <strong>{{ req.inventory_item.item_title_snapshot if req.inventory_item else "Награда" }}</strong>
+                    </td>
+                    <td>
+                      {% if viewer_u %}@{{ viewer_u.username }}{% else %}#{{ req.user_id }}{% endif %}
+                    </td>
+                    <td>
+                      <span class="badge {% if req.status == 'completed' %}badge-success{% else %}badge-danger{% endif %}">
+                        {{ "Выполнено" if req.status == "completed" else "Отклонено" }}
+                      </span>
+                      {% if req.refunded %}<span class="badge badge-warning">Возврат</span>{% endif %}
+                    </td>
+                    <td>
+                      <div>{{ req.processor_comment or "—" }}</div>
+                      <div class="muted tabular" style="font-size:0.76rem;">
+                        {% if proc_u %}@{{ proc_u.username }} • {% endif %}
+                        {{ req.processed_at.strftime('%d.%m %H:%M') if req.processed_at else '' }}
+                      </div>
+                    </td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </details>
       {% else %}
         <p class="muted" style="margin:0;">Обработанных заявок пока нет.</p>
       {% endif %}
@@ -1123,15 +1247,18 @@
     <div class="card">
       <div class="card-header">
         <h2>Глобальный журнал аудита</h2>
-        <form class="inline-form" method="get" action="{{ url_for('cabinet.index') }}">
+        <form class="audit-filter-form" method="get" action="{{ url_for('cabinet.index') }}">
           <input type="hidden" name="tab" value="admin">
-          <select name="audit_action" style="min-width:200px;">
+          <select name="audit_action" aria-label="Фильтр по типу события">
             <option value="">Все события</option>
             {% for action_key, meta in audit_action_choices %}
               <option value="{{ action_key }}" {% if audit_action_filter == action_key %}selected{% endif %}>{{ meta[0] }}</option>
             {% endfor %}
           </select>
           <button type="submit" class="btn btn-secondary btn-sm">Фильтр</button>
+          {% if audit_action_filter %}
+            <a class="btn btn-ghost btn-sm" href="{{ url_for('cabinet.index', tab='admin') }}">Сброс</a>
+          {% endif %}
         </form>
       </div>
       {% if admin_audit_entries %}
@@ -1220,27 +1347,49 @@
     document.addEventListener("DOMContentLoaded", function () {
       const filterBar = document.getElementById("inv-filter-bar");
       const invGrid = document.getElementById("inventory-grid");
-      if (filterBar && invGrid) {
+      const streamerSelect = document.getElementById("inv-streamer-filter");
+      const raritySelect = document.getElementById("inv-rarity-filter");
+      const viewToggleBtn = document.getElementById("inv-view-toggle");
+
+      if (viewToggleBtn && invGrid) {
+        const VIEW_KEY = "casstream_inv_view";
+        function applyView(mode) {
+          const isList = mode === "list";
+          invGrid.classList.toggle("is-list-view", isList);
+          viewToggleBtn.textContent = isList ? "Вид: Плитка" : "Вид: Список";
+        }
+        try {
+          applyView(localStorage.getItem(VIEW_KEY) || "grid");
+        } catch (e) {}
+        viewToggleBtn.addEventListener("click", function () {
+          const next = invGrid.classList.contains("is-list-view") ? "grid" : "list";
+          applyView(next);
+          try { localStorage.setItem(VIEW_KEY, next); } catch (e) {}
+        });
+      }
+
+      if (filterBar) {
         const filterBtns = filterBar.querySelectorAll("[data-inv-filter]");
+        const activeBtn = filterBar.querySelector(".inv-filter-btn.is-active");
+        let statusMode = (activeBtn && activeBtn.dataset.invFilter) || "all";
+
+        function navigateInventoryFilters() {
+          const params = new URLSearchParams();
+          params.set("tab", "inventory");
+          if (statusMode && statusMode !== "all") params.set("inv_status", statusMode);
+          if (streamerSelect && streamerSelect.value !== "all") params.set("inv_streamer", streamerSelect.value);
+          if (raritySelect && raritySelect.value !== "all") params.set("inv_rarity", raritySelect.value);
+          window.location.href = "{{ url_for('cabinet.index') }}?" + params.toString();
+        }
+
         filterBtns.forEach(function (btn) {
           btn.addEventListener("click", function () {
-            const mode = btn.dataset.invFilter;
-            filterBtns.forEach(function (b) { b.classList.remove("is-active"); });
-            btn.classList.add("is-active");
-            const cards = invGrid.querySelectorAll(".inventory-card");
-            cards.forEach(function (card) {
-              const st = card.dataset.invStatus || "";
-              const match =
-                mode === "all" ||
-                (mode === "history" && (st === "completed" || st === "rejected")) ||
-                st === mode;
-              card.style.display = match ? "" : "none";
-              if (mode !== "all" && match) {
-                card.classList.remove("is-collapsed-item");
-              }
-            });
+            statusMode = btn.dataset.invFilter || "all";
+            navigateInventoryFilters();
           });
         });
+        if (streamerSelect) streamerSelect.addEventListener("change", navigateInventoryFilters);
+        if (raritySelect) raritySelect.addEventListener("change", navigateInventoryFilters);
       }
     });
 
@@ -1252,11 +1401,20 @@
       }
     }
 
-    function copyTextValue(inputId, msg) {
+    function copyTextValue(inputId, msg, btnEl) {
       const el = document.getElementById(inputId);
       if (!el || !navigator.clipboard || !navigator.clipboard.writeText) return;
       navigator.clipboard.writeText(el.value).then(function () {
         if (window.CasToast) window.CasToast.show("success", msg || "Скопировано");
+        if (btnEl) {
+          const prev = btnEl.dataset.origLabel || btnEl.textContent;
+          btnEl.dataset.origLabel = prev;
+          btnEl.textContent = "Скопировано ✓";
+          clearTimeout(btnEl._copyTimer);
+          btnEl._copyTimer = setTimeout(function () {
+            btnEl.textContent = prev;
+          }, 1800);
+        }
       });
     }
 
@@ -1264,6 +1422,7 @@
       const btn = document.getElementById("live-fetch-rewards-btn");
       const select = document.getElementById("twitch-reward-select");
       const idInput = document.getElementById("twitch-reward-id-input");
+      const details = document.getElementById("twitch-manual-bind-details");
       if (btn) btn.disabled = true;
       try {
         const res = await fetch("/api/twitch/rewards");
@@ -1287,6 +1446,7 @@
         if (idInput && rewards.length) {
           idInput.removeAttribute("required");
         }
+        if (details) details.open = true;
         if (window.CasToast) window.CasToast.show("success", "Загружено наград: " + rewards.length);
       } catch (e) {
         if (window.CasToast) window.CasToast.show("error", "Ошибка сети при загрузке наград");

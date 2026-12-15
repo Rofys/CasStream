@@ -51,11 +51,11 @@
 
     <section class="bj-controls-bar">
       <div class="bj-result-banner" id="bj-result-banner">
-        <div>
+        <div class="bj-result-main">
           <p id="result" style="margin:0;">Сделайте ставку и начните раздачу</p>
           <div class="session-stats-pill" id="bj-session-stats" style="margin-top:6px;">Раздач: 0 • Побед: 0 • Итог: 0</div>
         </div>
-        <div style="display:flex; flex-direction:column; align-items:flex-end; gap:4px;">
+        <div class="bj-status-meta">
           <span class="muted tabular" id="bj-status-sub"></span>
           <span class="hotkey-hint">
             <span class="kbd-key">Space</span> раздать / ещё • <span class="kbd-key">S</span> хватит • <span class="kbd-key">D</span> ×2
@@ -64,7 +64,7 @@
       </div>
 
       <div class="bj-controls">
-        <div class="inline-form">
+        <div class="inline-form bj-bet-group">
           <label for="bet">Ставка:</label>
           <input type="number" id="bet" value="10" min="1" style="width:105px;">
           <div class="bet-chips">
@@ -76,7 +76,7 @@
           </div>
         </div>
 
-        <div class="inline-form" style="margin-left:auto;">
+        <div class="inline-form bj-action-buttons">
           <button id="start-btn" class="btn btn-twitch" type="button" disabled>Раздать</button>
           <button id="hit-btn" class="btn btn-primary" type="button" disabled>Ещё</button>
           <button id="stand-btn" class="btn btn-secondary" type="button" disabled>Хватит</button>

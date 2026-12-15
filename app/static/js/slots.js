@@ -41,6 +41,21 @@ document.addEventListener("DOMContentLoaded", function () {
   renderSessionStats();
 
   const TURBO_KEY = "casstream_slots_turbo";
+  const SLOTS_BET_KEY = "casstream_slots_bet_" + ((window.SLOTS_CONFIG && window.SLOTS_CONFIG.slug) || "default");
+  if (betInput) {
+    try {
+      const savedBet = parseInt(sessionStorage.getItem(SLOTS_BET_KEY) || "", 10);
+      if (savedBet > 0) betInput.value = String(savedBet);
+    } catch (e) {}
+  }
+  function saveSlotsBet() {
+    if (!betInput) return;
+    const v = parseInt(betInput.value, 10);
+    if (v > 0) {
+      try { sessionStorage.setItem(SLOTS_BET_KEY, String(v)); } catch (e) {}
+    }
+  }
+  if (betInput) betInput.addEventListener("change", saveSlotsBet);
   if (turboToggle) {
     try {
       turboToggle.checked = localStorage.getItem(TURBO_KEY) === "1";
@@ -108,21 +123,59 @@ document.addEventListener("DOMContentLoaded", function () {
     }
   }
 
-  function startCellSpin(cell) {
-    const strip = cell.querySelector(".slot-reel-strip");
-    if (!strip) return;
-    const items = [];
-    for (let i = 0; i < 4; i++) {
+  // Create 3 full-height column reel overlays for unified column spinning
+  const reelCols = [0, 1, 2].map(function (colIdx) {
+    const colEl = document.createElement("div");
+    colEl.className = "slot-reel-col";
+    colEl.dataset.col = String(colIdx);
+    const stripEl = document.createElement("div");
+    stripEl.className = "slot-reel-col-strip";
+    colEl.appendChild(stripEl);
+    gridEl.appendChild(colEl);
+    return { colEl: colEl, stripEl: stripEl };
+  });
+
+  function startColumnSpin(colIdx) {
+    const reel = reelCols[colIdx];
+    if (!reel) return;
+    const baseItems = [];
+    for (let i = 0; i < 6; i++) {
       const sym = SYMBOLS[Math.floor(Math.random() * SYMBOLS.length)];
-      items.push('<div class="slot-symbol-wrap">' + getSymbolHtml(sym) + "</div>");
+      baseItems.push('<div class="slot-symbol-wrap">' + getSymbolHtml(sym) + "</div>");
     }
-    strip.innerHTML = items.join("");
-    cell.classList.remove("is-landing", "is-winning");
-    cell.classList.add("is-spinning");
+    // Duplicate 6 items for seamless 50% -> 0% loop
+    reel.stripEl.innerHTML = baseItems.join("") + baseItems.join("");
+    reel.stripEl.style.animationDelay = (-colIdx * 0.08) + "s";
+    reel.colEl.classList.add("is-active");
+    const cells = gridEl.querySelectorAll(".slot-cell");
+    for (let row = 0; row < 3; row++) {
+      const cell = cells[row * 3 + colIdx];
+      if (cell) {
+        cell.classList.remove("is-landing", "is-winning", "is-spinning");
+        cell.classList.add("is-col-hidden");
+      }
+    }
+  }
+
+  function stopColumnWithSymbols(colIdx, colSymbols) {
+    const reel = reelCols[colIdx];
+    if (reel) reel.colEl.classList.remove("is-active");
+    const cells = gridEl.querySelectorAll(".slot-cell");
+    for (let row = 0; row < 3; row++) {
+      const cell = cells[row * 3 + colIdx];
+      if (cell) {
+        cell.classList.remove("is-col-hidden", "is-spinning");
+        setCellSymbol(cell, colSymbols[row]);
+        void cell.offsetWidth;
+        cell.classList.add("is-landing");
+      }
+    }
   }
 
   function stopCellWithSymbol(cell, sym) {
-    cell.classList.remove("is-spinning");
+    const strip = cell.querySelector(".slot-reel-strip");
+    if (strip) strip.style.animationDelay = "";
+    cell.classList.remove("is-spinning", "is-col-hidden");
     setCellSymbol(cell, sym);
     void cell.offsetWidth;
     cell.classList.add("is-landing");
@@ -198,6 +251,7 @@ document.addEventListener("DOMContentLoaded", function () {
     btn.addEventListener("click", function () {
       if (window.CasSound) window.CasSound.playClick();
       betInput.value = btn.dataset.betSet;
+      saveSlotsBet();
     });
   });
   document.querySelectorAll("[data-bet-mult]").forEach(function (btn) {
@@ -206,6 +260,7 @@ document.addEventListener("DOMContentLoaded", function () {
       const cur = parseInt(betInput.value, 10) || 10;
       const mult = parseFloat(btn.dataset.betMult) || 1;
       betInput.value = Math.max(1, Math.round(cur * mult));
+      saveSlotsBet();
     });
   });
 
@@ -220,6 +275,7 @@ document.addEventListener("DOMContentLoaded", function () {
       if (window.CasToast) window.CasToast.show("error", "Введите корректную ставку");
       return;
     }
+    saveSlotsBet();
 
     spinBtn.disabled = true;
     clearEffects();
@@ -227,7 +283,9 @@ document.addEventListener("DOMContentLoaded", function () {
     resultEl.textContent = "Барабаны вращаются...";
 
     const cells = Array.from(gridEl.querySelectorAll(".slot-cell"));
-    cells.forEach(startCellSpin);
+    for (let col = 0; col < 3; col++) {
+      startColumnSpin(col);
+    }
     const tickTimer = setInterval(function () {
       if (window.CasSound) window.CasSound.playSpinTick();
     }, 110);
@@ -239,7 +297,9 @@ document.addEventListener("DOMContentLoaded", function () {
       );
       if (!res.ok) {
         clearInterval(tickTimer);
-        cells.forEach(function (c) { stopCellWithSymbol(c, "?"); });
+        for (let col = 0; col < 3; col++) {
+          stopColumnWithSymbols(col, ["?", "?", "?"]);
+        }
         const errMsg = data.error || "Ошибка";
         resultEl.textContent = errMsg;
         const isFunds = /недостаточно|средств/i.test(errMsg);
@@ -260,10 +320,7 @@ document.addEventListener("DOMContentLoaded", function () {
       const turbo = isTurbo();
       await sleep(turbo ? 80 : 240);
       for (let col = 0; col < 3; col++) {
-        for (let row = 0; row < 3; row++) {
-          const idx = row * 3 + col;
-          stopCellWithSymbol(cells[idx], data.grid[row][col]);
-        }
+        stopColumnWithSymbols(col, [data.grid[0][col], data.grid[1][col], data.grid[2][col]]);
         if (window.CasSound) window.CasSound.playReelStop(col);
         await sleep(turbo ? 65 : 200);
       }
@@ -346,7 +403,9 @@ document.addEventListener("DOMContentLoaded", function () {
       renderSessionStats();
     } catch (e) {
       clearInterval(tickTimer);
-      cells.forEach(function (c) { stopCellWithSymbol(c, "?"); });
+      for (let col = 0; col < 3; col++) {
+        stopColumnWithSymbols(col, ["?", "?", "?"]);
+      }
       resultEl.textContent = "Ошибка сети";
       if (window.CasToast) window.CasToast.show("error", "Ошибка сети при обращении к серверу");
     } finally {

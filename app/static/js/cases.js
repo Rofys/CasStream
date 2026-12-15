@@ -7,6 +7,9 @@ document.addEventListener("DOMContentLoaded", function () {
   const caseTitleEl = document.getElementById("roulette-case-title");
   const statusLabelEl = document.getElementById("roulette-status-label");
   const resultBox = document.getElementById("roulette-result-box");
+  const oddsPanel = document.getElementById("roulette-odds-panel");
+  const oddsListEl = document.getElementById("roulette-odds-list");
+  const winnerPanel = document.getElementById("roulette-winner-panel");
   const godraysEl = document.getElementById("roulette-godrays");
   const winIconEl = document.getElementById("roulette-win-icon");
   const winRarityEl = document.getElementById("roulette-win-rarity");
@@ -196,6 +199,8 @@ document.addEventListener("DOMContentLoaded", function () {
     if (invLinkEl) {
       invLinkEl.style.display = wonItem.item_type === "currency" ? "none" : "inline-flex";
     }
+    if (oddsPanel) oddsPanel.style.display = "none";
+    if (winnerPanel) winnerPanel.classList.add("is-visible");
     if (resultBox) {
       resultBox.className = "roulette-result-box is-visible glow-" + rarity;
     }
@@ -233,6 +238,23 @@ document.addEventListener("DOMContentLoaded", function () {
     renderCasesStats();
   }
 
+  function renderOddsSummary(pool) {
+    if (!oddsListEl) return;
+    const sums = { common: 0, rare: 0, epic: 0, legendary: 0 };
+    (pool || []).forEach(function (it) {
+      const r = it.rarity || "common";
+      if (sums[r] !== undefined) sums[r] += Number(it.chance) || 0;
+    });
+    oddsListEl.textContent = "";
+    ["common", "rare", "epic", "legendary"].forEach(function (r) {
+      if (sums[r] <= 0) return;
+      const badge = document.createElement("span");
+      badge.className = "badge rarity-pill-" + r;
+      badge.textContent = (RARITY_LABELS[r] || r) + ": " + sums[r].toFixed(1) + "%";
+      oddsListEl.appendChild(badge);
+    });
+  }
+
   function runRoulette(caseTitle, pool, wonItem, newBalance, fastMode) {
     if (!backdrop || !track || !viewport) return;
 
@@ -240,8 +262,11 @@ document.addEventListener("DOMContentLoaded", function () {
     if (closeBtn) closeBtn.disabled = true;
     if (againBtn) againBtn.disabled = true;
     if (caseTitleEl) caseTitleEl.textContent = caseTitle || "Открытие кейса";
+    renderOddsSummary(pool);
+    if (winnerPanel) winnerPanel.classList.remove("is-visible");
+    if (oddsPanel) oddsPanel.style.display = "flex";
     if (resultBox) {
-      resultBox.className = "roulette-result-box";
+      resultBox.className = "roulette-result-box is-spinning";
     }
 
     if (fastMode) {

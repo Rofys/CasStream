@@ -11,6 +11,7 @@ from app.services.twitch.exceptions import (
     TWITCH_HELIX_REDEMPTIONS_URL,
     TWITCH_HELIX_REWARDS_URL,
     TWITCH_HELIX_STREAMS_URL,
+    TWITCH_HELIX_USERS_URL,
     TWITCH_TOKEN_URL,
     TwitchAuthError,
     TwitchError,
@@ -39,12 +40,13 @@ from app.services.twitch.rewards import (
     update_reward_denomination,
     upsert_reward_mapping,
 )
-from app.services.twitch.streams import sync_streamers_live_status
+from app.services.twitch.streams import sync_streamer_twitch_media, sync_streamers_live_status
 
 __all__ = [
     "DEFAULT_TOPUP_REWARDS",
     "TWITCH_TOKEN_URL",
     "TWITCH_HELIX_STREAMS_URL",
+    "TWITCH_HELIX_USERS_URL",
     "TWITCH_HELIX_REWARDS_URL",
     "TWITCH_HELIX_REDEMPTIONS_URL",
     "TWITCH_HELIX_EVENTSUB_URL",
@@ -62,6 +64,7 @@ __all__ = [
     "get_app_access_token",
     "twitch_streamer_request",
     "sync_streamers_live_status",
+    "sync_streamer_twitch_media",
     "fetch_channel_custom_rewards",
     "list_reward_mappings",
     "upsert_reward_mapping",

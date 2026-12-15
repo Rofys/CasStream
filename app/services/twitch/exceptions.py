@@ -15,6 +15,7 @@ class TwitchSignatureError(PermissionError):
 
 
 TWITCH_TOKEN_URL = "https://id.twitch.tv/oauth2/token"
+TWITCH_HELIX_USERS_URL = "https://api.twitch.tv/helix/users"
 TWITCH_HELIX_STREAMS_URL = "https://api.twitch.tv/helix/streams"
 TWITCH_HELIX_REWARDS_URL = "https://api.twitch.tv/helix/channel_points/custom_rewards"
 TWITCH_HELIX_REDEMPTIONS_URL = "https://api.twitch.tv/helix/channel_points/custom_rewards/redemptions"

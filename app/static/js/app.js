@@ -42,17 +42,22 @@
     }
     const body = JSON.stringify({ ...params, request_id: pending.get(key) });
     for (let attempt = 0; attempt < 2; attempt++) {
+      const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+      const timer = controller ? setTimeout(function () { controller.abort(); }, 15000) : null;
       try {
         const res = await fetch(url, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body
+          body,
+          signal: controller ? controller.signal : undefined
         });
         const data = await res.json();
         if (res.status < 500) pending.delete(key);
         return { res, data };
       } catch (error) {
         if (attempt) throw error;
+      } finally {
+        if (timer) clearTimeout(timer);
       }
     }
   };

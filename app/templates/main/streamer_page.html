@@ -74,15 +74,21 @@
               <span class="balance-currency">{{ currency.symbol }} ({{ currency.name }})</span>
             {% endif %}
           </div>
-          <p class="muted" style="margin-bottom:14px;">Валюту можно получить за активацию наград за баллы канала на Twitch.</p>
+          <p class="muted" style="margin-bottom:14px;">Валюту можно получить за активацию наград за баллы канала на Twitch — они начисляются сразу после покупки награды, если ваш аккаунт привязан к CasStream.</p>
           {% if dev_auth_enabled %}
             <form method="post" action="{{ url_for('main.dev_faucet', slug=streamer.slug) }}">
               <button type="submit" class="btn btn-secondary btn-sm">[DEV] +500 валюты</button>
             </form>
           {% endif %}
         {% else %}
-          <p class="muted">Войдите через Twitch, чтобы отслеживать баланс и запускать игры канала.</p>
-          <a class="btn btn-primary" href="{{ url_for('auth.login') }}">Войти в аккаунт</a>
+          <div class="twitch-points-callout">
+            <strong>Важно перед покупкой за баллы Twitch</strong>
+            <span class="muted">Чтобы за баллы канала на Twitch вам зачислилась валюта, предварительно войдите на CasStream через Twitch — иначе потраченные баллы автоматически вернутся обратно.</span>
+          </div>
+          <div class="inline-form">
+            <a class="btn btn-twitch" href="{{ url_for('auth.twitch_login') }}">Войти через Twitch</a>
+            <a class="btn btn-secondary btn-sm" href="{{ url_for('auth.login') }}">Другие способы входа</a>
+          </div>
         {% endif %}
       </section>
 

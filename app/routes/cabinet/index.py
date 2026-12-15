@@ -120,13 +120,49 @@ def _load_viewer_context(user) -> dict:
 def _load_inventory_context(user) -> dict:
     inv_page = _parse_page_arg("inv_page")
     inv_per_page = 50
-    inventories_total = UserInventory.query.filter_by(user_id=user.id).count()
+    inv_status = (request.args.get("inv_status") or "all").strip().lower()
+    if inv_status not in {"all", "in_inventory", "pending", "history"}:
+        inv_status = "all"
+    inv_rarity = (request.args.get("inv_rarity") or "all").strip().lower()
+    if inv_rarity not in {"all", "common", "rare", "epic", "legendary"}:
+        inv_rarity = "all"
+    inv_streamer = (request.args.get("inv_streamer") or "all").strip().lower() or "all"
+
+    inv_streamer_choices = (
+        db.session.query(Streamer)
+        .options(joinedload(Streamer.user))
+        .join(UserInventory, UserInventory.streamer_id == Streamer.id)
+        .filter(UserInventory.user_id == user.id)
+        .distinct()
+        .order_by(Streamer.slug.asc())
+        .all()
+    )
+    unfiltered_total = UserInventory.query.filter_by(user_id=user.id).count()
+
+    query = UserInventory.query.filter_by(user_id=user.id)
+    if inv_status == "in_inventory":
+        query = query.filter(UserInventory.status == "in_inventory")
+    elif inv_status == "pending":
+        query = query.filter(UserInventory.status == "pending")
+    elif inv_status == "history":
+        query = query.filter(UserInventory.status.in_(["completed", "rejected"]))
+
+    if inv_rarity != "all":
+        query = query.filter(UserInventory.item_rarity_snapshot == inv_rarity)
+
+    if inv_streamer != "all":
+        matched_st = next((st for st in inv_streamer_choices if st.slug == inv_streamer), None)
+        if matched_st is not None:
+            query = query.filter(UserInventory.streamer_id == matched_st.id)
+        else:
+            query = query.filter(UserInventory.id == -1)
+
+    inventories_total = query.count()
     inv_pages = max(1, (inventories_total + inv_per_page - 1) // inv_per_page)
     if inv_page > inv_pages:
         inv_page = inv_pages
     inventories = (
-        UserInventory.query.filter_by(user_id=user.id)
-        .order_by(UserInventory.created_at.desc(), UserInventory.id.desc())
+        query.order_by(UserInventory.created_at.desc(), UserInventory.id.desc())
         .offset((inv_page - 1) * inv_per_page)
         .limit(inv_per_page)
         .all()
@@ -143,10 +179,15 @@ def _load_inventory_context(user) -> dict:
     return {
         "inventories": inventories,
         "inventories_total": inventories_total,
+        "inventories_unfiltered_total": unfiltered_total,
         "inv_page": inv_page,
         "inv_pages": inv_pages,
         "inventory_streamers": inventory_streamers,
         "inventory_redemptions": inventory_redemptions,
+        "inv_streamer_choices": inv_streamer_choices,
+        "inv_status_filter": inv_status,
+        "inv_rarity_filter": inv_rarity,
+        "inv_streamer_filter": inv_streamer,
     }
 
 
