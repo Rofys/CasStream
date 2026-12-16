@@ -55,8 +55,8 @@ def database_url(request, tmp_path):
 
 
 @pytest.fixture
-def app(database_url):
-    application = create_app("testing", {"SQLALCHEMY_DATABASE_URI": database_url})
+def app(database_url, tmp_path):
+    application = create_app("testing", {"SQLALCHEMY_DATABASE_URI": database_url, "WORKER_HEARTBEAT": str(tmp_path / "worker.ok")})
     with application.app_context():
         db.create_all()
         yield application

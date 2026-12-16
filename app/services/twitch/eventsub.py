@@ -719,7 +719,8 @@ def cleanup_old_twitch_events(max_age_days=30, commit=True):
     """Deletes expired TwitchEventLog entries older than max_age_days."""
     cutoff = utcnow() - timedelta(days=max(1, int(max_age_days)))
     deleted = (
-        TwitchEventLog.query.filter(TwitchEventLog.created_at < cutoff)
+        TwitchEventLog.query.filter(TwitchEventLog.created_at < cutoff,
+                                    TwitchEventLog.status.notin_(SYNC_PENDING))
         .delete(synchronize_session=False)
     )
     if commit:

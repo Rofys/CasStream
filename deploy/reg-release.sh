@@ -20,12 +20,33 @@ if [[ $mode == rollback ]]; then
     exit 1
   fi
   release=$(mktemp -d "$root/tmp/rollback-XXXXXXXX")
-  tar -xzf "backups/$snapshot/code.tar.gz" -C "$release"
+  tar -xzf "backups/$snapshot/fallback.tar.gz" -C "$release"
+fi
+if [[ $mode == deploy && ! -s tmp/web-generation ]]; then
+  digest=$(sha256sum "$release/requirements.txt" | cut -d' ' -f1)
+  bash "$release/deploy/reg-preflight.sh" "$digest" --activate "$release"
 fi
 # Dependency changes require a separately prepared virtual environment.
 cmp requirements.txt "$release/requirements.txt"
 "$python" -m pip check
+"$python" - <<'PYTHON'
+from importlib.metadata import version
+from pathlib import Path
+for line in Path("requirements.txt").read_text().splitlines():
+    name, required = line.split("==")
+    if version(name) != required:
+        raise SystemExit(f"Prepare a matching virtual environment: {name}=={required}")
+PYTHON
 "$python" -m compileall -q "$release/app" "$release/migrations"
+probe() {
+  curl --fail --silent --show-error --max-time 10 https://castream.online/ready |
+    "$python" -c 'import sys,json; d=json.load(sys.stdin); sys.exit(d.get("status")!="ok" or d.get("generation")!=sys.argv[1])' "$1"
+}
+generation=$(cat tmp/web-generation)
+[[ -n $generation && $generation != maintenance ]]
+if [[ $mode == deploy ]]; then probe "$generation"; fi
+exec 8>tmp/web.lock
+flock -w 90 8
 backup=$(mktemp -d "$root/backups/release-XXXXXXXX")
 echo "Backup: $backup"
 tar --exclude=app/static/uploads --exclude=__pycache__ -czf "$backup/code.tar.gz" app migrations run.py requirements.txt
@@ -44,7 +65,7 @@ with sqlite3.connect(path.as_uri()+"?mode=ro", uri=True) as src, sqlite3.connect
         raise SystemExit("Invalid backup")
 PY
 if [[ $mode == rollback ]]; then
-  "$python" - "backups/$snapshot/app.db" "$backup/app.db" <<'PY'
+  "$python" - "backups/$snapshot/trial.db" "$backup/app.db" <<'PY'
 import sqlite3, sys
 from pathlib import Path
 
@@ -62,33 +83,64 @@ else
     cd "$release"
     FLASK_ENV=development DATABASE_URL="sqlite:///$backup/trial.db" "$python" -m flask --app run db upgrade
   )
+  mkdir "$backup/fallback"
+  tar -xzf "$backup/code.tar.gz" -C "$backup/fallback"
+  "$python" "$release/deploy/prepare-rollback.py" "$backup/app.db" "$backup/trial.db" "$release" "$backup/fallback"
+  (
+    cd "$backup/fallback"
+    FLASK_ENV=development DATABASE_URL="sqlite:///$backup/trial.db" "$python" -c 'from run import app; assert app.test_client().get("/ready").status_code == 200'
+    tar --exclude=__pycache__ -czf "$backup/fallback.tar.gz" app migrations run.py requirements.txt
+  )
 fi
 sync_code() {
-  rsync -ac --delete --exclude=/static/uploads/ --exclude=__pycache__/ "$1/app/" app/
-  rsync -ac --delete --exclude=__pycache__/ "$1/migrations/" migrations/
+  rsync -ac --delete --exclude=/static/uploads/ --exclude=__pycache__/ "$1/app/" app/ || return 1
+  rsync -ac --delete --exclude=__pycache__/ "$1/migrations/" migrations/ || return 1
   cp "$1/run.py" run.py
 }
 restart() {
   touch tmp/restart.txt "$site/tmp/restart.txt" "$site/public/tmp/restart.txt"
 }
+set_generation() {
+  printf '%s\n' "$1" > tmp/web-generation.next || return 1
+  mv tmp/web-generation.next tmp/web-generation
+}
+activate() {
+  local id="${backup##*/}-$1"
+  set_generation "$id" || return 1
+  restart || return 1
+  for attempt in {1..10}; do
+    sleep 2
+    if probe "$id"; then return 0; fi
+  done
+  return 1
+}
 rollback() {
   trap - ERR
   echo "Release failed. Restoring code. Database retained for review: $backup" >&2
-  tar -xzf "$backup/code.tar.gz" -C "$backup"
-  sync_code "$backup"
-  restart
+  set_generation maintenance
+  schema_id instance/app.db > "$backup/current-schema"
+  if [[ $mode == deploy ]] && cmp -s "$backup/target-schema" "$backup/current-schema"; then
+    sync_code "$backup/fallback"
+  else
+    tar -xzf "$backup/code.tar.gz" -C "$backup"
+    sync_code "$backup"
+  fi
+  activate recovery || { set_generation maintenance; exit 1; }
+  unlink tmp/web.closed
   exit 1
 }
+schema_id() {
+  "$python" -c 'import sqlite3,sys; print(sqlite3.connect("file:"+sys.argv[1]+"?mode=ro",uri=True).execute("SELECT version_num FROM alembic_version").fetchall())' "$1"
+}
+if [[ $mode == deploy ]]; then schema_id "$backup/trial.db" > "$backup/target-schema"; fi
 trap rollback ERR
-set -E
+touch tmp/web.closed
+set_generation maintenance
 sync_code "$release"
 if [[ $mode == deploy ]]; then
   "$python" -m flask --app run db upgrade
 fi
-restart
-sleep 3
-curl --fail --silent --show-error --retry 3 --max-time 20 https://castream.online/health |
-  "$python" -c 'import sys,json; sys.exit(json.load(sys.stdin).get("status")!="ok")'
+activate active
 if [[ $mode == deploy ]]; then
   printf '%s %s\n' "$deployment" "${backup##*/}" > "$backup/state"
 else
@@ -96,3 +148,4 @@ else
 fi
 mv "$backup/state" "$state"
 trap - ERR
+unlink tmp/web.closed

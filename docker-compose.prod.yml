@@ -26,6 +26,7 @@ services:
       ENABLE_BACKGROUND_WORKER: "False"
     volumes:
       - uploads_data:/app/app/static/uploads
+      - worker_state:/app/instance
     depends_on:
       db:
         condition: service_healthy
@@ -37,6 +38,8 @@ services:
       context: .
       dockerfile: Dockerfile
     command: ["flask", "twitch-worker"]
+    volumes:
+      - worker_state:/app/instance
     restart: unless-stopped
     env_file:
       - .env.production
@@ -44,7 +47,11 @@ services:
       FLASK_ENV: production
       ENABLE_BACKGROUND_WORKER: "False"
     healthcheck:
-      disable: true
+      test: ["CMD", "flask", "worker-health"]
+      interval: 60s
+      timeout: 10s
+      start_period: 120s
+      retries: 3
     depends_on:
       db:
         condition: service_healthy
@@ -76,6 +83,7 @@ services:
 
 volumes:
   postgres_data:
+  worker_state:
   uploads_data:
   certbot_www:
   certbot_conf:

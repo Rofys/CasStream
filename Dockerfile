@@ -13,7 +13,8 @@ RUN apt-get update \
 
 COPY requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir --upgrade pip \
-    && pip install --no-cache-dir -r /app/requirements.txt
+    && pip install --no-cache-dir -r /app/requirements.txt \
+    && pip check && gunicorn --version
 
 COPY . /app
 
@@ -27,6 +28,6 @@ USER casstream
 EXPOSE 8000
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-    CMD curl -fsS http://127.0.0.1:8000/health || exit 1
+    CMD curl -fsS http://127.0.0.1:8000/ready || exit 1
 
 CMD ["gunicorn", "-c", "gunicorn.conf.py", "app:create_app('production')"]

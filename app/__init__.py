@@ -1,5 +1,10 @@
 import logging
 import os
+from pathlib import Path
+
+# Capture before importing application modules, including on a slow Passenger start.
+_generation = Path(__file__).resolve().parent.parent / "tmp" / "web-generation"
+_web_version = _generation.read_text().strip() if _generation.exists() else None
 
 from dotenv import load_dotenv
 from flask import Flask, g, jsonify, render_template, request
@@ -223,6 +228,9 @@ def create_app(config_name=None, config_overrides=None):
     from app.services.auth_service import get_current_user
     from app.utils.csrf import init_csrf
 
+    from app.operations import install_operations
+
+    install_operations(app, _web_version)
     init_csrf(app)
     _register_security_headers(app)
     _register_error_handlers(app)
