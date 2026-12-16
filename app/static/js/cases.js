@@ -74,12 +74,16 @@ document.addEventListener("DOMContentLoaded", function () {
   const errorEl = document.getElementById("roulette-error");
   let requesting = false;
   let finishSpin = null;
+  let activePrice;
+  let balance = Number(balanceEl.textContent);
   let balanceVersion = 0;
   let refreshPending = false;
 
   function displayBalance(value) {
     if (!Number.isFinite(value)) return;
+    balance = value;
     balanceEl.textContent = value;
+    updateButtons();
     resultBalance.textContent = value + " " + window.CASES_CONFIG.currency;
     window.CasSyncSwitcherBalance?.(value);
   }
@@ -143,11 +147,27 @@ document.addEventListener("DOMContentLoaded", function () {
     return Boolean(fastToggle && fastToggle.checked);
   }
 
-  function setButtonsDisabled(disabled) {
-    document.querySelectorAll(".open-case-btn").forEach(function (b) {
-      b.disabled = disabled;
-    });
-    if (againBtn) againBtn.disabled = disabled;
+  function updateButtons() {
+    function update(button, price) {
+      const missing = price - balance;
+      button.disabled = requesting || isSpinning || missing > 0;
+      if (!button.hasAttribute("aria-busy")) {
+        button.textContent = (missing > 0 ? "Не хватает " + missing : "Открыть за " + price)
+          + " " + window.CASES_CONFIG.currency;
+      }
+    }
+    document.querySelectorAll(".open-case-btn").forEach(btn => update(btn, Number(btn.dataset.price)));
+    if (againBtn && activeCaseId) update(againBtn, activePrice);
+  }
+
+  updateButtons();
+  // A Twitch top-up can arrive while this tab stays in the foreground.
+  if (document.querySelector(".open-case-btn")) {
+    setInterval(() => {
+      if (!document.hidden && !requesting && !isSpinning && document.querySelector(".open-case-btn:disabled")) {
+        refreshBalance();
+      }
+    }, 30000);
   }
 
   function closeModal() {
@@ -224,9 +244,7 @@ document.addEventListener("DOMContentLoaded", function () {
     viewport.style.display = "none";
     displayBalance(newBalance);
     if (refreshPending) refreshBalance();
-    againBtn.textContent = "Открыть за " + activePrice + " " + window.CASES_CONFIG.currency;
     if (closeBtn) closeBtn.disabled = false;
-    setButtonsDisabled(false);
 
     const rarity = wonItem.rarity || "common";
     if (statusLabelEl) statusLabelEl.textContent = "Награда получена!";
@@ -374,21 +392,18 @@ document.addEventListener("DOMContentLoaded", function () {
     spin(started);
   }
 
-  let activePrice;
   async function triggerOpenCase(caseId, caseTitle, price) {
-    if (isSpinning || requesting || !caseId) return;
+    if (isSpinning || requesting || !caseId || price > balance) return;
     requesting = true;
     balanceVersion++;
     errorEl.textContent = "";
     const source = backdrop.open ? againBtn : document.getElementById("case-card-" + caseId).querySelector(".open-case-btn");
-    const previousLabel = source.textContent;
-    let completed = false;
     source.textContent = "Открываем…";
     source.setAttribute("aria-busy", "true");
     activePrice = price;
     activeCaseId = caseId;
     activeCaseTitle = caseTitle || "Открытие кейса";
-    setButtonsDisabled(true);
+    updateButtons();
     if (window.CasSound) window.CasSound.playClick();
 
     try {
@@ -396,7 +411,6 @@ document.addEventListener("DOMContentLoaded", function () {
         window.CASES_CONFIG.openUrlBase + caseId + "/open", { expected_price: price }
       );
       if (!res.ok) {
-        setButtonsDisabled(false);
         const errMsg = data.error || "Не удалось открыть кейс";
         const isFunds = /недостаточно|средств/i.test(errMsg);
         displayBalance(data.balance);
@@ -414,13 +428,10 @@ document.addEventListener("DOMContentLoaded", function () {
         }
         return;
       }
-      completed = true;
-      source.textContent = previousLabel;
       const pool = collectCasePool(caseId);
       const item = data.item || { title: "Предмет", rarity: "common", item_type: "prize" };
       runRoulette(activeCaseTitle, pool, item, data.balance, isFastOpen());
     } catch (e) {
-      setButtonsDisabled(false);
       const message = "Не удалось получить результат. Проверьте баланс и инвентарь.";
       if (backdrop.open) errorEl.textContent = message;
       else if (window.CasToast) window.CasToast.show("error", message);
@@ -428,7 +439,7 @@ document.addEventListener("DOMContentLoaded", function () {
       requesting = false;
       if (refreshPending && !isSpinning) refreshBalance();
       source.removeAttribute("aria-busy");
-      if (!completed) source.textContent = previousLabel;
+      updateButtons();
     }
   }
 

@@ -100,8 +100,9 @@
 
           <div style="margin-top:auto; padding-top:8px;">
             {% if user %}
-              <button type="button" class="btn btn-primary btn-full open-case-btn" data-price="{{ case.price }}" data-case-id="{{ case.id }}" data-case-title="{{ case.title }}">
-                Открыть за {{ case.price }} {{ currency.symbol if currency else '' }}
+              {% set missing = case.price - (wallet.balance if wallet else 0) %}
+              <button type="button" class="btn btn-primary btn-full open-case-btn" data-price="{{ case.price }}" data-case-id="{{ case.id }}" data-case-title="{{ case.title }}"{% if missing > 0 %} disabled{% endif %}>
+                {% if missing > 0 %}Не хватает {{ missing }}{% else %}Открыть за {{ case.price }}{% endif %} {{ currency.symbol if currency else '' }}
               </button>
             {% else %}
               <a class="btn btn-secondary btn-full" href="{{ url_for('auth.login') }}">Войдите, чтобы открыть</a>
@@ -168,5 +169,5 @@
       slug: "{{ streamer.slug }}"
     };
   </script>
-  <script src="{{ url_for('static', filename='js/cases.js') }}?v=2"></script>
+  <script src="{{ url_for('static', filename='js/cases.js') }}?v=3"></script>
 {% endblock %}

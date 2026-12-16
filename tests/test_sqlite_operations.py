@@ -213,3 +213,36 @@ def test_parallel_blackjack_hits(app, channel, monkeypatch, same_key):
     state = bj.get_active_session(uid, sid)
     assert state["player_hand"] == ["3", "4", "3"]
     assert all(result is None or result == state for result in results)
+
+
+def test_case_buttons_reflect_each_price_and_exact_balance(client, channel):
+    uid, sid, _ = channel
+    streamer = db.session.get(Streamer, sid)
+    create_case(streamer, "Exact", 100, is_active=True)
+    expensive = create_case(streamer, "Expensive", 150, is_active=True)
+    client.get("/auth/dev/viewer")
+    html = client.get("/s/teststream/cases").get_data(as_text=True)
+    assert 'data-case-title="Expensive" disabled' in html
+    assert "Не хватает 50" in html
+    assert "Открыть за 70" in html and "Открыть за 100" in html
+    assert html.count('data-case-title="Exact" disabled') == 0
+    change_balance(uid, sid, 50, "manual_adjust")
+    html = client.get("/s/teststream/cases").get_data(as_text=True)
+    assert 'data-case-title="Expensive" disabled' not in html
+    assert f"Открыть за {expensive.price}" in html
+
+
+def test_wallet_history_uses_moscow_time_across_midnight(client, channel):
+    from datetime import datetime, timezone
+    from app.utils.time import moscow_time
+
+    stamp = datetime(2026, 12, 31, 22, 45, tzinfo=timezone.utc)
+    assert moscow_time(stamp.replace(tzinfo=None)) == "01.01 01:45 МСК"
+    assert moscow_time(stamp, "%d.%m.%Y") == "01.01.2027"
+    tx = Transaction.query.one()
+    tx.created_at = stamp
+    db.session.commit()
+    client.get("/auth/dev/viewer")
+    html = client.get("/cabinet?tab=viewer").get_data(as_text=True)
+    assert "01.01 01:45 МСК" in html
+    assert "31.12 22:45" not in html

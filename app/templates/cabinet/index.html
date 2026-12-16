@@ -163,7 +163,7 @@
                               {% if tx.amount > 0 %}+{% endif %}{{ tx.amount }}
                             </td>
                             <td class="tabular">{{ tx.balance_after }}</td>
-                            <td class="muted tabular">{{ tx.created_at.strftime('%d.%m %H:%M') if tx.created_at else '' }}</td>
+                            <td class="muted tabular">{{ tx.created_at|moscow_time }}</td>
                           </tr>
                         {% endfor %}
                       </tbody>
@@ -298,7 +298,7 @@
                     <span>{{ inv_st.user.display_name or inv_st.user.username }} (@{{ inv_st.slug }})</span>
                   </a>
                   {% if inv.created_at %}
-                    <span class="muted tabular">{{ inv.created_at.strftime('%d.%m.%Y') }}</span>
+                    <span class="muted tabular">{{ inv.created_at|moscow_time('%d.%m.%Y') }}</span>
                   {% endif %}
                 </div>
               {% endif %}
@@ -435,7 +435,7 @@
                         <div>{{ req.processor_comment or "—" }}</div>
                         <div class="muted tabular" style="font-size:0.76rem;">
                           {% if proc_u %}@{{ proc_u.username }} • {% endif %}
-                          {{ req.processed_at.strftime('%d.%m %H:%M') if req.processed_at else '' }}
+                          {{ req.processed_at|moscow_time }}
                         </div>
                       </td>
                     </tr>
@@ -1062,7 +1062,7 @@
             <tbody data-expandable-list data-initial="5" data-step="10">
               {% for log in audit_entries %}
                 <tr>
-                  <td class="muted tabular">{{ log.created_at.strftime('%d.%m %H:%M') if log.created_at else '' }}</td>
+                  <td class="muted tabular">{{ log.created_at|moscow_time }}</td>
                   <td><span class="badge {{ log.badge_class }}">{{ log.label }}</span></td>
                   <td class="muted">{{ log.actor_label }}</td>
                   <td>
@@ -1136,7 +1136,7 @@
                       <div>{{ req.processor_comment or "—" }}</div>
                       <div class="muted tabular" style="font-size:0.76rem;">
                         {% if proc_u %}@{{ proc_u.username }} • {% endif %}
-                        {{ req.processed_at.strftime('%d.%m %H:%M') if req.processed_at else '' }}
+                        {{ req.processed_at|moscow_time }}
                       </div>
                     </td>
                   </tr>
@@ -1189,7 +1189,7 @@
                     {{ "активен" if invite.is_active else "неактивен" }}
                   </span>
                 </td>
-                <td class="muted tabular">{{ invite.expires_at.strftime('%d.%m.%Y') if invite.expires_at else "—" }}</td>
+                <td class="muted tabular">{{ invite.expires_at|moscow_time('%d.%m.%Y') if invite.expires_at else "—" }}</td>
               </tr>
             {% endfor %}
           </tbody>
@@ -1235,7 +1235,7 @@
                   <span class="badge {% if u.is_banned %}badge-danger{% else %}badge-success{% endif %}">
                     {{ "забанен" if u.is_banned else "активен" }}
                   </span>
-                  <div class="muted tabular" style="font-size:0.75rem; margin-top:3px;">{{ u.created_at.strftime('%d.%m.%Y') if u.created_at else '' }}</div>
+                  <div class="muted tabular" style="font-size:0.75rem; margin-top:3px;">{{ u.created_at|moscow_time('%d.%m.%Y') if u.created_at else '' }}</div>
                 </td>
                 <td>
                   <form method="post" data-review="access" data-recipient="@{{ u.username }}" action="{{ url_for('cabinet.toggle_ban_route', user_id=u.id) }}" style="display:inline">
@@ -1324,7 +1324,7 @@
             <tbody>
               {% for log in admin_audit_entries %}
                 <tr>
-                  <td class="muted tabular">{{ log.created_at.strftime('%d.%m %H:%M') if log.created_at else '' }}</td>
+                  <td class="muted tabular">{{ log.created_at|moscow_time }}</td>
                   <td><span class="badge {{ log.badge_class }}">{{ log.label }}</span></td>
                   <td class="muted">
                     <div>{{ log.actor_label }}</div>

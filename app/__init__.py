@@ -229,7 +229,9 @@ def create_app(config_name=None, config_overrides=None):
     from app.utils.csrf import init_csrf
 
     from app.operations import install_operations
+    from app.utils.time import moscow_time
 
+    app.add_template_filter(moscow_time)
     install_operations(app, _web_version)
     init_csrf(app)
     _register_security_headers(app)
