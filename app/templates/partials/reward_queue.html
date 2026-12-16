@@ -16,7 +16,7 @@
                 <span class="badge rarity-pill-{{ rarity }}">{{ rarity_labels.get(rarity, rarity) }}</span>
               </div>
             </div>
-            <small>№ {{ req.id }}{% if req.created_at %} · {{ req.created_at.strftime('%d.%m.%Y %H:%M') }}{% endif %}</small>
+            <small>№ {{ req.id }}{% if req.created_at %} · {{ req.created_at|moscow_time('%d.%m.%Y %H:%M МСК') }}{% endif %}</small>
           </td>
           <td>{% if viewer %}<strong>{{ viewer.display_name or viewer.username }}</strong>{% endif %}<div class="muted">{{ recipient }}</div></td>
           <td>{{ req.user_comment or "—" }}</td>

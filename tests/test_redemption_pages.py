@@ -1,4 +1,5 @@
 import time
+from datetime import datetime, timezone
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -27,6 +28,7 @@ def test_channel_redemption_pages(client, tab):
         return req
 
     oldest = add(channel, "Приз_100%", "pending")
+    oldest.created_at = datetime(2024, 12, 31, 22, 39, tzinfo=timezone.utc)
     add(channel, "Приз_архив", "rejected")
     for i in range(100):
         add(channel, f"Queue-{i}", "pending")
@@ -48,6 +50,7 @@ def test_channel_redemption_pages(client, tab):
     assert "Приз_100%" not in first and "Приз_архив" not in first
     second = page(queue_page=2, archive_page=10**30)
     assert "Приз_100%" in second and "Приз_архив" in second
+    assert f"№ {oldest.id} · 01.01.2025 01:39 МСК" in second
     assert "Queue-99" not in second and "Archive-29" not in second
     assert "queue_page=1&amp;archive_page=2" in second
     assert "queue_page=2&amp;archive_page=1" in second
