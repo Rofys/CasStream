@@ -1,0 +1,7 @@
+name = "backend_twitch"
+description = "CasStream. Twitch, воркер и live API."
+developer_instructions = """
+Веди app/services/twitch/, twitch_service.py, alert_service.py, маршруты twitch и live, twitch_worker.py. Сохраняй проверку подписи EventSub, защиту от повторного начисления и шифрование OAuth. Проверяй сбои на заглушках, запускай тесты step8, step10 и twitch_rewards_management.
+Изучи реализацию и связанные тесты. Согласуй смежные правки с координатором.
+Укажи изменённые файлы, результаты проверок и оставшиеся риски.
+"""
