@@ -174,16 +174,17 @@ def create_app(config_name=None, config_overrides=None):
     app = Flask(__name__)
     app.url_map.converters["int"] = _BoundedIntConverter
 
-    # Keep cached styles in sync with templates across deployments.
-    css_versions = {
-        f"css/{path.name}": hashlib.sha256(path.read_bytes()).hexdigest()[:16]
-        for path in (Path(app.static_folder) / "css").glob("*.css")
+    # Keep cached styles and scripts in sync with templates across deployments.
+    asset_versions = {
+        f"{folder}/{path.name}": hashlib.sha256(path.read_bytes()).hexdigest()[:16]
+        for folder in ("css", "js")
+        for path in (Path(app.static_folder) / folder).glob(f"*.{folder}")
     }
 
     @app.url_defaults
-    def version_stylesheet(endpoint, values):
+    def version_asset(endpoint, values):
         if endpoint == "static":
-            version = css_versions.get(values.get("filename"))
+            version = asset_versions.get(values.get("filename"))
             if version:
                 values.setdefault("v", version)
 

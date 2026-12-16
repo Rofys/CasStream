@@ -161,6 +161,9 @@ document.addEventListener("DOMContentLoaded", function () {
   function startColumnSpin(colIdx) {
     if (reduced.matches) return;
     const reel = reelCols[colIdx];
+    // Skip the overlay if cached or overridden styles cannot clip it.
+    const style = getComputedStyle(reel.colEl);
+    if (style.position !== "absolute" || style.overflowY !== "hidden") return;
     reel.stripEl.style.animation = "";
     const baseItems = [];
     for (let i = 0; i < 6; i++) {
@@ -183,7 +186,8 @@ document.addEventListener("DOMContentLoaded", function () {
 
   function stopColumnWithSymbols(colIdx, colSymbols) {
     const reel = reelCols[colIdx];
-    if (reel) reel.colEl.classList.remove("is-active");
+    reel.colEl.classList.remove("is-active");
+    reel.stripEl.textContent = "";
     const cells = gridEl.querySelectorAll(".slot-cell");
     for (let row = 0; row < 3; row++) {
       const cell = cells[row * 3 + colIdx];
@@ -196,7 +200,7 @@ document.addEventListener("DOMContentLoaded", function () {
     }
   }
 
-  async function settleColumn(index, symbols, turbo) {
+  async function animateColumn(index, symbols, turbo) {
     const { stripEl, colEl } = reelCols[index];
     if (!reduced.matches && colEl.classList.contains("is-active") && stripEl.animate) {
       // Preserve the phase of the moving strip when inserting the confirmed symbols.
@@ -213,6 +217,14 @@ document.addEventListener("DOMContentLoaded", function () {
       // Background tabs can suspend the animation timeline.
       await Promise.race([animation.finished.catch(() => {}), sleep(turbo ? 200 : 550)]);
       animation.cancel();
+    }
+  }
+
+  async function settleColumn(index, symbols, turbo) {
+    try {
+      await animateColumn(index, symbols, turbo);
+    } catch (error) {
+      console.warn("Slot animation skipped", error);
     }
     stopColumnWithSymbols(index, symbols);
     if (window.CasSound) window.CasSound.playReelStop(index);
@@ -337,6 +349,7 @@ document.addEventListener("DOMContentLoaded", function () {
       if (window.CasSound) window.CasSound.playSpinTick();
     }, 110);
 
+    let confirmed = false;
     try {
       const { res, data } = await window.postGameOperation(
         window.SLOTS_CONFIG.spinUrl, { bet }
@@ -361,6 +374,17 @@ document.addEventListener("DOMContentLoaded", function () {
         }
         return;
       }
+
+      confirmed = true;
+      if (balanceEl) balanceEl.textContent = data.balance;
+      if (window.CasSyncSwitcherBalance) window.CasSyncSwitcherBalance(data.balance);
+
+      sessionStats.spins += 1;
+      sessionStats.net += (Number(data.total_win) || 0) - bet;
+      try {
+        sessionStorage.setItem(STATS_KEY, JSON.stringify(sessionStats));
+      } catch (e) {}
+      renderSessionStats();
 
       await Promise.all([0, 1, 2].map(async col => {
         if (!reduced.matches) await sleep(turbo ? 55 + col * 65 : 330 + col * 320);
@@ -429,24 +453,22 @@ document.addEventListener("DOMContentLoaded", function () {
         if (window.CasSound) window.CasSound.playLose();
       }
 
-      if (balanceEl) balanceEl.textContent = data.balance;
-      if (window.CasSyncSwitcherBalance) window.CasSyncSwitcherBalance(data.balance);
-
-      sessionStats.spins += 1;
-      sessionStats.net += (Number(data.total_win) || 0) - bet;
-      try {
-        sessionStorage.setItem(STATS_KEY, JSON.stringify(sessionStats));
-      } catch (e) {}
-      renderSessionStats();
     } catch (e) {
-      clearInterval(tickTimer);
-      for (let col = 0; col < 3; col++) {
-        stopColumnWithSymbols(col, ["?", "?", "?"]);
+      console.error("Slot spin failed", e);
+      if (!confirmed) {
+        for (let col = 0; col < 3; col++) stopColumnWithSymbols(col, ["?", "?", "?"]);
       }
-      resultEl.textContent = "Ошибка сети";
-      if (window.CasToast) window.CasToast.show("error", "Ошибка сети при обращении к серверу");
+      resultEl.textContent = confirmed
+        ? "Спин завершён. Не удалось показать результат."
+        : "Нет подтверждения спина. Проверьте баланс перед новой ставкой.";
+      if (window.CasToast) window.CasToast.show("error", resultEl.textContent);
     } finally {
       clearInterval(tickTimer);
+      reelCols.forEach(({ colEl, stripEl }) => {
+        colEl.classList.remove("is-active");
+        stripEl.textContent = "";
+      });
+      cells.forEach(cell => cell.classList.remove("is-col-hidden"));
       controls.forEach(el => el.disabled = false);
       spinBtn.textContent = "Крутить";
       spinBtn.disabled = false;
