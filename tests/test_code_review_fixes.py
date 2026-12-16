@@ -170,8 +170,8 @@ def test_case_refund_uses_price_snapshot_even_after_price_change_or_deletion(app
         assert db.session.get(RedemptionRequest, req3.id).refunded is False
 
 
-def test_logout_requires_post_and_csrf_and_login_clears_session():
-    app = create_app("testing", config_overrides={"CSRF_ENABLED": True})
+def test_logout_requires_post_and_csrf_and_login_clears_session(database_url):
+    app = create_app("testing", config_overrides={"CSRF_ENABLED": True, "SQLALCHEMY_DATABASE_URI": database_url})
     with app.app_context():
         db.create_all()
         app.test_cli_runner().invoke(args=["seed"])
@@ -325,9 +325,8 @@ def test_streamer_appearance_preserves_old_file_on_commit_failure(app, tmp_path)
                 os.remove(old_path)
 
 
-def test_alembic_schema_matches_models_and_upgrades_populated_sqlite(tmp_path):
-    db_file = tmp_path / "parity.db"
-    app = create_app("testing", config_overrides={"SQLALCHEMY_DATABASE_URI": f"sqlite:///{db_file}"})
+def test_alembic_schema_matches_models_and_upgrades_populated_database(database_url):
+    app = create_app("testing", config_overrides={"SQLALCHEMY_DATABASE_URI": database_url})
     with app.app_context():
         # First upgrade up to previous revision, insert linked inventory + redemption rows,
         # then upgrade to head to prove batch_alter_table works with populated FK tables.
@@ -335,7 +334,7 @@ def test_alembic_schema_matches_models_and_upgrades_populated_sqlite(tmp_path):
         db.session.execute(
             db.text(
                 "INSERT INTO users (username, display_name, global_role, is_banned, created_at) "
-                "VALUES ('mig_u', 'MigU', 'user', 0, CURRENT_TIMESTAMP)"
+                "VALUES ('mig_u', 'MigU', 'user', FALSE, CURRENT_TIMESTAMP)"
             )
         )
         user_id = db.session.execute(db.text("SELECT id FROM users LIMIT 1")).scalar_one()
@@ -359,7 +358,7 @@ def test_alembic_schema_matches_models_and_upgrades_populated_sqlite(tmp_path):
         db.session.execute(
             db.text(
                 "INSERT INTO redemption_requests (inventory_id, streamer_id, user_id, status, refunded, created_at) "
-                "VALUES (:inv, :s, :u, 'pending', 0, CURRENT_TIMESTAMP)"
+                "VALUES (:inv, :s, :u, 'pending', FALSE, CURRENT_TIMESTAMP)"
             ),
             {"inv": inv_id, "s": st.id, "u": user_id},
         )
@@ -394,7 +393,7 @@ def test_local_admin_not_shadowed_by_twitch_user_with_same_username(app):
         assert authed.id == admin_user.id
 
 
-def test_db_admin_rate_limit_persists_across_workers_and_cleans_up(tmp_path):
+def test_db_admin_rate_limit_persists_across_workers_and_cleans_up(database_url):
     from datetime import datetime, timedelta, timezone
     from app.models import AdminLoginAttempt
     from app.services.auth_service import (
@@ -403,8 +402,7 @@ def test_db_admin_rate_limit_persists_across_workers_and_cleans_up(tmp_path):
         record_admin_login_failure,
     )
 
-    db_file = tmp_path / "ratelimit.db"
-    db_url = f"sqlite:///{db_file}"
+    db_url = database_url
     app1 = create_app("testing", config_overrides={"SQLALCHEMY_DATABASE_URI": db_url})
     app2 = create_app("testing", config_overrides={"SQLALCHEMY_DATABASE_URI": db_url})
 

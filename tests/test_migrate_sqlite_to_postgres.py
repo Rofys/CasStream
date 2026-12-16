@@ -43,11 +43,10 @@ def _create_empty_schema(db_url: str):
         engine.dispose()
 
 
-def test_migrate_sqlite_to_target_db_full_roundtrip(tmp_path):
+def test_migrate_sqlite_to_target_db_full_roundtrip(tmp_path, database_url):
     src_path = tmp_path / "source.db"
-    dst_path = tmp_path / "target.db"
     src_url = f"sqlite:///{src_path}"
-    dst_url = f"sqlite:///{dst_path}"
+    dst_url = database_url
 
     # Populate source SQLite database with rich relational data (JSON, booleans, datetimes, tokens)
     src_app = create_app("testing", {"SQLALCHEMY_DATABASE_URI": src_url})

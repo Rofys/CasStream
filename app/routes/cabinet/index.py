@@ -133,9 +133,9 @@ def _load_inventory_context(user) -> dict:
     inv_streamer_choices = (
         db.session.query(Streamer)
         .options(joinedload(Streamer.user))
-        .join(UserInventory, UserInventory.streamer_id == Streamer.id)
-        .filter(UserInventory.user_id == user.id)
-        .distinct()
+        .filter(Streamer.id.in_(
+            db.session.query(UserInventory.streamer_id).filter(UserInventory.user_id == user.id)
+        ))
         .order_by(Streamer.slug.asc())
         .all()
     )
@@ -278,7 +278,15 @@ def _load_channel_redemptions(streamer_id: int, prefix="") -> dict:
     if term:
         query = query.join(User, RedemptionRequest.user_id == User.id).join(RedemptionRequest.inventory_item)
         sqlite = db.engine.dialect.name == "sqlite"
-        normalize = func.casefold if sqlite else func.lower
+        def normalize(column):
+            if sqlite:
+                return func.casefold(column)
+            if db.engine.dialect.name == "postgresql":
+                # PostgreSQL's C locale only folds ASCII. Map Russian letters explicitly.
+                upper = "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ"
+                column = func.translate(column, upper, upper.lower())
+            return func.lower(column)
+
         needle = term.casefold() if sqlite else term.lower()
         query = query.filter(or_(
             normalize(User.username).contains(needle.removeprefix("@") or needle, autoescape=True),

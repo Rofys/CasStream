@@ -170,8 +170,8 @@ def test_crypto_key_rotation_support(app):
             decrypt_token(ct_new, key_material="old-secret-key-1111")
 
 
-def test_csrf_exact_path_exemption_and_twitch_connect_requires_post():
-    app = create_app("testing", config_overrides={"CSRF_ENABLED": True})
+def test_csrf_exact_path_exemption_and_twitch_connect_requires_post(database_url):
+    app = create_app("testing", config_overrides={"CSRF_ENABLED": True, "SQLALCHEMY_DATABASE_URI": database_url})
     with app.app_context():
         db.create_all()
         app.test_cli_runner().invoke(args=["seed"])
