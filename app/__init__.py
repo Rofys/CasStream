@@ -1,5 +1,7 @@
+import hashlib
 import logging
 import os
+from pathlib import Path
 
 from dotenv import load_dotenv
 from flask import Flask, g, jsonify, render_template, request
@@ -171,6 +173,19 @@ def _register_security_headers(app):
 def create_app(config_name=None, config_overrides=None):
     app = Flask(__name__)
     app.url_map.converters["int"] = _BoundedIntConverter
+
+    # Keep cached styles in sync with templates across deployments.
+    css_versions = {
+        f"css/{path.name}": hashlib.sha256(path.read_bytes()).hexdigest()[:16]
+        for path in (Path(app.static_folder) / "css").glob("*.css")
+    }
+
+    @app.url_defaults
+    def version_stylesheet(endpoint, values):
+        if endpoint == "static":
+            version = css_versions.get(values.get("filename"))
+            if version:
+                values.setdefault("v", version)
 
     if config_name is None:
         config_name = os.environ.get("FLASK_ENV", "development").lower()

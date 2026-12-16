@@ -1,3 +1,5 @@
+import hashlib
+
 import pytest
 
 from app import db
@@ -89,6 +91,16 @@ def test_insufficient_funds(client, app):
         tx_count_after = len(get_wallet_transactions(get_or_create_wallet(viewer.id, s.id).id))
         assert wallet_after == wallet_before
         assert tx_count_after == tx_count_before
+
+
+def test_catalog_versions_stylesheets_by_content(client):
+    html = client.get("/").get_data(as_text=True)
+    for name in ("style", "community", "finish"):
+        path = f"/static/css/{name}.css"
+        response = client.get(path)
+        assert response.status_code == 200
+        version = hashlib.sha256(response.data).hexdigest()[:16]
+        assert f'{path}?v={version}"' in html
 
 
 def test_catalog_order_search_inactive(client, app):
