@@ -333,10 +333,40 @@ def test_blackjack_double_wallet_history(client, app, monkeypatch):
                         lambda decks: ["9", "8", "10", "9", "10"])
     base = f"/api/s/{slug}/games/blackjack"
     hand = client.post(base + "/start", json={"bet": 10}).get_json()
-    result = client.post(base + "/double", json={"session_id": hand["session_id"]}).get_json()
+    move = dict(session_id=hand["session_id"], version=hand["version"], request_id="double")
+    result = client.post(base + "/double", json=move).get_json()
+    assert client.post(base + "/double", json=move).json == result
     assert result["balance"] == hand["balance"] - 10
     debits = Transaction.query.filter(Transaction.amount < 0).order_by(Transaction.id).all()
     assert [(tx.tx_type, tx.amount) for tx in debits] == [("bj_bet", -10), ("bj_double", -10)]
     history = client.get("/cabinet?tab=viewer").get_data(as_text=True)
     assert history.count("Ставка (Блэкджек)") == 1
     assert history.count("Удвоение ставки (Блэкджек)") == 1
+
+
+def test_blackjack_receipts_and_stale_moves(app, client, monkeypatch):
+    from app.models import Transaction
+
+    slug = _setup_game_env(app)
+    client.get("/auth/dev/viewer")
+    monkeypatch.setattr("app.services.blackjack_service._new_deck",
+                        lambda decks: ["9", "4", "3", "8", "10", "4", "3"])
+    base = f"/api/s/{slug}/games/blackjack/"
+    start = {"bet": 10, "request_id": "deal"}
+    hand = client.post(base + "start", json=start).json
+    assert client.post(base + "start", json=start).json == hand
+    assert client.post(base + "start", json=dict(start, bet=15)).status_code == 409
+    move = dict(session_id=hand["session_id"], version=hand["version"], request_id="move1")
+    first = client.post(base + "hit", json=move).json
+    assert first["player_hand"] == ["3", "4", "3"]
+    assert client.post(base + "hit", json=move).json == first
+    for action in ("hit", "stand", "double"):
+        stale = client.post(base + action, json=dict(move, request_id="other_tab"))
+        assert stale.status_code == 409 and stale.json["state"] == first
+    assert client.post(base + "hit", json={"session_id": hand["session_id"]}).status_code == 409
+    assert client.get(base + "state").json == first
+    finish = dict(move, version=first["version"], request_id="finish")
+    final = client.post(base + "stand", json=finish).json
+    assert final["status"] == "lost"
+    assert client.post(base + "stand", json=finish).json == final
+    assert Transaction.query.filter_by(tx_type="bj_bet").count() == 1

@@ -3,6 +3,7 @@ import secrets
 import string
 from datetime import timedelta, timezone
 
+from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
 
 from app import db
@@ -17,6 +18,7 @@ from app.models import (
     InviteRedemption,
     AuditLog,
 )
+from app.services.operation_service import begin_sqlite_write
 from app.utils.time import utcnow as _utcnow
 from app.utils.validation import INT32_MAX, parse_strict_int
 
@@ -104,6 +106,7 @@ def create_invite(admin_user, target_twitch_login=None, max_uses=1, expires_in_d
 
 def redeem_invite(user, code):
     try:
+        begin_sqlite_write()
         invite = InviteCode.query.filter_by(code=code).populate_existing().with_for_update().first()
         if invite is None:
             raise InviteError("Код не найден")
@@ -129,9 +132,17 @@ def redeem_invite(user, code):
         if existing_streamer is not None:
             raise InviteError("Пользователь уже является стримером")
 
-        invite.uses_count += 1
-        if invite.uses_count >= invite.max_uses:
-            invite.is_active = False
+        claimed = db.session.execute(
+            update(InviteCode)
+            .where(InviteCode.id == invite.id, InviteCode.is_active.is_(True),
+                   InviteCode.uses_count < InviteCode.max_uses)
+            .values(uses_count=InviteCode.uses_count + 1,
+                    is_active=InviteCode.uses_count + 1 < InviteCode.max_uses)
+            .execution_options(synchronize_session=False)
+        )
+        if claimed.rowcount != 1:
+            raise InviteError("Лимит использований кода исчерпан")
+        db.session.refresh(invite)
 
         db.session.add(InviteRedemption(
             invite_code_id=invite.id,

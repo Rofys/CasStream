@@ -83,6 +83,7 @@ document.addEventListener("DOMContentLoaded", function () {
   let prevDealerLen = 0;
   let prevStatus = "none";
   let currentSessionId = null;
+  let currentVersion = 0;
   let renderedPlayerKey = "";
   let renderedDealerKey = "";
   let isBusy = false;
@@ -332,6 +333,7 @@ document.addEventListener("DOMContentLoaded", function () {
       if (window.CasSyncSwitcherBalance) window.CasSyncSwitcherBalance(state.balance);
     }
 
+    currentVersion = state.version;
     currentSessionId = state.status === "active" ? (state.session_id || null) : null;
     prevPlayerLen = pCards.length;
     prevDealerLen = dCards.length;
@@ -374,7 +376,9 @@ document.addEventListener("DOMContentLoaded", function () {
     syncButtons({ status: prevStatus, player_hand: new Array(prevPlayerLen) });
     let shouldResync = false;
     try {
-      const result = await post(url, body);
+      const bytes = crypto.getRandomValues(new Uint8Array(16));
+      const request_id = Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
+      const result = await post(url, { ...body, request_id });
       if (!result.res.ok) {
         const errMsg = result.data.error || "Ошибка";
         if (result.data && result.data.state) {
@@ -437,15 +441,15 @@ document.addEventListener("DOMContentLoaded", function () {
   });
 
   hitBtn.addEventListener("click", function () {
-    runAction(window.BJ_CONFIG.hitUrl, currentSessionId ? { session_id: currentSessionId } : null);
+    runAction(window.BJ_CONFIG.hitUrl, currentSessionId ? { session_id: currentSessionId, version: currentVersion } : null);
   });
 
   standBtn.addEventListener("click", function () {
-    runAction(window.BJ_CONFIG.standUrl, currentSessionId ? { session_id: currentSessionId } : null);
+    runAction(window.BJ_CONFIG.standUrl, currentSessionId ? { session_id: currentSessionId, version: currentVersion } : null);
   });
 
   doubleBtn.addEventListener("click", function () {
-    runAction(window.BJ_CONFIG.doubleUrl, currentSessionId ? { session_id: currentSessionId } : null);
+    runAction(window.BJ_CONFIG.doubleUrl, currentSessionId ? { session_id: currentSessionId, version: currentVersion } : null);
   });
 
   document.addEventListener("keydown", function (e) {

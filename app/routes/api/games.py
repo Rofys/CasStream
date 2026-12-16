@@ -90,12 +90,14 @@ def blackjack_start_route(slug):
         return err
     bet = data.get("bet")
     try:
-        state = start_game(user.id, streamer.id, bet)
+        state = start_game(user.id, streamer.id, bet, request_id=data.get("request_id"))
     except ActiveSessionExistsError as exc:
         payload = {"error": str(exc)}
         if exc.current_state is not None:
             payload["state"] = exc.current_state
         return jsonify(payload), 400
+    except OperationConflict as exc:
+        return jsonify({"error": str(exc)}), 409
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
     except Exception:
@@ -116,9 +118,14 @@ def blackjack_hit_route(slug):
         return err
     session_id = data.get("session_id")
     try:
-        state = hit(user.id, streamer.id, expected_session_id=session_id)
+        state = hit(
+            user.id, streamer.id, expected_session_id=session_id,
+            version=data.get("version"), request_id=data.get("request_id"),
+        )
     except SessionMismatchError as exc:
         return jsonify({"error": str(exc), "state": exc.current_state}), 409
+    except OperationConflict as exc:
+        return jsonify({"error": str(exc)}), 409
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
     except Exception:
@@ -139,9 +146,14 @@ def blackjack_stand_route(slug):
         return err
     session_id = data.get("session_id")
     try:
-        state = stand(user.id, streamer.id, expected_session_id=session_id)
+        state = stand(
+            user.id, streamer.id, expected_session_id=session_id,
+            version=data.get("version"), request_id=data.get("request_id"),
+        )
     except SessionMismatchError as exc:
         return jsonify({"error": str(exc), "state": exc.current_state}), 409
+    except OperationConflict as exc:
+        return jsonify({"error": str(exc)}), 409
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
     except Exception:
@@ -162,9 +174,14 @@ def blackjack_double_route(slug):
         return err
     session_id = data.get("session_id")
     try:
-        state = double(user.id, streamer.id, expected_session_id=session_id)
+        state = double(
+            user.id, streamer.id, expected_session_id=session_id,
+            version=data.get("version"), request_id=data.get("request_id"),
+        )
     except SessionMismatchError as exc:
         return jsonify({"error": str(exc), "state": exc.current_state}), 409
+    except OperationConflict as exc:
+        return jsonify({"error": str(exc)}), 409
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
     except Exception:

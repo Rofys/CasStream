@@ -160,3 +160,56 @@ def test_balance_refresh_is_read_only_and_scoped(client, channel):
     client.get("/auth/dev/mod")
     assert client.get(url).json == {"balance": 0}
     assert Wallet.query.count() == 1
+
+
+def test_single_use_invite_concurrent_claims(app):
+    from app.models import User, InviteCode, InviteRedemption
+    from app.services.invite_service import create_invite, redeem_invite, InviteError
+
+    users = [User(username=f"claim{i}") for i in range(2)]
+    db.session.add_all(users)
+    db.session.commit()
+    code = create_invite(users[0], max_uses=1).code
+    gate = Barrier(2)
+
+    def claim(uid):
+        with app.app_context():
+            user = db.session.get(User, uid)
+            InviteCode.query.filter_by(code=code).one()
+            gate.wait(timeout=5)
+            try:
+                redeem_invite(user, code)
+                return True
+            except InviteError:
+                return False
+
+    with ThreadPoolExecutor(2) as pool:
+        assert sum(pool.map(claim, [u.id for u in users])) == 1
+    db.session.expire_all()
+    invite = InviteCode.query.one()
+    assert not invite.is_active
+    assert invite.uses_count == InviteRedemption.query.count() == Streamer.query.count() == 1
+
+
+@pytest.mark.parametrize("same_key", [True, False])
+def test_parallel_blackjack_hits(app, channel, monkeypatch, same_key):
+    from app.services import blackjack_service as bj
+
+    uid, sid, _ = channel
+    db.session.add(GameConfig(game_key="blackjack", is_enabled=True, min_bet=1, max_bet=100))
+    db.session.commit()
+    monkeypatch.setattr(bj, "_new_deck", lambda decks: ["9", "4", "3", "8", "10", "4", "3"])
+    hand = bj.start_game(uid, sid, 10, request_id="initial")
+
+    def draw(key):
+        try:
+            return bj.hit(uid, sid, hand["session_id"], version=hand["version"], request_id=key)
+        except bj.SessionMismatchError:
+            return None
+
+    results = concurrent(app, [lambda w: draw("a"), lambda w: draw("a" if same_key else "b")])
+    assert results.count(None) == (0 if same_key else 1)
+    db.session.expire_all()
+    state = bj.get_active_session(uid, sid)
+    assert state["player_hand"] == ["3", "4", "3"]
+    assert all(result is None or result == state for result in results)
