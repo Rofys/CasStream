@@ -333,3 +333,32 @@ def test_seed_dev_assigns_mod_to_neonfox_and_alert_cleanup(client, app):
         assert deleted == 1
         remaining = [a.title for a in StreamAlert.query.filter_by(streamer_id=st.id).all()]
         assert remaining == ["Fresh"]
+
+
+def test_migration_restores_distinct_twitch_purchases(tmp_path):
+    from flask_migrate import upgrade
+    from app.models import TwitchEventLog, TwitchRedemptionReceipt
+
+    application = create_app("testing", {"SQLALCHEMY_DATABASE_URI": f"sqlite:///{tmp_path}/prior.db"})
+    with application.app_context():
+        upgrade(revision="d9a8b7c6e5f4")
+        broadcaster = authenticate_dev("streamer2")
+        sid = Streamer.query.filter_by(user_id=broadcaster.id).one().id
+        viewer = authenticate_dev("viewer")
+        for rid in ("paid", "paid", "ledger-only"):
+            change_balance(viewer.id, sid, 50, "twitch_redeem", metadata={"redemption_id": rid})
+        for rid, status in (("paid", "processed"), ("returned", "refunded"), ("unmapped", "ignored")):
+            db.session.add(TwitchEventLog(
+                message_id=rid, streamer_id=sid, event_type="channel.channel_points_custom_reward_redemption.add",
+                status=status, payload_json={"event": {"id": rid}},
+            ))
+        db.session.commit()
+        uid = viewer.id
+        db.session.remove()
+        upgrade()
+        assert {(r.streamer_id, r.redemption_id) for r in TwitchRedemptionReceipt.query.all()} == {
+            (sid, "paid"), (sid, "ledger-only"), (sid, "returned")
+        }
+        assert get_or_create_wallet(uid, sid).balance == 150
+        db.session.remove()
+        db.engine.dispose()

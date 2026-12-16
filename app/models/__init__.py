@@ -4,6 +4,7 @@ from app.models.streamer import (
     ChannelModerator,
     TwitchRewardMapping,
     TwitchEventLog,
+    TwitchRedemptionReceipt,
     StreamAlert,
 )
 from app.models.economy import Currency, Wallet, Transaction, GameOperation
@@ -19,6 +20,7 @@ __all__ = [
     "ChannelModerator",
     "TwitchRewardMapping",
     "TwitchEventLog",
+    "TwitchRedemptionReceipt",
     "StreamAlert",
     "Currency",
     "Wallet",

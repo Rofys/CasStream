@@ -510,6 +510,20 @@ def update_reward_denomination(
     return mapping
 
 
+def get_redemption_status(streamer, reward_id, redemption_id, timeout=5):
+    response = twitch_streamer_request(
+        streamer, "GET", TWITCH_HELIX_REDEMPTIONS_URL,
+        params={"id": str(redemption_id), "reward_id": str(reward_id),
+                "broadcaster_id": str(streamer.user.twitch_id)},
+        timeout=timeout,
+    )
+    response.raise_for_status()
+    for row in response.json().get("data", []):
+        if row.get("id") == redemption_id and row.get("status") in {"CANCELED", "FULFILLED", "UNFULFILLED"}:
+            return row["status"]
+    raise TwitchError("Twitch не подтвердил статус покупки")
+
+
 def update_redemption_status(streamer, reward_id, redemption_id, status, timeout=10):
     """Updates a Twitch Channel Points redemption status to FULFILLED or CANCELED (refunds points)."""
     if status not in ("FULFILLED", "CANCELED"):

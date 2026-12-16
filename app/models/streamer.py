@@ -72,6 +72,14 @@ class TwitchRewardMapping(db.Model):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
 
+class TwitchRedemptionReceipt(db.Model):
+    """One decision per channel purchase, even across distinct EventSub deliveries."""
+    __tablename__ = "twitch_redemption_receipts"
+
+    streamer_id: Mapped[int] = mapped_column(ForeignKey("streamers.id"), primary_key=True)
+    redemption_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+
+
 class TwitchEventLog(db.Model):
     __tablename__ = "twitch_event_logs"
     __table_args__ = (

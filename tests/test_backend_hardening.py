@@ -182,7 +182,9 @@ def test_eventsub_rolls_back_event_log_on_balance_failure(client, app, monkeypat
         client.post("/api/twitch/eventsub", data=body, content_type="application/json", headers=headers)
 
     with app.app_context():
+        from app.models import TwitchRedemptionReceipt
         assert TwitchEventLog.query.filter_by(message_id="msg-err-1").first() is None
+        assert TwitchRedemptionReceipt.query.filter_by(redemption_id="redemp-err").first() is None
 
 
 def test_blackjack_hit_to_21_auto_stands_and_closes_session(client, app):

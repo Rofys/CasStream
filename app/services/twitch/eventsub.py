@@ -8,9 +8,9 @@ from flask import current_app
 from sqlalchemy.exc import IntegrityError
 
 from app import db
-from app.models import AuditLog, Streamer, TwitchEventLog, TwitchRewardMapping, User
+from app.models import AuditLog, Streamer, TwitchEventLog, TwitchRedemptionReceipt, TwitchRewardMapping, User
 from app.services.alert_service import emit_stream_alert
-from app.services.economy_service import get_or_create_wallet
+from app.services.operation_service import begin_sqlite_write
 from app.services.twitch.exceptions import (
     TWITCH_HELIX_EVENTSUB_URL,
     TwitchError,
@@ -18,13 +18,15 @@ from app.services.twitch.exceptions import (
 )
 from app.services.twitch.http import http_request
 from app.services.twitch.oauth import get_app_access_token
-from app.services.twitch.rewards import update_redemption_status
+from app.services.twitch.rewards import get_redemption_status, update_redemption_status
 from app.utils.time import ensure_utc, utcnow
 
 logger = logging.getLogger(__name__)
 
 # Tight timeout inside EventSub webhook so we stay safely within Twitch's 10s delivery SLA.
 EVENTSUB_SYNC_TIMEOUT = 3
+SYNC_PENDING = ("fulfill_pending", "refund_failed", "refunding")
+REFUND_GRACE = timedelta(minutes=2)
 
 
 def _requests_mod():
@@ -202,6 +204,21 @@ def verify_eventsub_signature(headers, raw_body, secret=None, max_age_seconds=60
     return hmac.compare_digest(expected, signature.lower())
 
 
+def _claim_redemption(streamer_id, redemption_id):
+    # The receipt commits with the credit or the durable refund intent.
+    begin_sqlite_write()
+    key = (streamer_id, redemption_id)
+    db.session.add(TwitchRedemptionReceipt(streamer_id=streamer_id, redemption_id=redemption_id))
+    try:
+        db.session.flush()
+    except IntegrityError:
+        db.session.rollback()
+        if db.session.get(TwitchRedemptionReceipt, key) is None:
+            raise
+        return False
+    return True
+
+
 def _cancel_and_log_refund(
     *,
     message_id,
@@ -219,11 +236,18 @@ def _cancel_and_log_refund(
 
     On transient failure, status is recorded as `refund_failed` so the background worker retries it.
     """
+    if not _claim_redemption(streamer.id, redemption_id):
+        return {"type": "notification", "status": "duplicate"}
+    can_refund = bool(
+        mapping.managed_by_app
+        and redemption_id
+        and streamer.twitch_access_token_enc
+    )
     event_log = TwitchEventLog(
         message_id=message_id,
         event_type=sub_type,
         streamer_id=streamer.id,
-        status="refunding",
+        status="refunding" if can_refund else "refund_skipped",
         payload_json=payload,
     )
     db.session.add(event_log)
@@ -237,11 +261,6 @@ def _cancel_and_log_refund(
     streamer_id = streamer.id
     refunded = False
     refund_error = None
-    can_refund = bool(
-        mapping.managed_by_app
-        and redemption_id
-        and streamer.twitch_access_token_enc
-    )
     if can_refund:
         try:
             update_redemption_status(
@@ -392,7 +411,9 @@ def process_eventsub_message(headers, raw_body):
     reward_data = raw_reward or {}
     reward_id = str(reward_data.get("id") or "").strip()
     reward_title = reward_data.get("title") or ""
-    redemption_id = event.get("id")
+    redemption_id = str(event.get("id") or "").strip()
+    if not redemption_id or len(redemption_id) > 128:
+        raise TwitchError("Некорректный ID покупки Twitch")
 
     streamer_user = User.query.filter_by(twitch_id=broadcaster_id).first() if broadcaster_id else None
     streamer = (
@@ -472,8 +493,8 @@ def process_eventsub_message(headers, raw_body):
             return {"type": "notification", "status": "duplicate"}
         return {"type": "notification", "status": "ignored"}
 
-    # Ensure wallet exists before flushing TwitchEventLog so change_balance commits both atomically.
-    get_or_create_wallet(viewer.id, streamer.id)
+    if not _claim_redemption(streamer.id, redemption_id):
+        return {"type": "notification", "status": "duplicate"}
 
     needs_fulfill = bool(mapping.managed_by_app and redemption_id and streamer.twitch_access_token_enc)
     event_log = TwitchEventLog(
@@ -590,7 +611,8 @@ def retry_pending_redemption_syncs(max_age_hours=24, batch_limit=50):
     pending_ids = [
         row[0]
         for row in db.session.query(TwitchEventLog.id)
-        .filter(TwitchEventLog.status.in_(["fulfill_pending", "refund_failed"]))
+        .filter(TwitchEventLog.status.in_(SYNC_PENDING))
+        .filter((TwitchEventLog.status != "refunding") | (TwitchEventLog.created_at <= now - REFUND_GRACE))
         .filter((TwitchEventLog.next_retry_at.is_(None)) |
                 (TwitchEventLog.next_retry_at <= now) | (TwitchEventLog.created_at < cutoff))
         .order_by(
@@ -609,10 +631,10 @@ def retry_pending_redemption_syncs(max_age_hours=24, batch_limit=50):
 
     for ev_id in pending_ids:
         ev = db.session.get(TwitchEventLog, ev_id)
-        if ev is None or ev.status not in ("fulfill_pending", "refund_failed"):
+        if ev is None or ev.status not in SYNC_PENDING:
             continue
 
-        if ev.created_at is not None and ensure_utc(ev.created_at) < cutoff:
+        if ev.status != "refunding" and ev.created_at is not None and ensure_utc(ev.created_at) < cutoff:
             ev.status = "sync_abandoned"
             db.session.commit()
             abandoned += 1
@@ -641,7 +663,19 @@ def retry_pending_redemption_syncs(max_age_hours=24, batch_limit=50):
         done_status = "processed" if target_status == "FULFILLED" else "refunded"
         retried += 1
         try:
-            update_redemption_status(streamer, reward_id, redemption_id, target_status, timeout=5)
+            # A worker may have stopped after Twitch accepted the refund but before our commit.
+            if target_status == "CANCELED":
+                remote = get_redemption_status(streamer, reward_id, redemption_id)
+                if remote == "FULFILLED":
+                    ev.status = "sync_abandoned"
+                    ev.last_error = "Already fulfilled on Twitch"
+                    db.session.commit()
+                    abandoned += 1
+                    continue
+                if remote == "UNFULFILLED":
+                    update_redemption_status(streamer, reward_id, redemption_id, target_status, timeout=5)
+            else:
+                update_redemption_status(streamer, reward_id, redemption_id, target_status, timeout=5)
             ev = db.session.get(TwitchEventLog, ev_id)
             if ev is not None:
                 ev.status = done_status
@@ -653,8 +687,10 @@ def retry_pending_redemption_syncs(max_age_hours=24, batch_limit=50):
         except Exception as exc:
             db.session.rollback()
             ev_retry = db.session.get(TwitchEventLog, ev_id)
-            if ev_retry is None or ev_retry.status not in ("fulfill_pending", "refund_failed"):
+            if ev_retry is None or ev_retry.status not in SYNC_PENDING:
                 continue
+            if ev_retry.status == "refunding":
+                ev_retry.status = "refund_failed"
             ev_retry.retry_count += 1
             ev_retry.last_attempt_at = utcnow()
             status = getattr(getattr(exc, "response", None), "status_code", None)
