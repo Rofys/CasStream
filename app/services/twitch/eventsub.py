@@ -616,7 +616,9 @@ def retry_pending_redemption_syncs(max_age_hours=24, batch_limit=50):
         .filter((TwitchEventLog.next_retry_at.is_(None)) |
                 (TwitchEventLog.next_retry_at <= now) | (TwitchEventLog.created_at < cutoff))
         .order_by(
-            TwitchEventLog.last_attempt_at.asc().nulls_first(),
+            # SQLite 3.26 lacks NULLS FIRST. False sorts before true on both databases.
+            TwitchEventLog.last_attempt_at.is_not(None).asc(),
+            TwitchEventLog.last_attempt_at.asc(),
             TwitchEventLog.created_at.asc(),
             TwitchEventLog.id.asc(),
         )

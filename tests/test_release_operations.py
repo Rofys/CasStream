@@ -68,3 +68,30 @@ def test_cleanup_preserves_unfinished_events(app):
     db.session.commit()
     assert cleanup_old_twitch_events() == 1
     assert {row.status for row in TwitchEventLog.query.all()} == set(SYNC_PENDING)
+
+
+def test_redemption_queue_uses_sqlite_326_compatible_ordering(app):
+    from sqlalchemy import event
+    from app.services.twitch.eventsub import retry_pending_redemption_syncs
+
+    now = utcnow()
+    attempted = TwitchEventLog(message_id="older", event_type="test", status="refund_failed",
+                               last_attempt_at=now, created_at=now - timedelta(hours=1))
+    fresh = TwitchEventLog(message_id="fresh", event_type="test", status="refund_failed")
+    db.session.add_all([attempted, fresh])
+    db.session.commit()
+    queries = []
+
+    def capture(conn, cursor, statement, parameters, context, executemany):
+        if "ORDER BY" in statement:
+            queries.append(statement.upper())
+
+    event.listen(db.engine, "before_cursor_execute", capture)
+    try:
+        retry_pending_redemption_syncs(batch_limit=1)
+    finally:
+        event.remove(db.engine, "before_cursor_execute", capture)
+    assert queries and all("NULLS FIRST" not in sql for sql in queries)
+    # With no streamer, the selected row is abandoned without a network call.
+    assert fresh.status == "sync_abandoned"
+    assert attempted.status == "refund_failed"
