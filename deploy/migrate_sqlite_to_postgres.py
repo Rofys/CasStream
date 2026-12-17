@@ -120,7 +120,14 @@ def _counts(conn, tables):
 def _batches(conn, table, size):
     rows = conn.execute(sa.select(table)).mappings()
     for batch in rows.partitions(size):
-        yield [_normalize_row(table, row) for row in batch]
+        payload = [_normalize_row(table, row) for row in batch]
+        # Legacy SQLite allowed text placeholders in the unused prize amount.
+        # Only normalize the source. Verification must inspect the target as stored.
+        if table.name == "case_items":
+            for item in payload:
+                if item["item_type"] == "prize" and isinstance(item["currency_amount"], str):
+                    item["currency_amount"] = None
+        yield payload
 
 
 def _verify_rows(src, dst, tables, size):
@@ -207,6 +214,13 @@ def migrate_database(
             before = _counts(dest, tables)
             if any(before.values()) and not (truncate_target or verify_only):
                 raise RuntimeError("Target database is not empty. Use a fresh migrated database.")
+            invalid = source.exec_driver_sql("""
+                SELECT count(*) FROM case_items
+                WHERE typeof(currency_amount) NOT IN ('null', 'integer')
+                  AND NOT (item_type = 'prize' AND typeof(currency_amount) = 'text')
+            """).scalar_one()
+            if invalid:
+                raise RuntimeError(f"Invalid case_items.currency_amount rows: {invalid}")
             balance = sa.text("SELECT COALESCE(SUM(balance), 0) FROM wallets")
             report = dict(dry_run=dry_run, source_counts=counts, target_counts=before,
                           source_wallet_balance_sum=int(source.scalar(balance)),

@@ -107,6 +107,14 @@ def test_migrate_sqlite_to_target_db_full_roundtrip(tmp_path, database_url):
         emit_stream_alert(streamer.id, "test", "Alert title", subtitle="Sub", amount=100, actor_id=viewer.id, commit=True)
         db.session.remove()
 
+    # Simulate an old SQLite prize without modifying any monetary reward.
+    with sa.create_engine(src_url).begin() as conn:
+        conn.exec_driver_sql("UPDATE case_items SET currency_amount='legacy' WHERE item_type='prize'")
+        amounts = conn.exec_driver_sql(
+            "SELECT id, currency_amount FROM case_items WHERE item_type='currency' ORDER BY id"
+        ).all()
+        assert amounts
+
     # Prepare empty target schema
     _create_empty_schema(dst_url)
 
@@ -129,6 +137,18 @@ def test_migrate_sqlite_to_target_db_full_roundtrip(tmp_path, database_url):
     assert migrate_database(src_url, dst_url, verify_only=True)["ok"]
     if dst_url.startswith("postgresql"):
         _restore_and_compare(tmp_path, src_url, dst_url)
+
+    with sa.create_engine(dst_url).begin() as conn:
+        prizes = conn.exec_driver_sql("SELECT currency_amount FROM case_items WHERE item_type='prize'").all()
+        assert prizes and all(row[0] is None for row in prizes)
+        assert conn.exec_driver_sql(
+            "SELECT id, currency_amount FROM case_items WHERE item_type='currency' ORDER BY id"
+        ).all() == amounts
+        conn.exec_driver_sql("UPDATE case_items SET currency_amount=10 WHERE item_type='prize'")
+    with pytest.raises(RuntimeError, match="Row mismatch: case_items"):
+        migrate_database(src_url, dst_url, verify_only=True)
+    with sa.create_engine(dst_url).begin() as conn:
+        conn.exec_driver_sql("UPDATE case_items SET currency_amount=NULL WHERE item_type='prize'")
 
     # Verify target content, JSON fields, booleans, encrypted tokens
     dst_app = create_app("testing", {"SQLALCHEMY_DATABASE_URI": dst_url})
@@ -156,6 +176,14 @@ def test_migrate_sqlite_to_target_db_full_roundtrip(tmp_path, database_url):
     assert report2["ok"] is True
     assert report2["source_counts"] == report2["target_counts"]
 
+
+    with sa.create_engine(src_url).begin() as conn:
+        assert conn.scalar(sa.text("SELECT count(*) FROM case_items WHERE currency_amount='legacy'"))
+        conn.exec_driver_sql("UPDATE case_items SET currency_amount='broken' WHERE item_type='currency'")
+    with pytest.raises(RuntimeError, match="Invalid case_items.currency_amount"):
+        migrate_database(src_url, dst_url, verify_only=True)
+    with sa.create_engine(src_url).begin() as conn:
+        conn.exec_driver_sql("UPDATE case_items SET currency_amount=? WHERE id=?", [(v, k) for k, v in amounts])
 
     # Detect content drift even if all counts and the wallet sum stay identical.
     with sa.create_engine(dst_url).begin() as conn:
