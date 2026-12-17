@@ -1,0 +1,36 @@
+*{box-sizing:border-box}
+body{margin:0;color:#fff8e6;font:16px/1.45 system-ui;background:radial-gradient(ellipse at 34% 72%,#205568,transparent 58%),linear-gradient(#060f28,#102447 88%,#7597ad 100%) fixed;min-height:100svh}
+body:before{content:"";position:fixed;inset:-170px 0 0;background:radial-gradient(circle,#fff 1px,transparent 2px) 0 0/103px 170px,radial-gradient(circle,#fff9 1px,transparent 1.6px) 30px 12px/67px 85px;animation:snow 13s linear infinite;opacity:.5;pointer-events:none}
+header,main,nav,footer{display:flex;align-items:center;justify-content:space-between;gap:6px}
+header,main{max-width:1080px;margin:auto;padding:12px 4vw;position:relative}
+strong,small{color:#ffdc94;letter-spacing:1px}
+section{text-align:center;flex:1}
+h1{font:normal clamp(28px,4vw,48px) Georgia;margin:0}
+#tree{width:min(46vw,49vh,540px);aspect-ratio:2/3;margin:4vh auto 0;position:relative;isolation:isolate}
+#tree:before{content:"";position:absolute;inset:96% -6% -3%;background:radial-gradient(ellipse,#d1edff88,transparent 70%)}
+.fir{width:100%;position:absolute;inset:0}
+.star{position:absolute;width:24%;left:38%;top:-6%;filter:drop-shadow(0 0 14px gold)}
+aside{background:#091731ef;border:1px solid #ffffff26;padding:22px;border-radius:26px;width:min(410px,44vw);box-shadow:0 20px 60px #03102260}
+h2{margin:10px 0 18px;font-size:23px}
+p{color:#c3d6e8;font-size:14px}
+button{color:inherit;background:#ffffff0d;border:1px solid #ffffff26;border-radius:14px;cursor:pointer;font:inherit;font-size:14px;padding:10px}
+button:hover,button:focus-visible,.selected{border-color:#ffdc94;background-color:#ffbf4320}
+nav button,footer button{flex:1;padding:10px 4px}
+footer{margin-top:14px;flex-wrap:wrap}
+footer button:first-child{background:#ffdb91;color:#30220a;font-weight:bold}
+#items{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
+i{display:block;width:100%;aspect-ratio:1;background:url(toys.png) no-repeat;background-size:300% 200%;max-width:75px;margin:auto;transform-origin:50% 5%}
+#tree button,#tree b{position:absolute;translate:-50% -50%;width:13%;padding:0;aspect-ratio:1;border:0;background:none}
+#tree button:hover i,#tree button:focus i{animation:sway 1s ease-out;filter:drop-shadow(0 0 6px gold)}
+#tree .slot{border:1px dashed gold;background:#071e32ac;border-radius:50%;width:10%;color:gold;font-size:20px}
+#tree b{width:1.55%;border-radius:50%;background:#fffadc;box-shadow:0 0 5px 2px gold,0 0 14px 5px #ff9a17;animation:blink 2s infinite alternate;pointer-events:none}
+@keyframes blink{to{opacity:.42}}
+@keyframes snow{to{transform:translateY(170px)}}
+@keyframes sway{25%{transform:rotate(23deg)}55%{transform:rotate(-15deg)}80%{transform:rotate(6deg)}}
+body.still:before,.still *{animation:none!important}
+@media(max-width:820px){
+main{flex-direction:column;gap:26px}
+#tree{width:min(86vw,37svh)}
+aside{width:min(100%,440px);padding:16px}
+#items button{padding:5px;font-size:13px}
+}

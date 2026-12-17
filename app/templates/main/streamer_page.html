@@ -109,6 +109,12 @@
 
     </div>
 
+    {% if config.DEBUG %}
+      <a class="activity-card" href="{{ url_for('static', filename='winter/index.html', channel=streamer.slug) }}">
+        <img src="{{ url_for('static', filename='winter/tree.png') }}" width="66" alt="">
+        Новогодняя ёлка · Открыть демо →
+      </a>
+    {% endif %}
     <section class="card">
       <div class="card-header">
         <h2>Развлечения канала</h2>
