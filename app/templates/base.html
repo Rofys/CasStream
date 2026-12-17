@@ -81,6 +81,15 @@
     </div>
   </header>
 
+  {% if site_mode == 'testing' %}
+    <aside class="site-notice" role="status">Ведутся технические работы, обо всех обнаруженных багах и проблемах просьба сообщать разработчикам</aside>
+  {% elif site_mode == 'maintenance' and current_user and current_user.global_role == 'admin' %}
+    <aside class="site-notice" role="status">
+      Технические работы. Сайт доступен только администраторам.
+      <a href="{{ url_for('cabinet.index', tab='admin') }}#admin-mode">Изменить режим</a>
+    </aside>
+  {% endif %}
+
   <main class="container page-shell">
     {% with messages = get_flashed_messages(with_categories=true) %}
       {% if messages %}

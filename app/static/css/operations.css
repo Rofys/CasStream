@@ -67,3 +67,5 @@
   .ops-header ~ .card :is(select,input[type=text],input[type=number],button) { width: 100% !important; }
   .ops-header ~ .card .game-config-card label { width: 100%; }
 }
+.site-mode-form { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 16px; }
+.site-mode-form select { width: auto; max-width: 100%; }

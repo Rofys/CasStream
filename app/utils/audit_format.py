@@ -3,6 +3,7 @@ import json
 from app.models import Streamer, User
 
 ACTION_META = {
+    "site_mode_changed": ("Режим сайта", "badge-info"),
     "user_ban_toggled": ("Блокировка пользователя", "badge-danger"),
     "invite_created": ("Создан инвайт-код", "badge-info"),
     "invite_redeemed": ("Активация инвайт-кода", "badge-success"),
@@ -50,6 +51,10 @@ def _describe_action(action: str, d: dict, users_by_id: dict, streamers_by_id: d
         st = streamers_by_id.get(d.get("streamer_id") or streamer_id)
         slug = f"@{st.slug}" if st else f"канал #{d.get('streamer_id') or streamer_id}"
         return f"Активирован инвайт {code} — создан канал стримера {slug}."
+
+    if action == "site_mode_changed":
+        labels = {"normal": "Основной", "testing": "Тестирование", "maintenance": "Технические работы"}
+        return f"Выбран режим «{labels.get(d.get('mode'), 'Неизвестный')}»."
 
     if action == "game_config_updated":
         game = "Слоты" if d.get("game_key") == "slots" else ("Блэкджек" if d.get("game_key") == "blackjack" else str(d.get("game_key")))

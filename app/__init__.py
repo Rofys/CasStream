@@ -236,7 +236,9 @@ def create_app(config_name=None, config_overrides=None):
 
     from app.services.auth_service import get_current_user
     from app.utils.csrf import init_csrf
+    from app.services.site_mode import init_site_mode
 
+    init_site_mode(app)
     init_csrf(app)
     _register_security_headers(app)
     _register_error_handlers(app)

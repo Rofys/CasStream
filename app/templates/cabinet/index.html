@@ -1145,6 +1145,22 @@
       <a href="#admin-games">Игры <strong>{{ game_configs|length }}</strong></a>
       <a href="#admin-audit">Журнал действий</a>
     </nav>
+    <section class="card admin-section" id="admin-mode">
+      {% set modes = {'normal': 'Основной', 'testing': 'Тестирование', 'maintenance': 'Технические работы'} %}
+      <h2>Режим сайта</h2>
+      <p>Сейчас действует режим «{{ modes[site_mode] }}».</p>
+      <p class="muted" id="mode-help">При тестировании все видят предупреждение. Во время технических работ доступ остаётся только у администраторов.</p>
+      <form class="site-mode-form" method="post" action="{{ url_for('cabinet.update_site_mode_route') }}"
+            onsubmit="return this.elements.mode.value !== 'maintenance' || confirm('Закрыть сайт для всех пользователей, кроме администраторов?')">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <select name="mode" aria-label="Режим сайта" aria-describedby="mode-help">
+          {% for value, label in modes.items() %}
+            <option value="{{ value }}"{% if site_mode == value %} selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        <button class="btn btn-primary" type="submit">Применить режим</button>
+      </form>
+    </section>
     <div class="card admin-section" id="admin-invites">
       <div class="card-header">
         <h2>Инвайт-коды для стримеров</h2>

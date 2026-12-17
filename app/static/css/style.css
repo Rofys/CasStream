@@ -308,6 +308,25 @@ h3 {
   color: var(--text-dim);
 }
 
+.site-notice {
+  padding: 12px 16px;
+  background: #362911;
+  color: #ffe2a0;
+  text-align: center;
+  border-bottom: 1px solid #765a26;
+}
+.site-notice a { color: inherit; text-decoration: underline; }
+body.maintenance-page {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  padding: 16px;
+  text-align: center;
+}
+.maintenance-page .card { max-width: 32rem; overflow-wrap: anywhere; }
+.maintenance-page h1 { font-size: clamp(1.35rem, 5vw, 2rem); margin: 16px 0; }
+.maintenance-page .btn { margin-top: 16px; }
+
 .nav-user-pill {
   color: var(--text);
   text-decoration: none;

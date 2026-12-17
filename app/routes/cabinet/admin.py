@@ -1,12 +1,34 @@
 from flask import current_app, flash, redirect, request, url_for
 
 from app import db
+from app.models import AuditLog
+from app.services.site_mode import MODE_ACTION, SITE_MODES
 from app.routes.cabinet.helpers import cabinet_bp, safe_cabinet_redirect
 from app.services.auth_service import get_current_user
 from app.services.game_service import update_game_config
 from app.services.invite_service import InviteError, create_invite
 from app.services.moderation_service import ModerationAccessError, ModerationError, toggle_user_ban
 from app.utils.decorators import admin_required, login_required
+
+
+@cabinet_bp.route("/site-mode", methods=["POST"])
+@login_required
+@admin_required
+def update_site_mode_route():
+    mode = request.form.get("mode")
+    if mode not in SITE_MODES:
+        flash("Неизвестный режим сайта", "error")
+    else:
+        try:
+            db.session.add(AuditLog(actor_id=get_current_user().id, action=MODE_ACTION, details_json={"mode": mode}))
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+            current_app.logger.exception("Failed to change site mode")
+            flash("Не удалось изменить режим сайта", "error")
+        else:
+            flash("Режим сайта обновлён", "success")
+    return redirect(url_for("cabinet.index", tab="admin"))
 
 
 @cabinet_bp.route("/games/update", methods=["POST"])
