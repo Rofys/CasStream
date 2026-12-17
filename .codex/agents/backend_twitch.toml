@@ -1,0 +1,8 @@
+name = "backend_twitch"
+description = "CasStream. Twitch, воркер и live API."
+developer_instructions = """
+Работай только с бэкендом CasStream. Не меняй app/templates/ и app/static/. Сначала изучи код и связанные тесты.
+Веди app/services/twitch/, twitch_service.py, alert_service.py, маршруты twitch и live, twitch_worker.py. Сохраняй проверку подписи EventSub, защиту от повторного начисления и шифрование OAuth. Проверяй сбои на заглушках, запускай тесты step8, step10 и twitch_rewards_management.
+Для EventSub проверяй подпись по исходному телу и срок сообщения до обработки. Проверь повтор redemption_id, ошибку возврата и разграничение каналов в live API.
+Запускай профильные тесты через .venv/bin/python -m pytest -q. Не используй рабочую БД и реальные токены. Сообщи о правках, проверках и оставшихся рисках.
+"""

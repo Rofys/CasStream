@@ -1,3 +1,4 @@
+import hashlib
 import logging
 import os
 from pathlib import Path
@@ -178,6 +179,20 @@ def _register_security_headers(app):
 def create_app(config_name=None, config_overrides=None):
     app = Flask(__name__)
     app.url_map.converters["int"] = _BoundedIntConverter
+
+    # Keep cached styles and scripts in sync with templates across deployments.
+    asset_versions = {
+        f"{folder}/{path.name}": hashlib.sha256(path.read_bytes()).hexdigest()[:16]
+        for folder in ("css", "js")
+        for path in (Path(app.static_folder) / folder).glob(f"*.{folder}")
+    }
+
+    @app.url_defaults
+    def version_asset(endpoint, values):
+        if endpoint == "static":
+            version = asset_versions.get(values.get("filename"))
+            if version:
+                values.setdefault("v", version)
 
     if config_name is None:
         config_name = os.environ.get("FLASK_ENV", "development").lower()
