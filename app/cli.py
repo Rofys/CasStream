@@ -77,6 +77,15 @@ def register_commands(app):
 
         result = run_worker_cycle(current_app)
         click.echo(f"Twitch sync finished: {result}")
+        if result["failures"]:
+            raise click.ClickException("Worker cycle incomplete")
+
+    @app.cli.command("worker-health")
+    @with_appcontext
+    def worker_health():
+        from app.operations import worker_ready
+        if not worker_ready(current_app):
+            raise click.ClickException("Worker heartbeat stale or missing")
 
     @app.cli.command("twitch-worker")
     @with_appcontext

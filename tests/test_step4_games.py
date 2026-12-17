@@ -275,3 +275,98 @@ def test_slots_win_chance_100_end_to_end(client, app):
         st = Streamer.query.filter_by(slug="dev_viewer").first()
         after = get_or_create_wallet(viewer.id, st.id).balance
     assert after == before - 50 + data["total_win"]
+
+
+@pytest.mark.parametrize("move,expected", [("stand", "won"), ("hit", "lost"), ("double", "lost")])
+def test_recover_blackjack_result(client, app, monkeypatch, move, expected):
+    from app.models import Transaction
+
+    slug = _setup_game_env(app)
+    client.get("/auth/dev/viewer")
+    viewer = authenticate_dev("viewer")
+    streamer = Streamer.query.filter_by(slug=slug).one()
+    html = client.get(f"/s/{slug}/blackjack").get_data(as_text=True)
+    assert f'bj_pending_{viewer.id}_{streamer.id}' in html
+    monkeypatch.setattr("app.services.blackjack_service._new_deck",
+                        lambda decks: ["9", "8", "10", "9", "10"])
+    base = f"/api/s/{slug}/games/blackjack"
+    hand = client.post(base + "/start", json={"bet": 10}).get_json()
+    state_url = base + f"/state?session_id={hand['session_id']}"
+    assert client.get(state_url).get_json() == hand
+    assert hand["dealer_hand"] == ["10"]
+    final = client.post(base + "/" + move, json={"session_id": hand["session_id"]}).get_json()
+    assert final["status"] == expected
+    assert client.get(base + "/state").get_json() == {"status": "none"}
+    change_balance(viewer.id, streamer.id, 13, "manual_adjust", reason="after game")
+    count = Transaction.query.count()
+    for _ in range(2):
+        response = client.get(state_url)
+        assert response.headers["Cache-Control"] == "no-store"
+        assert response.get_json() == {**final, "balance": final["balance"] + 13}
+        assert response.get_json()["dealer_hand"] == ["10", "8"]
+    assert Transaction.query.count() == count
+    new = client.post(base + "/start", json={"bet": 10}).get_json()
+    assert client.get(state_url).get_json()["status"] == expected
+    assert client.get(base + "/state").get_json() == new
+    db.session.add(Streamer(user=User(username="other_owner"), slug="other_channel", is_active=True))
+    db.session.commit()
+    assert client.get(state_url.replace(slug, "other_channel")).get_json() == {"status": "none"}
+    client.get("/auth/dev/admin")
+    assert client.get(state_url).get_json() == {"status": "none"}
+
+
+def test_invalid_blackjack_recovery_id(client, app):
+    slug = _setup_game_env(app)
+    client.get("/auth/dev/viewer")
+    for invalid in ("", "0", "-1", "abc", "1.5", "9" * 100):
+        response = client.get(f"/api/s/{slug}/games/blackjack/state", query_string={"session_id": invalid})
+        assert response.status_code == 400
+
+
+def test_blackjack_double_wallet_history(client, app, monkeypatch):
+    from app.models import Transaction
+
+    slug = _setup_game_env(app)
+    client.get("/auth/dev/viewer")
+    # Player starts at 19 and busts on double, so there is no payout.
+    monkeypatch.setattr("app.services.blackjack_service._new_deck",
+                        lambda decks: ["9", "8", "10", "9", "10"])
+    base = f"/api/s/{slug}/games/blackjack"
+    hand = client.post(base + "/start", json={"bet": 10}).get_json()
+    move = dict(session_id=hand["session_id"], version=hand["version"], request_id="double")
+    result = client.post(base + "/double", json=move).get_json()
+    assert client.post(base + "/double", json=move).json == result
+    assert result["balance"] == hand["balance"] - 10
+    debits = Transaction.query.filter(Transaction.amount < 0).order_by(Transaction.id).all()
+    assert [(tx.tx_type, tx.amount) for tx in debits] == [("bj_bet", -10), ("bj_double", -10)]
+    history = client.get("/cabinet?tab=viewer").get_data(as_text=True)
+    assert history.count("Ставка (Блэкджек)") == 1
+    assert history.count("Удвоение ставки (Блэкджек)") == 1
+
+
+def test_blackjack_receipts_and_stale_moves(app, client, monkeypatch):
+    from app.models import Transaction
+
+    slug = _setup_game_env(app)
+    client.get("/auth/dev/viewer")
+    monkeypatch.setattr("app.services.blackjack_service._new_deck",
+                        lambda decks: ["9", "4", "3", "8", "10", "4", "3"])
+    base = f"/api/s/{slug}/games/blackjack/"
+    start = {"bet": 10, "request_id": "deal"}
+    hand = client.post(base + "start", json=start).json
+    assert client.post(base + "start", json=start).json == hand
+    assert client.post(base + "start", json=dict(start, bet=15)).status_code == 409
+    move = dict(session_id=hand["session_id"], version=hand["version"], request_id="move1")
+    first = client.post(base + "hit", json=move).json
+    assert first["player_hand"] == ["3", "4", "3"]
+    assert client.post(base + "hit", json=move).json == first
+    for action in ("hit", "stand", "double"):
+        stale = client.post(base + action, json=dict(move, request_id="other_tab"))
+        assert stale.status_code == 409 and stale.json["state"] == first
+    assert client.post(base + "hit", json={"session_id": hand["session_id"]}).status_code == 409
+    assert client.get(base + "state").json == first
+    finish = dict(move, version=first["version"], request_id="finish")
+    final = client.post(base + "stand", json=finish).json
+    assert final["status"] == "lost"
+    assert client.post(base + "stand", json=finish).json == final
+    assert Transaction.query.filter_by(tx_type="bj_bet").count() == 1

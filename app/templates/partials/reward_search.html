@@ -1,0 +1,30 @@
+{% set channel_id = selected_mod_streamer.id if tab == 'moderator' else none %}
+
+{% macro reward_pager(info, key, label) %}
+  {% if info.pages > 1 %}
+    <nav class="ops-search" aria-label="{{ label }}">
+      {% for step, text in [(-1, 'Назад'), (1, 'Далее')] %}
+        {% if step == 1 %}<span>{{ label }} · {{ info.page }} из {{ info.pages }}</span>{% endif %}
+        {% if 1 <= info.page + step <= info.pages %}
+          <a class="btn btn-secondary btn-sm" href="{{ url_for('cabinet.index', tab=tab, streamer_id=channel_id,
+              _anchor='reward-archive' if key == 'archive_page' else none,
+              reward_q=reward_q or none, queue_page=queue_info.page + (step if key == 'queue_page' else 0),
+              archive_page=archive_info.page + (step if key == 'archive_page' else 0)) }}">{{ text }}</a>
+        {% endif %}
+      {% endfor %}
+    </nav>
+  {% endif %}
+{% endmacro %}
+
+{% macro reward_search() %}
+  <form class="ops-search" method="get" action="{{ url_for('cabinet.index') }}">
+    <input type="hidden" name="tab" value="{{ tab }}">
+    {% if channel_id %}<input type="hidden" name="streamer_id" value="{{ channel_id }}">{% endif %}
+    <input type="search" name="reward_q" value="{{ reward_q }}" aria-label="Поиск по очереди и архиву"
+           placeholder="Зритель или награда во всех заявках">
+    <button class="btn btn-primary btn-sm">Найти</button>
+    {% if reward_q %}<a href="{{ url_for('cabinet.index', tab=tab, streamer_id=channel_id) }}">Сбросить</a>{% endif %}
+  </form>
+  <p class="muted">В очереди · {{ queue_info.total }} В архиве · {{ archive_info.total }}</p>
+  {{ reward_pager(queue_info, 'queue_page', 'Очередь') }}
+{% endmacro %}

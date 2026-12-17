@@ -298,3 +298,75 @@ def test_redemption_queue_shows_reward_name(client, app):
     assert r.status_code == 200
     html = r.get_data(as_text=True)
     assert reward_title in html
+
+
+@pytest.fixture
+def weight_editor(app):
+    slug, _ = _make_streamer_for_viewer(app)
+    streamer = Streamer.query.filter_by(slug=slug).one()
+    case = create_case(streamer, "Batch", 10)
+    first = add_case_item(streamer, case.id, "First", "common", "prize", 10)
+    second = add_case_item(streamer, case.id, "Second", "rare", "prize", 20)
+    return streamer, case.id, [first.id, second.id]
+
+
+def test_save_case_weights_form(app, client, weight_editor):
+    streamer, case_id, ids = weight_editor
+    client.get("/auth/dev/viewer")
+    app.config["CSRF_ENABLED"] = True
+    url = f"/cabinet/cases/{case_id}/weights"
+    html = client.get("/cabinet?tab=streamer").get_data(as_text=True)
+    assert f'action="{url}"' in html
+    assert all(f'data-item-id="{item_id}"' in html for item_id in ids)
+    data = dict(item_id=ids, weight=[30, 70], original_weight=[10, 20])
+    assert client.post(url, data=data).status_code == 403
+    with client.session_transaction() as session:
+        data["csrf_token"] = session["_csrf_token"]
+    response = client.post(url, data=data)
+    assert response.location.endswith("tab=streamer#studio-cases")
+    db.session.expire_all()
+    assert sorted(i.chance_percent for i in get_case_items_with_chances(case_id)) == [30, 70]
+    data["weight"] = [50, 50]
+    client.post(url, data=data)
+    db.session.expire_all()
+    assert [db.session.get(CaseItem, i).weight for i in ids] == [30, 70]
+
+
+def test_batch_weights_validation_and_ownership(weight_editor):
+    from app.services.case_service import CaseAccessError, CaseError, update_case_item_weights
+
+    streamer, case_id, ids = weight_editor
+    other = Streamer(user=User(username="another_owner"), slug="another_owner", is_active=True)
+    db.session.add(other)
+    db.session.commit()
+    with pytest.raises(CaseAccessError):
+        update_case_item_weights(other, case_id, ids, [40, 60], [10, 20])
+    another = create_case(streamer, "Another", 10)
+    outside = add_case_item(streamer, another.id, "Outside", "rare", "prize", 20)
+    for keys, weights, originals in [
+        ([], [], []), (ids[:1], [40], [10]), (ids, [40], [10, 20]),
+        ([ids[0], ids[0]], [40, 60], [10, 10]),
+        ([ids[0], outside.id], [40, 60], [10, 20]),
+        (ids, [40, 60], [10, 21]),
+        *((ids, [40, bad], [10, 20]) for bad in ("", 0, -1, "1.5", 2**31)),
+    ]:
+        with pytest.raises(CaseError):
+            update_case_item_weights(streamer, case_id, keys, weights, originals)
+        assert [db.session.get(CaseItem, i).weight for i in ids] == [10, 20]
+        assert outside.weight == 20
+
+
+def test_batch_weights_rollback_after_flush(weight_editor, monkeypatch):
+    from app.services.case_service import update_case_item_weights
+
+    streamer, case_id, ids = weight_editor
+
+    def fail_commit():
+        db.session.flush()
+        raise RuntimeError("commit failed")
+
+    monkeypatch.setattr(db.session, "commit", fail_commit)
+    with pytest.raises(RuntimeError, match="commit failed"):
+        update_case_item_weights(streamer, case_id, ids, [40, 60], [10, 20])
+    db.session.expire_all()
+    assert [db.session.get(CaseItem, i).weight for i in ids] == [10, 20]

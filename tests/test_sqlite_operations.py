@@ -125,3 +125,124 @@ def test_twitch_retry_makes_progress(channel, monkeypatch):
     first = TwitchEventLog.query.filter_by(message_id="first").one()
     assert first.retry_count == 1 and first.next_retry_at > first.last_attempt_at
     assert eventsub.retry_pending_redemption_syncs(batch_limit=1)["succeeded"] == 1
+
+
+def test_case_two_tabs_share_last_balance(app, channel):
+    uid, sid, cid = channel
+    change_balance(uid, sid, -30, "manual_adjust")
+
+    def attempt(wallet, key):
+        client = app.test_client()
+        client.get("/auth/dev/viewer")
+        response = client.post(f"/api/s/teststream/cases/{cid}/open",
+                               json={"expected_price": 70, "request_id": key})
+        return response.status_code, response.json
+
+    results = dict(concurrent(app, [lambda w: attempt(w, "tab1"), lambda w: attempt(w, "tab2")]))
+    assert results[200]["balance"] == 0
+    assert results[400] == {"error": "Недостаточно средств", "balance": 0}
+    assert UserInventory.query.count() == 1
+    assert Transaction.query.filter_by(tx_type="case_open").count() == 1
+    assert Wallet.query.one().balance == 0
+
+
+def test_balance_refresh_is_read_only_and_scoped(client, channel):
+    uid, sid, _ = channel
+    url = "/api/s/teststream/balance"
+    assert client.get(url).status_code != 200
+    client.get("/auth/dev/viewer")
+    result = client.get(url)
+    assert result.headers["Cache-Control"] == "no-store"
+    assert result.json == {"balance": 100}
+    change_balance(uid, sid, -15, "manual_adjust")
+    assert client.get(url).json == {"balance": 85}
+    assert client.get("/api/s/unknown/balance").status_code == 404
+    client.get("/auth/dev/mod")
+    assert client.get(url).json == {"balance": 0}
+    assert Wallet.query.count() == 1
+
+
+def test_single_use_invite_concurrent_claims(app):
+    from app.models import User, InviteCode, InviteRedemption
+    from app.services.invite_service import create_invite, redeem_invite, InviteError
+
+    users = [User(username=f"claim{i}") for i in range(2)]
+    db.session.add_all(users)
+    db.session.commit()
+    code = create_invite(users[0], max_uses=1).code
+    gate = Barrier(2)
+
+    def claim(uid):
+        with app.app_context():
+            user = db.session.get(User, uid)
+            InviteCode.query.filter_by(code=code).one()
+            gate.wait(timeout=5)
+            try:
+                redeem_invite(user, code)
+                return True
+            except InviteError:
+                return False
+
+    with ThreadPoolExecutor(2) as pool:
+        assert sum(pool.map(claim, [u.id for u in users])) == 1
+    db.session.expire_all()
+    invite = InviteCode.query.one()
+    assert not invite.is_active
+    assert invite.uses_count == InviteRedemption.query.count() == Streamer.query.count() == 1
+
+
+@pytest.mark.parametrize("same_key", [True, False])
+def test_parallel_blackjack_hits(app, channel, monkeypatch, same_key):
+    from app.services import blackjack_service as bj
+
+    uid, sid, _ = channel
+    db.session.add(GameConfig(game_key="blackjack", is_enabled=True, min_bet=1, max_bet=100))
+    db.session.commit()
+    monkeypatch.setattr(bj, "_new_deck", lambda decks: ["9", "4", "3", "8", "10", "4", "3"])
+    hand = bj.start_game(uid, sid, 10, request_id="initial")
+
+    def draw(key):
+        try:
+            return bj.hit(uid, sid, hand["session_id"], version=hand["version"], request_id=key)
+        except bj.SessionMismatchError:
+            return None
+
+    results = concurrent(app, [lambda w: draw("a"), lambda w: draw("a" if same_key else "b")])
+    assert results.count(None) == (0 if same_key else 1)
+    db.session.expire_all()
+    state = bj.get_active_session(uid, sid)
+    assert state["player_hand"] == ["3", "4", "3"]
+    assert all(result is None or result == state for result in results)
+
+
+def test_case_buttons_reflect_each_price_and_exact_balance(client, channel):
+    uid, sid, _ = channel
+    streamer = db.session.get(Streamer, sid)
+    create_case(streamer, "Exact", 100, is_active=True)
+    expensive = create_case(streamer, "Expensive", 150, is_active=True)
+    client.get("/auth/dev/viewer")
+    html = client.get("/s/teststream/cases").get_data(as_text=True)
+    assert 'data-case-title="Expensive" disabled' in html
+    assert "Не хватает 50" in html
+    assert "Открыть за 70" in html and "Открыть за 100" in html
+    assert html.count('data-case-title="Exact" disabled') == 0
+    change_balance(uid, sid, 50, "manual_adjust")
+    html = client.get("/s/teststream/cases").get_data(as_text=True)
+    assert 'data-case-title="Expensive" disabled' not in html
+    assert f"Открыть за {expensive.price}" in html
+
+
+def test_wallet_history_uses_moscow_time_across_midnight(client, channel):
+    from datetime import datetime, timezone
+    from app.utils.time import moscow_time
+
+    stamp = datetime(2026, 12, 31, 22, 45, tzinfo=timezone.utc)
+    assert moscow_time(stamp.replace(tzinfo=None)) == "01.01 01:45 МСК"
+    assert moscow_time(stamp, "%d.%m.%Y") == "01.01.2027"
+    tx = Transaction.query.one()
+    tx.created_at = stamp
+    db.session.commit()
+    client.get("/auth/dev/viewer")
+    html = client.get("/cabinet?tab=viewer").get_data(as_text=True)
+    assert "01.01 01:45 МСК" in html
+    assert "31.12 22:45" not in html

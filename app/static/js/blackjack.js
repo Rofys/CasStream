@@ -83,12 +83,24 @@ document.addEventListener("DOMContentLoaded", function () {
   let prevDealerLen = 0;
   let prevStatus = "none";
   let currentSessionId = null;
+  let currentVersion = 0;
   let renderedPlayerKey = "";
   let renderedDealerKey = "";
   let isBusy = false;
   let isInitialized = false;
   let isSyncingState = false;
-  let stateEpoch = 0;
+  // Only an unanswered move survives reload. Ordinary visits ask for the active hand.
+  const recoveryKey = window.BJ_CONFIG.recoveryKey;
+  let pendingId = null;
+  try { pendingId = sessionStorage.getItem(recoveryKey); } catch (e) {}
+
+  function rememberMove(id) {
+    pendingId = id || null;
+    try {
+      if (pendingId) sessionStorage.setItem(recoveryKey, String(pendingId));
+      else sessionStorage.removeItem(recoveryKey);
+    } catch (e) {}
+  }
 
   const BJ_BET_KEY = "casstream_bj_bet_" + ((window.BJ_CONFIG && window.BJ_CONFIG.slug) || "default");
   try {
@@ -321,6 +333,7 @@ document.addEventListener("DOMContentLoaded", function () {
       if (window.CasSyncSwitcherBalance) window.CasSyncSwitcherBalance(state.balance);
     }
 
+    currentVersion = state.version;
     currentSessionId = state.status === "active" ? (state.session_id || null) : null;
     prevPlayerLen = pCards.length;
     prevDealerLen = dCards.length;
@@ -339,7 +352,7 @@ document.addEventListener("DOMContentLoaded", function () {
       try {
         data = await res.json();
       } catch (parseErr) {
-        data = {};
+        if (res.ok) throw parseErr;
       }
       return { res: res, data: data };
     } finally {
@@ -356,14 +369,16 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   async function runAction(url, body) {
-    if (isBusy || !isInitialized) return;
+    if (isBusy || isSyncingState || !isInitialized || pendingId) return;
     isBusy = true;
-    stateEpoch += 1;
+    rememberMove(body && body.session_id);
     saveBjBet();
     syncButtons({ status: prevStatus, player_hand: new Array(prevPlayerLen) });
     let shouldResync = false;
     try {
-      const result = await post(url, body);
+      const bytes = crypto.getRandomValues(new Uint8Array(16));
+      const request_id = Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
+      const result = await post(url, { ...body, request_id });
       if (!result.res.ok) {
         const errMsg = result.data.error || "Ошибка";
         if (result.data && result.data.state) {
@@ -385,11 +400,12 @@ document.addEventListener("DOMContentLoaded", function () {
               : null
           );
         }
-        if (result.res.status === 409 || /нет активной партии|уже есть активная/i.test(errMsg)) {
+        if (result.res.status >= 500 || result.res.status === 409 || /нет активной партии|уже есть активная/i.test(errMsg)) {
           shouldResync = true;
         }
         return;
       }
+      if (!result.data.status) throw new Error("Missing hand status");
       await renderState(result.data, true);
     } catch (e) {
       resultEl.textContent = "Связь прервана — синхронизируем стол...";
@@ -397,8 +413,11 @@ document.addEventListener("DOMContentLoaded", function () {
       shouldResync = true;
     } finally {
       isBusy = false;
-      syncButtons({ status: prevStatus, player_hand: new Array(prevPlayerLen) });
       if (shouldResync) await loadState(false);
+      else {
+        rememberMove(null);
+        syncButtons({ status: prevStatus, player_hand: new Array(prevPlayerLen) });
+      }
     }
   }
 
@@ -422,15 +441,15 @@ document.addEventListener("DOMContentLoaded", function () {
   });
 
   hitBtn.addEventListener("click", function () {
-    runAction(window.BJ_CONFIG.hitUrl, currentSessionId ? { session_id: currentSessionId } : null);
+    runAction(window.BJ_CONFIG.hitUrl, currentSessionId ? { session_id: currentSessionId, version: currentVersion } : null);
   });
 
   standBtn.addEventListener("click", function () {
-    runAction(window.BJ_CONFIG.standUrl, currentSessionId ? { session_id: currentSessionId } : null);
+    runAction(window.BJ_CONFIG.standUrl, currentSessionId ? { session_id: currentSessionId, version: currentVersion } : null);
   });
 
   doubleBtn.addEventListener("click", function () {
-    runAction(window.BJ_CONFIG.doubleUrl, currentSessionId ? { session_id: currentSessionId } : null);
+    runAction(window.BJ_CONFIG.doubleUrl, currentSessionId ? { session_id: currentSessionId, version: currentVersion } : null);
   });
 
   document.addEventListener("keydown", function (e) {
@@ -453,22 +472,22 @@ document.addEventListener("DOMContentLoaded", function () {
   async function loadState(preserveFinishedResult) {
     if (isSyncingState || isBusy) return;
     isSyncingState = true;
-    const reqEpoch = stateEpoch;
+    isInitialized = false;
+    syncButtons({ status: prevStatus, player_hand: new Array(prevPlayerLen) });
     try {
-      const result = await fetchJsonWithTimeout(window.BJ_CONFIG.stateUrl, { method: "GET" }, 12000);
-      if (reqEpoch !== stateEpoch || isBusy) {
-        return;
-      }
+      const url = new URL(window.BJ_CONFIG.stateUrl, window.location.href);
+      if (pendingId) url.searchParams.set("session_id", pendingId);
+      const result = await fetchJsonWithTimeout(url.href, { method: "GET" }, 12000);
       if (!result.res.ok) {
-        if (!preserveFinishedResult) {
+        if (pendingId || !preserveFinishedResult) {
           resultEl.textContent = result.data.error || "Ошибка загрузки состояния стола";
         }
         return;
       }
       const data = result.data || {};
-      isInitialized = true;
+      if (!data.status) throw new Error("Missing hand status");
       if (data.status && data.status !== "none") {
-        await renderState(data, false);
+        await renderState(data, Boolean(pendingId) && data.status !== "active");
       } else if (!preserveFinishedResult || prevStatus === "active" || prevStatus === "none") {
         if (prevStatus === "active") {
           playerHandEl.innerHTML = "";
@@ -490,18 +509,21 @@ document.addEventListener("DOMContentLoaded", function () {
         resultEl.textContent = "Выберите ставку для раздачи";
         syncButtons({ status: "none" });
       }
+      rememberMove(null);
     } catch (e) {
-      if (!preserveFinishedResult) {
-        resultEl.textContent = "Ошибка загрузки состояния стола";
+      if (pendingId || !preserveFinishedResult) {
+        resultEl.textContent = "Не удалось обновить стол. Проверьте связь и обновите страницу.";
       }
     } finally {
       isSyncingState = false;
-      if (!isInitialized) {
-        isInitialized = true;
-        syncButtons({ status: prevStatus, player_hand: new Array(prevPlayerLen) });
-      }
+      isInitialized = !pendingId;
+      syncButtons({ status: prevStatus, player_hand: new Array(prevPlayerLen) });
     }
   }
+
+  window.addEventListener("online", function () {
+    if (pendingId) loadState(false);
+  });
 
   document.addEventListener("visibilitychange", function () {
     if (document.visibilityState === "visible" && !isBusy) {

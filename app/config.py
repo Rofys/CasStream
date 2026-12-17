@@ -29,8 +29,8 @@ def normalize_database_url(url, default=None):
     raw = (url or "").strip()
     if not raw:
         return default
-    if raw.startswith("postgres://"):
-        return "postgresql://" + raw[len("postgres://"):]
+    if raw.startswith(("postgres://", "postgresql://")):
+        return "postgresql+psycopg2://" + raw.split("://", 1)[1]
     return raw
 
 

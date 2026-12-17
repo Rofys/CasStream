@@ -1,4 +1,5 @@
-from flask import Blueprint, redirect, url_for
+from flask import Blueprint, current_app, redirect, url_for
+from itsdangerous import BadData, URLSafeTimedSerializer
 from sqlalchemy.orm import joinedload
 
 from app.models import ChannelModerator, Streamer
@@ -61,3 +62,18 @@ def safe_cabinet_redirect(user, requested_tab=None, default_tab="viewer", **extr
         if v is not None and v != "":
             params[k] = v
     return redirect(url_for("cabinet.index", **params))
+
+
+def redemption_notice_serializer():
+    # A shared session cookie cannot distinguish concurrent redirects from two tabs.
+    return URLSafeTimedSerializer(current_app.secret_key, salt="cabinet.redemption-notice")
+
+
+def redemption_messages(user_id, token):
+    if not token:
+        return []
+    try:
+        owner, category, message = redemption_notice_serializer().loads(token, max_age=120)
+    except BadData:
+        return []
+    return [(category, message)] if owner == user_id else []

@@ -93,10 +93,10 @@ def test_insufficient_funds(client, app):
         assert tx_count_after == tx_count_before
 
 
-def test_catalog_versions_stylesheets_by_content(client):
+def test_catalog_versions_styles_and_scripts_by_content(client):
     html = client.get("/").get_data(as_text=True)
-    for name in ("style", "community", "finish"):
-        path = f"/static/css/{name}.css"
+    for asset in ("css/style.css", "css/community.css", "css/finish.css", "js/app.js"):
+        path = f"/static/{asset}"
         response = client.get(path)
         assert response.status_code == 200
         version = hashlib.sha256(response.data).hexdigest()[:16]

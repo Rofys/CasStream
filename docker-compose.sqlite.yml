@@ -31,7 +31,11 @@ services:
       ENABLE_BACKGROUND_WORKER: "False"
       DATABASE_URL: ${DATABASE_URL:-sqlite:////app/instance/app.db}
     healthcheck:
-      disable: true
+      test: ["CMD", "flask", "worker-health"]
+      interval: 60s
+      timeout: 10s
+      start_period: 120s
+      retries: 3
     volumes:
       - sqlite_data:/app/instance
     depends_on:

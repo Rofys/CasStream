@@ -14,6 +14,15 @@
   {% endif %}
 {% endblock %}
 {% block content %}
+  {% if 'decision_notice' in request.args %}
+    <script>
+      (() => {
+        const url = new URL(location.href);
+        url.searchParams.delete("decision_notice");
+        history.replaceState(history.state, "", url);
+      })();
+    </script>
+  {% endif %}
   {% if tab in ['viewer', 'inventory'] %}
     <header class="profile-cover">
       {% set profile_name = current_user.display_name or current_user.username %}
@@ -84,6 +93,7 @@
     'slot_bet': 'Ставка (Слоты)',
     'slot_win': 'Выигрыш (Слоты)',
     'bj_bet': 'Ставка (Блэкджек)',
+    'bj_double': 'Удвоение ставки (Блэкджек)',
     'bj_win': 'Выигрыш (Блэкджек)',
     'bj_refund': 'Возврат (Блэкджек)',
     'case_open': 'Открытие кейса',
@@ -153,7 +163,7 @@
                               {% if tx.amount > 0 %}+{% endif %}{{ tx.amount }}
                             </td>
                             <td class="tabular">{{ tx.balance_after }}</td>
-                            <td class="muted tabular">{{ tx.created_at.strftime('%d.%m %H:%M') if tx.created_at else '' }}</td>
+                            <td class="muted tabular">{{ tx.created_at|moscow_time }}</td>
                           </tr>
                         {% endfor %}
                       </tbody>
@@ -288,7 +298,7 @@
                     <span>{{ inv_st.user.display_name or inv_st.user.username }} (@{{ inv_st.slug }})</span>
                   </a>
                   {% if inv.created_at %}
-                    <span class="muted tabular">{{ inv.created_at.strftime('%d.%m.%Y') }}</span>
+                    <span class="muted tabular">{{ inv.created_at|moscow_time('%d.%m.%Y') }}</span>
                   {% endif %}
                 </div>
               {% endif %}
@@ -381,6 +391,8 @@
         <div class="card-header">
           <h2>Очередь выдачи призов: @{{ selected_mod_streamer.slug }}</h2>
         </div>
+        {% from 'partials/reward_search.html' import reward_search, reward_pager with context %}
+        {{ reward_search() }}
         {% if mod_redemption_requests %}
           {% with queue=mod_redemption_requests, queue_channel=selected_mod_streamer %}
           {% include 'partials/reward_queue.html' %}
@@ -394,10 +406,11 @@
         <div class="card">
           <div class="card-header">
             <h2>Архив обработанных заявок: @{{ selected_mod_streamer.slug }}</h2>
-            <span class="badge">{{ mod_redemption_archive|length }}</span>
+            <span class="badge">{{ archive_info.total }}</span>
           </div>
-          <details class="wallet-tx-details" style="margin-top:0; border-top:none; padding-top:0;">
-            <summary class="btn btn-secondary btn-sm">Показать архив ({{ mod_redemption_archive|length }})</summary>
+          <details id="reward-archive" {% if request.args.get('archive_page') or reward_q %}open{% endif %} class="wallet-tx-details" style="margin-top:0; border-top:none; padding-top:0;">
+            <summary class="btn btn-secondary btn-sm">Показать архив ({{ archive_info.total }})</summary>
+            {{ reward_pager(archive_info, 'archive_page', 'Архив') }}
             <div class="table-wrap" style="margin-top:10px;">
               <table>
                 <thead><tr><th>Награда</th><th>Зритель</th><th>Статус</th><th>Ответ / Дата</th></tr></thead>
@@ -422,7 +435,7 @@
                         <div>{{ req.processor_comment or "—" }}</div>
                         <div class="muted tabular" style="font-size:0.76rem;">
                           {% if proc_u %}@{{ proc_u.username }} • {% endif %}
-                          {{ req.processed_at.strftime('%d.%m %H:%M') if req.processed_at else '' }}
+                          {{ req.processed_at|moscow_time }}
                         </div>
                       </td>
                     </tr>
@@ -928,7 +941,7 @@
                 <div class="inline-form">
                   <form class="inline-form" method="post" action="{{ url_for('cabinet.update_case_item_weight_route', item_id=item.id) }}">
                     <input type="hidden" name="tab" value="streamer">
-                    <input type="number" name="weight" min="1" required aria-label="Вес предмета {{ item.title }}" value="{{ item.weight }}" style="width:82px;">
+                    <input type="number" name="weight" data-item-id="{{ item.id }}" min="1" max="2147483647" required aria-label="Вес предмета {{ item.title }}" value="{{ item.weight }}" style="width:82px;">
                     <button type="submit" class="btn btn-secondary btn-sm">Сохранить вес</button>
                   </form>
                   <form method="post" action="{{ url_for('cabinet.delete_case_item_route', item_id=item.id) }}" style="display:inline">
@@ -942,6 +955,12 @@
             {% endfor %}
           </div>
 
+          {% if entry['case_items'] %}
+            <form method="post" data-save-weights hidden action="{{ url_for('cabinet.update_case_item_weights_route', case_id=c.id) }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button class="btn btn-primary btn-sm" type="submit" disabled>Сохранить состав</button>
+            </form>
+          {% endif %}
           <h3 class="new-item-title">Новый предмет</h3>
           <form class="inline-form new-item" method="post" action="{{ url_for('cabinet.add_case_item_route', case_id=c.id) }}" style="margin-bottom:10px;">
             <input type="hidden" name="tab" value="streamer">
@@ -1052,7 +1071,7 @@
             <tbody data-expandable-list data-initial="5" data-step="10">
               {% for log in audit_entries %}
                 <tr>
-                  <td class="muted tabular">{{ log.created_at.strftime('%d.%m %H:%M') if log.created_at else '' }}</td>
+                  <td class="muted tabular">{{ log.created_at|moscow_time }}</td>
                   <td><span class="badge {{ log.badge_class }}">{{ log.label }}</span></td>
                   <td class="muted">{{ log.actor_label }}</td>
                   <td>
@@ -1073,7 +1092,7 @@
     </div>
       </div>
     </div>
-    <script defer src="{{ url_for('static', filename='js/studio.js') }}"></script>
+    <script defer src="{{ url_for('static', filename='js/studio.js') }}?v=2"></script>
   {% endif %}
 
   {% if tab == 'redemptions' and current_user.streamer %}
@@ -1082,6 +1101,8 @@
         <h2>Очередь выдачи призов канала @{{ current_user.streamer.slug }}</h2>
         <span class="muted">Выполните или отклоните заявки зрителей на награды</span>
       </div>
+      {% from 'partials/reward_search.html' import reward_search, reward_pager with context %}
+      {{ reward_search() }}
       {% if redemption_requests %}
         {% with queue=redemption_requests, queue_channel=current_user.streamer %}
           {% include 'partials/reward_queue.html' %}
@@ -1094,11 +1115,12 @@
     <div class="card">
       <div class="card-header">
         <h2>Архив выданных и отклонённых заявок</h2>
-        {% if redemption_archive %}<span class="badge">{{ redemption_archive|length }}</span>{% endif %}
+        {% if redemption_archive %}<span class="badge">{{ archive_info.total }}</span>{% endif %}
       </div>
       {% if redemption_archive %}
-        <details class="wallet-tx-details" style="margin-top:0; border-top:none; padding-top:0;">
-          <summary class="btn btn-secondary btn-sm">Показать архив ({{ redemption_archive|length }})</summary>
+        <details id="reward-archive" {% if request.args.get('archive_page') or reward_q %}open{% endif %} class="wallet-tx-details" style="margin-top:0; border-top:none; padding-top:0;">
+          <summary class="btn btn-secondary btn-sm">Показать архив ({{ archive_info.total }})</summary>
+          {{ reward_pager(archive_info, 'archive_page', 'Архив') }}
           <div class="table-wrap" style="margin-top:10px;">
             <table>
               <thead><tr><th>Награда</th><th>Зритель</th><th>Статус</th><th>Ответ / Дата</th></tr></thead>
@@ -1123,7 +1145,7 @@
                       <div>{{ req.processor_comment or "—" }}</div>
                       <div class="muted tabular" style="font-size:0.76rem;">
                         {% if proc_u %}@{{ proc_u.username }} • {% endif %}
-                        {{ req.processed_at.strftime('%d.%m %H:%M') if req.processed_at else '' }}
+                        {{ req.processed_at|moscow_time }}
                       </div>
                     </td>
                   </tr>
@@ -1192,7 +1214,7 @@
                     {{ "активен" if invite.is_active else "неактивен" }}
                   </span>
                 </td>
-                <td class="muted tabular">{{ invite.expires_at.strftime('%d.%m.%Y') if invite.expires_at else "—" }}</td>
+                <td class="muted tabular">{{ invite.expires_at|moscow_time('%d.%m.%Y') if invite.expires_at else "—" }}</td>
               </tr>
             {% endfor %}
           </tbody>
@@ -1238,7 +1260,7 @@
                   <span class="badge {% if u.is_banned %}badge-danger{% else %}badge-success{% endif %}">
                     {{ "забанен" if u.is_banned else "активен" }}
                   </span>
-                  <div class="muted tabular" style="font-size:0.75rem; margin-top:3px;">{{ u.created_at.strftime('%d.%m.%Y') if u.created_at else '' }}</div>
+                  <div class="muted tabular" style="font-size:0.75rem; margin-top:3px;">{{ u.created_at|moscow_time('%d.%m.%Y') if u.created_at else '' }}</div>
                 </td>
                 <td>
                   <form method="post" data-review="access" data-recipient="@{{ u.username }}" action="{{ url_for('cabinet.toggle_ban_route', user_id=u.id) }}" style="display:inline">
@@ -1327,7 +1349,7 @@
             <tbody>
               {% for log in admin_audit_entries %}
                 <tr>
-                  <td class="muted tabular">{{ log.created_at.strftime('%d.%m %H:%M') if log.created_at else '' }}</td>
+                  <td class="muted tabular">{{ log.created_at|moscow_time }}</td>
                   <td><span class="badge {{ log.badge_class }}">{{ log.label }}</span></td>
                   <td class="muted">
                     <div>{{ log.actor_label }}</div>

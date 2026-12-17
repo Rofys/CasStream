@@ -8,8 +8,22 @@ tests:
   stage: test
   script:
     - python -m pip install -r requirements.txt
+    - python -m pip check && gunicorn --version
     - python -m pytest -q
     - DATABASE_URL=sqlite:////tmp/casstream-ci.db python -m flask --app run db upgrade
+
+postgres_tests:
+  stage: test
+  image: ubuntu:24.04
+  variables:
+    DEBIAN_FRONTEND: noninteractive
+  script:
+    - apt-get update -qq && apt-get install -y --no-install-recommends postgresql-16 python3-venv ca-certificates
+    - python3 -m venv /opt/test && /opt/test/bin/python -m pip install -r requirements.txt
+    - useradd -m tester
+    - cp -R app migrations tests pytest.ini run.py deploy /home/tester/
+    - cd /home/tester && chown -R tester:tester .
+    - runuser -u tester -- env PATH="/opt/test/bin:/usr/lib/postgresql/16/bin:$PATH" python -m pytest -q --postgres
 
 .ssh_job:
   before_script:
@@ -38,7 +52,7 @@ production:
       when: manual
       allow_failure: false
   script:
-    - bash deploy/gitlab-publish.sh
+    - bash deploy/gitlab-publish.sh --postgres
 
 rollback_production:
   extends: .ssh_job

@@ -296,6 +296,12 @@ def test_eventsub_verification_signature_and_redemption_idempotency(client, app)
     assert r2.status_code == 200
     assert r2.get_json()["status"] == "duplicate"
 
+    # A new notification ID must not pay for the same Twitch purchase twice.
+    headers["Twitch-Eventsub-Message-Id"] = "second-delivery"
+    headers["Twitch-Eventsub-Message-Signature"] = _sign_eventsub(secret, "second-delivery", now_iso, notif_body)
+    r3 = client.post("/api/twitch/eventsub", data=notif_body, content_type="application/json", headers=headers)
+    assert r3.get_json()["status"] == "duplicate"
+
     with app.app_context():
         viewer = User.query.filter_by(twitch_id="777001").first()
         assert viewer is not None
@@ -687,3 +693,89 @@ def test_csrf_protection_and_health_endpoint(client, app):
     # EventSub webhook remains CSRF-exempt (protected by Twitch signature instead -> 403 on bad sig)
     r_es = client.post("/api/twitch/eventsub", data=b"{}", content_type="application/json")
     assert r_es.status_code == 403
+
+
+@pytest.mark.parametrize("remote,expected,patches", [
+    ("CANCELED", "refunded", 0),
+    ("UNFULFILLED", "refunded", 1),
+    ("FULFILLED", "sync_abandoned", 0),
+])
+def test_interrupted_refund_reconciles_with_twitch(app, monkeypatch, remote, expected, patches):
+    from unittest.mock import Mock
+    from app.services.twitch import eventsub, rewards
+
+    st = Streamer(user=User(username="host", twitch_id="100"), slug="host", is_active=True,
+                  twitch_access_token_enc="stub")
+    db.session.add(st)
+    db.session.commit()
+    mapping = upsert_reward_mapping(st, "reward", 50, managed_by_app=True)
+    payload = {"event": {"id": "purchase", "reward": {"id": "reward"}}}
+    monkeypatch.setattr(eventsub, "update_redemption_status", Mock(side_effect=SystemExit))
+    with pytest.raises(SystemExit):
+        eventsub._cancel_and_log_refund(
+            message_id="interrupted", sub_type="channel.channel_points_custom_reward_redemption.add",
+            streamer=st, mapping=mapping, reward_id="reward", redemption_id="purchase",
+            viewer_twitch_id="101", viewer_login="viewer", payload=payload, reason="viewer_not_logged_in",
+        )
+    db.session.remove()
+    ev = TwitchEventLog.query.one()
+    assert ev.status == "refunding"
+    assert eventsub.retry_pending_redemption_syncs()["retried"] == 0
+    ev.created_at -= timedelta(minutes=5)
+    db.session.commit()
+    response = Mock()
+    response.json.return_value = {"data": [{"id": "purchase", "status": remote}]}
+    get = Mock(return_value=response)
+    patch = Mock()
+    monkeypatch.setattr(rewards, "twitch_streamer_request", get)
+    monkeypatch.setattr(eventsub, "update_redemption_status", patch)
+    assert eventsub.retry_pending_redemption_syncs()["retried"] == 1
+    assert get.call_args.args[1] == "GET"
+    assert get.call_args.kwargs["params"]["id"] == "purchase"
+    assert patch.call_count == patches
+    if patches:
+        assert patch.call_args.args[3] == "CANCELED"
+    assert ev.status == expected
+    assert eventsub.retry_pending_redemption_syncs()["retried"] == 0
+
+
+def test_parallel_twitch_deliveries_and_log_cleanup(app):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    from app.models import TwitchRedemptionReceipt
+    from app.services.twitch.eventsub import cleanup_old_twitch_events
+
+    app.config["TWITCH_EVENTSUB_SECRET"] = secret = "fixture-secret"
+    st = Streamer(user=User(username="host", twitch_id="711"), slug="host", is_active=True)
+    db.session.add_all([st, User(username="viewer", twitch_id="712")])
+    db.session.commit()
+    upsert_reward_mapping(st, "reward", 250)
+    gate = Barrier(2)
+
+    def deliver(mid, wait=False):
+        raw = json.dumps({
+            "subscription": {"type": "channel.channel_points_custom_reward_redemption.add"},
+            "event": {"id": "one-purchase", "broadcaster_user_id": "711",
+                      "user_id": "712", "reward": {"id": "reward"}},
+        }).encode()
+        timestamp = datetime.now(timezone.utc).isoformat()
+        headers = {
+            "Twitch-Eventsub-Message-Id": mid,
+            "Twitch-Eventsub-Message-Type": "notification",
+            "Twitch-Eventsub-Message-Timestamp": timestamp,
+            "Twitch-Eventsub-Message-Signature": _sign_eventsub(secret, mid, timestamp, raw),
+        }
+        if wait:
+            gate.wait(timeout=5)
+        return app.test_client().post("/api/twitch/eventsub", data=raw, headers=headers,
+                                      content_type="application/json").json["status"]
+
+    with ThreadPoolExecutor(2) as pool:
+        assert sorted(pool.map(lambda mid: deliver(mid, True), ["a", "b"])) == ["duplicate", "processed"]
+    TwitchEventLog.query.one().created_at -= timedelta(days=40)
+    db.session.commit()
+    assert cleanup_old_twitch_events() == 1
+    assert deliver("c") == "duplicate"
+    assert TwitchRedemptionReceipt.query.count() == 1
+    assert Wallet.query.one().balance == 250
+    assert Transaction.query.filter_by(tx_type="twitch_redeem").count() == 1

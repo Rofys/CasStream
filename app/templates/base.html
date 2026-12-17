@@ -91,7 +91,7 @@
   {% endif %}
 
   <main class="container page-shell">
-    {% with messages = get_flashed_messages(with_categories=true) %}
+    {% with messages = get_flashed_messages(with_categories=true) + (page_messages|default([])) %}
       {% if messages %}
         <div id="flash-data" data-messages='{{ messages|tojson }}'></div>
       {% endif %}

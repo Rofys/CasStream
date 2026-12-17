@@ -16,7 +16,7 @@ def init_site_mode(app):
 
     @app.before_request
     def check_site_mode():
-        if request.endpoint in {"static", "main.health", "twitch_api.eventsub_webhook"}:
+        if request.endpoint in {"static", "main.health", "ready", "worker_health", "twitch_api.eventsub_webhook"}:
             return
 
         # Preserve the latest mode event if audit retention is introduced.

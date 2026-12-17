@@ -104,6 +104,9 @@ def test_wallet_locking_refreshes_stale_identity_map_no_lost_update(app):
         # _lock_wallet MUST refresh stale balance to 900 via populate_existing()
         locked = _lock_wallet(uid, sid)
         assert locked.balance == 900
+        # Release FOR UPDATE before the second writer, then cache the old balance again.
+        db.session.commit()
+        assert locked.balance == 900
 
         # Simulate another concurrent commit (-150 -> 750) before change_balance
         with db.engine.begin() as conn:
@@ -561,9 +564,8 @@ def test_banned_user_not_mutated_during_twitch_oauth_callback(app, monkeypatch):
         assert db.session.get(Streamer, st_id).twitch_access_token_enc is None
 
 
-def test_alembic_roundtrip_downgrade_and_upgrade_and_prod_worker_guard(tmp_path, monkeypatch):
-    db_file = tmp_path / "roundtrip.db"
-    uri = f"sqlite:///{db_file}"
+def test_alembic_roundtrip_downgrade_and_upgrade_and_prod_worker_guard(database_url, monkeypatch):
+    uri = database_url
     app = create_app("testing", config_overrides={"SQLALCHEMY_DATABASE_URI": uri})
     with app.app_context():
         upgrade()

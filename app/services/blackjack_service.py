@@ -6,7 +6,7 @@ from sqlalchemy.orm.attributes import flag_modified
 from app import db
 from app.models import GameConfig, BlackjackSession, Wallet
 from app.services.alert_service import emit_stream_alert
-from app.services.operation_service import begin_sqlite_write
+from app.services.operation_service import run_operation
 from app.services.economy_service import (
     InsufficientFundsError,
     change_balance,
@@ -142,18 +142,9 @@ def _get_active_session(user_id, streamer_id, for_update=False):
     return query.first()
 
 
-def _verify_session_id(session, expected_session_id):
-    if expected_session_id is None or str(expected_session_id).strip() == "":
-        return
-    try:
-        expected_id = int(expected_session_id)
-    except (TypeError, ValueError):
-        raise ValueError("Некорректный идентификатор партии")
-    if session.id != expected_id:
-        raise SessionMismatchError(
-            "Состояние стола обновилось — синхронизируем текущую партию",
-            current_state=_serialize(session, reveal=False),
-        )
+def _version(session):
+    # Every non-terminal move adds exactly one player card. Stand ends the hand.
+    return len(session.player_hand_json or []) - 2 + int(session.status != "active")
 
 
 def _serialize(session, reveal=False, wallet=None):
@@ -171,6 +162,7 @@ def _serialize(session, reveal=False, wallet=None):
     balance = wallet.balance if wallet is not None else 0
     return {
         "session_id": session.id,
+        "version": _version(session),
         "bet_amount": session.bet_amount,
         "status": session.status,
         "player_hand": list(player),
@@ -227,79 +219,26 @@ def get_active_session(user_id, streamer_id):
     return _serialize(session, reveal=False)
 
 
-def start_game(user_id, streamer_id, bet_amount):
+def get_session_state(user_id, streamer_id, session_id):
+    """Read a specific hand without replaying the move or settling it again."""
+    session = BlackjackSession.query.filter_by(
+        id=session_id, user_id=user_id, streamer_id=streamer_id
+    ).first()
+    if session is None:
+        return None
+    return _serialize(session, reveal=session.status in {"won", "lost", "push", "blackjack"})
+
+
+def start_game(user_id, streamer_id, bet_amount, *, request_id=None):
     bet = parse_strict_int(
         bet_amount, "Ставка", min_value=1, max_value=INT32_MAX, exc_cls=InvalidBetError
     )
 
-    cfg = _get_blackjack_config()
-    if not cfg.is_enabled:
-        raise GameDisabledError("Игра отключена")
-    if bet < cfg.min_bet or bet > cfg.max_bet:
-        raise InvalidBetError(f"Ставка должна быть от {cfg.min_bet} до {cfg.max_bet}")
-
     try:
-        # Lock the user's channel wallet row first to serialize concurrent start requests.
-        begin_sqlite_write()
-        _lock_wallet(user_id, streamer_id)
-
-        existing = _get_active_session(user_id, streamer_id, for_update=True)
-        if existing is not None:
-            raise ActiveSessionExistsError(
-                "Уже есть активная партия",
-                current_state=_serialize(existing, reveal=False),
-            )
-
-        change_balance(user_id, streamer_id, -bet, "bj_bet", commit=False)
-
-        deck = _new_deck(decks=_decks_count(cfg))
-        player = [deck.pop(), deck.pop()]
-        dealer = [deck.pop(), deck.pop()]
-
-        player_bj = is_blackjack(player)
-        dealer_bj = is_blackjack(dealer)
-        reveal = False
-        initial_status = "active"
-        if player_bj or dealer_bj:
-            reveal = True
-            if player_bj and dealer_bj:
-                initial_status = "push"
-            elif player_bj:
-                initial_status = "blackjack"
-            else:
-                initial_status = "lost"
-
-        session = BlackjackSession(
-            user_id=user_id,
-            streamer_id=streamer_id,
-            bet_amount=bet,
-            deck_json=deck,
-            player_hand_json=player,
-            dealer_hand_json=dealer,
-            status=initial_status,
+        return run_operation(
+            user_id, streamer_id, request_id, f"bj:start:{bet}",
+            lambda: _deal(user_id, streamer_id, bet),
         )
-        db.session.add(session)
-        db.session.flush()
-
-        if player_bj or dealer_bj:
-            if player_bj and dealer_bj:
-                change_balance(user_id, streamer_id, bet, "bj_refund", commit=False)
-            elif player_bj:
-                payout = int(bet * _blackjack_payout_multiplier(cfg))
-                change_balance(user_id, streamer_id, payout, "bj_win", commit=False)
-                emit_stream_alert(
-                    streamer_id=streamer_id,
-                    alert_type="game_win",
-                    title=f"BLACKJACK! +{payout}",
-                    subtitle=f"Ставка {bet} • Блэкджек",
-                    rarity="epic",
-                    amount=payout,
-                    actor_id=user_id,
-                    commit=False,
-                )
-            session.updated_at = utcnow()
-
-        db.session.commit()
     except IntegrityError:
         db.session.rollback()
         existing = _get_active_session(user_id, streamer_id)
@@ -309,102 +248,131 @@ def start_game(user_id, streamer_id, bet_amount):
                 current_state=_serialize(existing, reveal=False),
             )
         raise
-    except Exception:
-        db.session.rollback()
-        raise
+
+
+def _deal(user_id, streamer_id, bet):
+    cfg = _get_blackjack_config()
+    if not cfg.is_enabled:
+        raise GameDisabledError("Игра отключена")
+    if bet < cfg.min_bet or bet > cfg.max_bet:
+        raise InvalidBetError(f"Ставка должна быть от {cfg.min_bet} до {cfg.max_bet}")
+
+    _lock_wallet(user_id, streamer_id)
+
+    existing = _get_active_session(user_id, streamer_id, for_update=True)
+    if existing is not None:
+        raise ActiveSessionExistsError(
+            "Уже есть активная партия",
+            current_state=_serialize(existing, reveal=False),
+        )
+
+    change_balance(user_id, streamer_id, -bet, "bj_bet", commit=False)
+
+    deck = _new_deck(decks=_decks_count(cfg))
+    player = [deck.pop(), deck.pop()]
+    dealer = [deck.pop(), deck.pop()]
+
+    player_bj = is_blackjack(player)
+    dealer_bj = is_blackjack(dealer)
+    reveal = False
+    initial_status = "active"
+    if player_bj or dealer_bj:
+        reveal = True
+        if player_bj and dealer_bj:
+            initial_status = "push"
+        elif player_bj:
+            initial_status = "blackjack"
+        else:
+            initial_status = "lost"
+
+    session = BlackjackSession(
+        user_id=user_id,
+        streamer_id=streamer_id,
+        bet_amount=bet,
+        deck_json=deck,
+        player_hand_json=player,
+        dealer_hand_json=dealer,
+        status=initial_status,
+    )
+    db.session.add(session)
+    db.session.flush()
+
+    if player_bj or dealer_bj:
+        if player_bj and dealer_bj:
+            change_balance(user_id, streamer_id, bet, "bj_refund", commit=False)
+        elif player_bj:
+            payout = int(bet * _blackjack_payout_multiplier(cfg))
+            change_balance(user_id, streamer_id, payout, "bj_win", commit=False)
+            emit_stream_alert(
+                streamer_id=streamer_id,
+                alert_type="game_win",
+                title=f"BLACKJACK! +{payout}",
+                subtitle=f"Ставка {bet} • Блэкджек",
+                rarity="epic",
+                amount=payout,
+                actor_id=user_id,
+                commit=False,
+            )
+        session.updated_at = utcnow()
 
     return _serialize(session, reveal=reveal)
 
 
-def hit(user_id, streamer_id, expected_session_id=None):
-    try:
-        begin_sqlite_write()
+def _move(user_id, streamer_id, action, expected_session_id, version, request_id):
+    sid = None if expected_session_id is None else parse_strict_int(
+        expected_session_id, "ID партии", min_value=1, max_value=INT32_MAX
+    )
+    if version is not None:
+        version = parse_strict_int(version, "Версия партии", min_value=0, max_value=INT32_MAX)
+    elif action == "hit":
+        # Legacy callers without a version may only draw from the initial hand.
+        version = 0
+
+    def apply():
         _lock_wallet(user_id, streamer_id)
         session = _get_active_session(user_id, streamer_id, for_update=True)
         if session is None:
             raise NoActiveSessionError("Нет активной партии")
-        _verify_session_id(session, expected_session_id)
+        if (sid is not None and sid != session.id) or (version is not None and version != _version(session)):
+            raise SessionMismatchError(
+                "Состояние стола обновилось — синхронизируем текущую партию",
+                current_state=_serialize(session),
+            )
 
-        deck = list(session.deck_json or [])
-        if not deck:
-            raise GameConfigError("Колода пуста")
-        card = deck.pop()
-        player = list(session.player_hand_json or [])
-        player.append(card)
-        session.deck_json = deck
-        session.player_hand_json = player
-        flag_modified(session, "deck_json")
-        flag_modified(session, "player_hand_json")
-        session.updated_at = utcnow()
-
-        player_val = hand_value(player)
-        reveal = False
-        if player_val > 21:
-            session.status = "lost"
-            reveal = True
-        elif player_val == 21:
-            # Automatically stand on 21 so a round never stays stuck active at 21.
+        if action == "stand":
             _resolve_dealer_and_settle(session, user_id, streamer_id)
-            reveal = True
+        else:
+            player = list(session.player_hand_json or [])
+            if action == "double":
+                if len(player) != 2:
+                    raise InvalidBetError("Удвоение доступно только с двумя картами")
+                change_balance(user_id, streamer_id, -session.bet_amount, "bj_double", commit=False)
+                session.bet_amount *= 2
 
-        db.session.commit()
-        return _serialize(session, reveal=reveal)
-    except Exception:
-        db.session.rollback()
-        raise
-
-
-def stand(user_id, streamer_id, expected_session_id=None):
-    try:
-        begin_sqlite_write()
-        _lock_wallet(user_id, streamer_id)
-        session = _get_active_session(user_id, streamer_id, for_update=True)
-        if session is None:
-            raise NoActiveSessionError("Нет активной партии")
-        _verify_session_id(session, expected_session_id)
-
-        _resolve_dealer_and_settle(session, user_id, streamer_id)
-        db.session.commit()
-    except Exception:
-        db.session.rollback()
-        raise
-    return _serialize(session, reveal=True)
-
-
-def double(user_id, streamer_id, expected_session_id=None):
-    try:
-        begin_sqlite_write()
-        _lock_wallet(user_id, streamer_id)
-        session = _get_active_session(user_id, streamer_id, for_update=True)
-        if session is None:
-            raise NoActiveSessionError("Нет активной партии")
-        _verify_session_id(session, expected_session_id)
-        player = list(session.player_hand_json or [])
-        if len(player) != 2:
-            raise InvalidBetError("Удвоение доступно только с двумя картами")
-
-        bet = session.bet_amount
-        change_balance(user_id, streamer_id, -bet, "bj_bet", commit=False)
-        session.bet_amount = bet * 2
-
-        deck = list(session.deck_json or [])
-        if not deck:
-            raise GameConfigError("Колода пуста")
-        player.append(deck.pop())
-        session.deck_json = deck
-        session.player_hand_json = player
-        flag_modified(session, "deck_json")
-        flag_modified(session, "player_hand_json")
+            deck = list(session.deck_json or [])
+            if not deck:
+                raise GameConfigError("Колода пуста")
+            player.append(deck.pop())
+            session.deck_json = deck
+            session.player_hand_json = player
+            value = hand_value(player)
+            if value > 21:
+                session.status = "lost"
+            elif value == 21 or action == "double":
+                _resolve_dealer_and_settle(session, user_id, streamer_id, emit_double_alert=action == "double")
         session.updated_at = utcnow()
+        return _serialize(session, reveal=session.status != "active")
 
-        if hand_value(player) > 21:
-            session.status = "lost"
-            db.session.commit()
-            return _serialize(session, reveal=True)
+    return run_operation(user_id, streamer_id, request_id, f"bj:{action}:{sid}:{version}", apply)
 
-        _resolve_dealer_and_settle(session, user_id, streamer_id, emit_double_alert=True)
-        db.session.commit()
-    except Exception:
-        db.session.rollback()
-        raise
-    return _serialize(session, reveal=True)
+
+def hit(user_id, streamer_id, expected_session_id=None, *, version=None, request_id=None):
+    return _move(user_id, streamer_id, "hit", expected_session_id, version, request_id)
+
+
+def stand(user_id, streamer_id, expected_session_id=None, *, version=None, request_id=None):
+    return _move(user_id, streamer_id, "stand", expected_session_id, version, request_id)
+
+
+def double(user_id, streamer_id, expected_session_id=None, *, version=None, request_id=None):
+    return _move(user_id, streamer_id, "double", expected_session_id, version, request_id)

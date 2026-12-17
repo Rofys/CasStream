@@ -1,4 +1,5 @@
 from flask import abort, current_app, flash, redirect, render_template, request, session, url_for
+from sqlalchemy import func, or_
 from sqlalchemy.orm import joinedload
 
 from app import db
@@ -21,6 +22,7 @@ from app.routes.cabinet.helpers import (
     compute_available_tabs,
     get_active_streamer,
     get_moderator_streamers,
+    redemption_messages,
 )
 from app.services.auth_service import get_current_user
 from app.services.economy_service import get_user_wallets, get_wallets_transactions_batch
@@ -131,9 +133,9 @@ def _load_inventory_context(user) -> dict:
     inv_streamer_choices = (
         db.session.query(Streamer)
         .options(joinedload(Streamer.user))
-        .join(UserInventory, UserInventory.streamer_id == Streamer.id)
-        .filter(UserInventory.user_id == user.id)
-        .distinct()
+        .filter(Streamer.id.in_(
+            db.session.query(UserInventory.streamer_id).filter(UserInventory.user_id == user.id)
+        ))
         .order_by(Streamer.slug.asc())
         .all()
     )
@@ -256,25 +258,57 @@ def _load_streamer_context(streamer) -> dict:
     }
 
 
-def _load_channel_redemptions(streamer_id: int) -> tuple[list, list]:
-    pending = (
-        RedemptionRequest.query.options(joinedload(RedemptionRequest.inventory_item))
-        .filter_by(streamer_id=streamer_id, status="pending")
-        .order_by(RedemptionRequest.created_at.desc(), RedemptionRequest.id.desc())
-        .limit(PENDING_REDEMPTIONS_LIMIT)
+def _redemption_page(query, timestamp, arg, size):
+    total = query.count()
+    pages = max(1, (total + size - 1) // size)
+    page = min(_parse_page_arg(arg), pages)
+    items = (
+        query.options(joinedload(RedemptionRequest.inventory_item))
+        .order_by(timestamp.desc(), RedemptionRequest.id.desc())
+        .offset((page - 1) * size)
+        .limit(size)
         .all()
     )
-    archive = (
-        RedemptionRequest.query.options(joinedload(RedemptionRequest.inventory_item))
-        .filter(
-            RedemptionRequest.streamer_id == streamer_id,
-            RedemptionRequest.status.in_(["completed", "rejected"]),
-        )
-        .order_by(RedemptionRequest.processed_at.desc(), RedemptionRequest.id.desc())
-        .limit(30)
-        .all()
+    return items, {"page": page, "pages": pages, "total": total}
+
+
+def _load_channel_redemptions(streamer_id: int, prefix="") -> dict:
+    term = request.args.get("reward_q", "").strip()
+    query = RedemptionRequest.query.filter_by(streamer_id=streamer_id)
+    if term:
+        query = query.join(User, RedemptionRequest.user_id == User.id).join(RedemptionRequest.inventory_item)
+        sqlite = db.engine.dialect.name == "sqlite"
+        def normalize(column):
+            if sqlite:
+                return func.casefold(column)
+            if db.engine.dialect.name == "postgresql":
+                # PostgreSQL's C locale only folds ASCII. Map Russian letters explicitly.
+                upper = "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ"
+                column = func.translate(column, upper, upper.lower())
+            return func.lower(column)
+
+        needle = term.casefold() if sqlite else term.lower()
+        query = query.filter(or_(
+            normalize(User.username).contains(needle.removeprefix("@") or needle, autoescape=True),
+            normalize(User.display_name).contains(needle, autoescape=True),
+            normalize(UserInventory.item_title_snapshot).contains(needle, autoescape=True),
+        ))
+
+    pending, queue_info = _redemption_page(
+        query.filter(RedemptionRequest.status == "pending"),
+        RedemptionRequest.created_at, "queue_page", PENDING_REDEMPTIONS_LIMIT,
     )
-    return pending, archive
+    archive, archive_info = _redemption_page(
+        query.filter(RedemptionRequest.status.in_(["completed", "rejected"])),
+        RedemptionRequest.processed_at, "archive_page", 30,
+    )
+    return {
+        prefix + "redemption_requests": pending,
+        prefix + "redemption_archive": archive,
+        "reward_q": term,
+        "queue_info": queue_info,
+        "archive_info": archive_info,
+    }
 
 
 def _load_admin_context() -> dict:
@@ -374,6 +408,7 @@ def index():
             return resp
 
     ctx = {
+        "page_messages": redemption_messages(user.id, request.args.get("decision_notice")),
         "user": user,
         "streamer": streamer,
         "currency": None,
@@ -448,17 +483,13 @@ def index():
     elif tab == "streamer" and streamer is not None:
         ctx.update(_load_streamer_context(streamer))
     elif tab == "redemptions" and streamer is not None:
-        pending, archive = _load_channel_redemptions(streamer.id)
-        ctx["redemption_requests"] = pending
-        ctx["redemption_archive"] = archive
+        ctx.update(_load_channel_redemptions(streamer.id))
     elif tab == "moderator" and moderator_streamers:
         sid = request.args.get("streamer_id")
         selected = next((st for st in moderator_streamers if sid and str(st.id) == str(sid)), None)
         selected = selected or moderator_streamers[0]
-        pending, archive = _load_channel_redemptions(selected.id)
         ctx["selected_mod_streamer"] = selected
-        ctx["mod_redemption_requests"] = pending
-        ctx["mod_redemption_archive"] = archive
+        ctx.update(_load_channel_redemptions(selected.id, prefix="mod_"))
     elif tab == "admin" and user.global_role == "admin":
         ctx.update(_load_admin_context())
 

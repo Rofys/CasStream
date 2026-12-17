@@ -24,13 +24,13 @@ def _make_response(payload, status_code=200):
     return resp
 
 
-def test_production_config_fail_fast_and_cookie_flags(monkeypatch, tmp_path):
-    assert normalize_database_url("postgres://u:p@host/db") == "postgresql://u:p@host/db"
-    assert normalize_database_url("postgresql://u:p@host/db") == "postgresql://u:p@host/db"
+def test_production_config_fail_fast_and_cookie_flags(monkeypatch, database_url):
+    assert normalize_database_url("postgres://u:p@host/db") == "postgresql+psycopg2://u:p@host/db"
+    assert normalize_database_url("postgresql://u:p@host/db") == "postgresql+psycopg2://u:p@host/db"
 
     # Default dev SECRET_KEY must be rejected in production
     monkeypatch.setenv("SECRET_KEY", "dev-secret-key-change-me")
-    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'prod.db'}")
+    monkeypatch.setenv("DATABASE_URL", database_url)
     with pytest.raises(RuntimeError, match="SECRET_KEY"):
         create_app("production")
 
@@ -46,7 +46,7 @@ def test_production_config_fail_fast_and_cookie_flags(monkeypatch, tmp_path):
         create_app("production")
 
     # Valid production config boots cleanly with secure cookie defaults
-    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'prod_ok.db'}")
+    monkeypatch.setenv("DATABASE_URL", database_url)
     monkeypatch.delenv("SESSION_COOKIE_SECURE", raising=False)
     monkeypatch.delenv("PREFERRED_URL_SCHEME", raising=False)
     prod_app = create_app("production")

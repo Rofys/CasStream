@@ -1,6 +1,8 @@
 from flask import current_app, flash, redirect, request, url_for
 
-from app.routes.cabinet.helpers import cabinet_bp, get_active_streamer, safe_cabinet_redirect
+from app.routes.cabinet.helpers import (
+    cabinet_bp, get_active_streamer, redemption_notice_serializer, safe_cabinet_redirect,
+)
 from app.services.auth_service import get_current_user
 from app.services.case_service import (
     CaseAccessError,
@@ -14,6 +16,7 @@ from app.services.case_service import (
     toggle_case,
     update_case,
     update_case_item_weight,
+    update_case_item_weights,
 )
 from app.utils.decorators import login_required, streamer_required
 
@@ -160,6 +163,26 @@ def add_case_item_from_template_route(case_id):
     return redirect(url_for("cabinet.index", tab="streamer"))
 
 
+@cabinet_bp.route("/cases/<int:case_id>/weights", methods=["POST"])
+@login_required
+@streamer_required
+def update_case_item_weights_route(case_id):
+    streamer = get_active_streamer(get_current_user())
+    try:
+        update_case_item_weights(
+            streamer, case_id, request.form.getlist("item_id"),
+            request.form.getlist("weight"), request.form.getlist("original_weight"),
+        )
+    except (CaseError, CaseAccessError) as exc:
+        flash(str(exc), "error")
+    except Exception:
+        current_app.logger.exception("Unexpected error saving weights for case %s", case_id)
+        flash("Не удалось сохранить веса предметов", "error")
+    else:
+        flash("Все веса кейса сохранены", "success")
+    return redirect(url_for("cabinet.index", tab="streamer", _anchor="studio-cases"))
+
+
 @cabinet_bp.route("/cases/items/<int:item_id>/weight", methods=["POST"])
 @login_required
 @streamer_required
@@ -209,14 +232,18 @@ def process_redemption_route(request_id):
     try:
         process_redemption(user, request_id, action, processor_comment=processor_comment, refund=refund)
     except (CaseError, CaseAccessError) as exc:
-        flash(str(exc), "error")
+        category, message = "error", str(exc)
     except Exception:
         current_app.logger.exception("Unexpected error processing redemption %s", request_id)
-        flash("Не удалось обработать заявку", "error")
+        category, message = "error", "Не удалось обработать заявку"
     else:
-        flash("Заявка обработана", "success")
+        category, message = "success", "Заявка обработана"
     tab = request.form.get("tab")
-    extra_params = {}
+    extra_params = {
+        key: request.form[key] for key in ("reward_q", "queue_page", "archive_page")
+        if request.form.get(key)
+    }
+    extra_params["decision_notice"] = redemption_notice_serializer().dumps((user.id, category, message))
     if tab == "moderator" and request.form.get("streamer_id"):
         extra_params["streamer_id"] = request.form.get("streamer_id")
     return safe_cabinet_redirect(user, requested_tab=tab, default_tab="redemptions", **extra_params)

@@ -18,10 +18,14 @@ instance
 *.db
 *.db-shm
 *.db-wal
-app/static/uploads/streamers/*
+app/static/uploads/*
 !app/static/uploads/.gitkeep
 tests
 NGROK_LOCAL_SETUP.md
 FRONTEND_HANDOFF.md
 BACKEND_TIPS.md
 spec.md
+
+AGENT.md
+AGENTS.md
+backups/

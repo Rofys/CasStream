@@ -3,6 +3,10 @@ import logging
 import os
 from pathlib import Path
 
+# Capture before importing application modules, including on a slow Passenger start.
+_generation = Path(__file__).resolve().parent.parent / "tmp" / "web-generation"
+_web_version = _generation.read_text().strip() if _generation.exists() else None
+
 from dotenv import load_dotenv
 from flask import Flask, g, jsonify, render_template, request
 from flask_migrate import Migrate
@@ -27,6 +31,8 @@ class _BoundedIntConverter(IntegerConverter):
 def _set_sqlite_pragma(dbapi_connection, connection_record):
     if "sqlite" not in (type(dbapi_connection).__module__ or ""):
         return
+    # SQLite lower() only handles ASCII by default.
+    dbapi_connection.create_function("casefold", 1, lambda value: value.casefold() if value else value)
     cursor = dbapi_connection.cursor()
     cursor.execute("PRAGMA journal_mode=WAL;")
     cursor.execute("PRAGMA foreign_keys=ON;")
@@ -238,6 +244,11 @@ def create_app(config_name=None, config_overrides=None):
     from app.utils.csrf import init_csrf
     from app.services.site_mode import init_site_mode
 
+    from app.operations import install_operations
+    from app.utils.time import moscow_time
+
+    app.add_template_filter(moscow_time)
+    install_operations(app, _web_version)
     init_site_mode(app)
     init_csrf(app)
     _register_security_headers(app)

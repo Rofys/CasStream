@@ -17,46 +17,31 @@ logger = logging.getLogger(__name__)
 def run_worker_cycle(app):
     """Runs a single Twitch sync + token refresh + cleanup cycle inside app context."""
     with app.app_context():
-        refresh_result = {"checked": 0, "refreshed": 0, "failed": 0}
-        status_result = {"checked": 0, "live": 0, "offline": 0}
+        from app.operations import monitor_worker
 
-        try:
-            refresh_result = refresh_expiring_tokens()
-        except Exception as exc:
-            db.session.rollback()
-            logger.exception("Twitch token refresh failed: %s", exc)
-
-        try:
-            status_result = sync_streamers_live_status()
-        except Exception as exc:
-            db.session.rollback()
-            logger.exception("Twitch live status sync failed: %s", exc)
-
-        try:
-            retry_pending_redemption_syncs()
-        except Exception as exc:
-            db.session.rollback()
-            logger.exception("Twitch pending redemption sync retry failed: %s", exc)
-
-        try:
-            cleanup_old_alerts()
-        except Exception as exc:
-            db.session.rollback()
-            logger.exception("Stream alert cleanup failed: %s", exc)
-
-        try:
-            cleanup_old_login_attempts()
-        except Exception as exc:
-            db.session.rollback()
-            logger.exception("Admin login attempts cleanup failed: %s", exc)
-
-        try:
-            cleanup_old_twitch_events()
-        except Exception as exc:
-            db.session.rollback()
-            logger.exception("Twitch event log cleanup failed: %s", exc)
-
-        return {"tokens": refresh_result, "streams": status_result}
+        failures = []
+        results = {}
+        for name, task in (
+            ("tokens", refresh_expiring_tokens),
+            ("streams", sync_streamers_live_status),
+            ("redemptions", retry_pending_redemption_syncs),
+            ("alerts", cleanup_old_alerts),
+            ("logins", cleanup_old_login_attempts),
+            ("events", cleanup_old_twitch_events),
+        ):
+            try:
+                result = task()
+                results[name] = result
+                if isinstance(result, dict) and any(
+                    result.get(key) for key in ("failed", "abandoned", "rate_limited")
+                ):
+                    failures.append(name)
+            except Exception:
+                db.session.rollback()
+                failures.append(name)
+                logger.exception("Worker step failed: %s", name)
+        monitor_worker(app, failures)
+        return {"tokens": results.get("tokens"), "streams": results.get("streams"), "failures": failures}
 
 
 def _normalize_interval(interval_seconds):
