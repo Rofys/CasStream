@@ -6,7 +6,6 @@ from app import db
 from app.models import (
     AuditLog,
     Case,
-    CaseItem,
     ChannelModerator,
     Currency,
     GameConfig,
@@ -25,6 +24,7 @@ from app.routes.cabinet.helpers import (
     redemption_messages,
 )
 from app.services.auth_service import get_current_user
+from app.services.case_service import case_entries
 from app.services.economy_service import get_user_wallets, get_wallets_transactions_batch
 from app.services.invite_service import InviteError, redeem_invite
 from app.services.slots_service import calculate_slots_rtp
@@ -196,19 +196,7 @@ def _load_inventory_context(user) -> dict:
 def _load_streamer_context(streamer) -> dict:
     currency = Currency.query.filter_by(streamer_id=streamer.id).first()
     cases = Case.query.filter_by(streamer_id=streamer.id).order_by(Case.id.desc()).all()
-    items_by_case = {}
-    if cases:
-        case_ids = [c.id for c in cases]
-        for item in CaseItem.query.filter(CaseItem.case_id.in_(case_ids)).all():
-            items_by_case.setdefault(item.case_id, []).append(item)
-    streamer_cases = []
-    for c in cases:
-        c_items = items_by_case.get(c.id, [])
-        total_w = sum((i.weight or 0) for i in c_items)
-        for item in c_items:
-            item.chance_percent = round(item.weight / total_w * 100, 2) if total_w > 0 else 0.0
-        streamer_cases.append({"case": c, "case_items": c_items})
-
+    streamer_cases = case_entries(cases)
     prize_templates = PrizeTemplate.query.order_by(PrizeTemplate.id.asc()).all()
 
     mods = ChannelModerator.query.filter_by(streamer_id=streamer.id).all()

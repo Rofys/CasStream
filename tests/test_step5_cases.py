@@ -370,3 +370,60 @@ def test_batch_weights_rollback_after_flush(weight_editor, monkeypatch):
         update_case_item_weights(streamer, case_id, ids, [40, 60], [10, 20])
     db.session.expire_all()
     assert [db.session.get(CaseItem, i).weight for i in ids] == [10, 20]
+
+
+def test_guest_case_login_returns_to_selected_channel(app, client, monkeypatch):
+    slug, viewer_id = _make_streamer_for_viewer(app)
+    streamer = Streamer.query.filter_by(slug=slug).one()
+    case = create_case(streamer, "Prize", 20, is_active=True)
+    add_case_item(streamer, case.id, "Gift", "common", "prize", 1)
+    path = f"/s/{slug}/cases"
+    html = client.get(path + "?next=https://example.org").get_data(as_text=True)
+    assert f'href="/auth/login?next={path}">Войдите, чтобы открыть' in html
+    login = client.get(f"/auth/login?next={path}").get_data(as_text=True)
+    assert f'href="/auth/twitch?next={path}"' in login
+    monkeypatch.setattr("app.routes.auth.twitch_auth_url", lambda state: "https://example.org")
+    monkeypatch.setattr("app.routes.auth.twitch_callback", lambda *a, **kw: db.session.get(User, viewer_id))
+    client.get(f"/auth/twitch?next={path}")
+    with client.session_transaction() as session:
+        state = session["twitch_oauth_state"]
+        assert session["twitch_oauth_next"] == path
+    response = client.get("/auth/twitch/callback", query_string={"state": state, "code": "test"})
+    assert response.location == path
+    assert client.get(path).status_code == 200
+
+
+@pytest.mark.parametrize("weights,expected", [
+    ([1, 1, 1], [33.34, 33.33, 33.33]),
+    ([1, 1, 4], [16.67, 16.67, 66.66]),
+    ([1, 2, 3], [16.67, 33.33, 50.0]),
+    ([10], [100.0]),
+])
+def test_display_chances_sum_to_100_without_changing_draw_weights(weights, expected):
+    from app.services.case_service import _assign_display_chances
+    items = [CaseItem(id=i + 1, weight=w) for i, w in enumerate(weights)]
+    _assign_display_chances(list(reversed(items)))
+    assert [item.chance_percent for item in items] == expected
+    assert sum(round(item.chance_percent * 100) for item in items) == 10000
+    assert [item.weight for item in items] == weights
+
+
+def test_starter_case_display_and_cabinet_agree(app, client):
+    from app.services.case_service import STARTER_DESCRIPTION
+    slug, _ = _make_streamer_for_viewer(app)
+    streamer = Streamer.query.filter_by(slug=slug).one()
+    legacy = "Стартовый кейс (черновик)"
+    case = create_case(streamer, legacy, 50, description=STARTER_DESCRIPTION, is_active=True)
+    for i in range(3):
+        add_case_item(streamer, case.id, f"Gift {i}", "common", "prize", 1)
+    public = client.get(f"/s/{slug}/cases").get_data(as_text=True)
+    assert "<h2>Стартовый кейс</h2>" in public
+    assert 'data-case-item-chance="33.34"' in public
+    client.get("/auth/dev/viewer")
+    cabinet = client.get("/cabinet?tab=streamer").get_data(as_text=True)
+    assert "Стартовый кейс" in cabinet and legacy not in cabinet
+    assert "33.34%" in cabinet
+    db.session.refresh(case)
+    assert case.title == legacy
+    update_case(streamer, case.id, description="Мой собственный кейс")
+    assert legacy in client.get(f"/s/{slug}/cases").get_data(as_text=True)

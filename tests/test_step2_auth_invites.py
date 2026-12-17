@@ -62,6 +62,7 @@ def test_redeem_invite_success(client, app):
         assert case is not None
         assert case.is_active is False
         assert case.price == 100
+        assert case.title == "Стартовый кейс"
         assert CaseItem.query.filter_by(case_id=case.id).count() == 5
         assert InviteRedemption.query.count() == 1
         assert AuditLog.query.filter_by(action="invite_redeemed").count() == 1

@@ -1,17 +1,26 @@
-from flask import Blueprint, abort, current_app, jsonify, redirect, render_template, request, url_for
+from flask import Blueprint, abort, current_app, has_request_context, jsonify, redirect, render_template, request, url_for
 from sqlalchemy import or_, text
 from sqlalchemy.orm import joinedload
 
 from app import db
-from app.models import Case, CaseItem, GameConfig, Streamer, User, UserInventory, Wallet
+from app.models import Case, GameConfig, Streamer, User, UserInventory, Wallet
 from app.services.alert_service import verify_overlay_token
 from app.services.auth_service import get_current_user
+from app.services.case_service import case_entries
 from app.services.economy_service import get_wallet_readonly
 from app.utils.decorators import login_required
 from app.utils.socials import build_social_url
 from app.utils.themes import build_streamer_theme
 
 main_bp = Blueprint("main", __name__)
+
+
+@main_bp.app_url_defaults
+def case_login_return(endpoint, values):
+    # Keep the current channel even when the shared login link omits next.
+    if (endpoint in {"auth.login", "auth.twitch_login"} and "next" not in values
+            and has_request_context() and request.endpoint == "main.cases_page"):
+        values["next"] = url_for("main.cases_page", slug=request.view_args["slug"])
 
 
 def _twitch_embed_parents() -> list[str]:
@@ -290,18 +299,7 @@ def cases_page(slug):
         abort(404)
     user = get_current_user()
     cases = Case.query.filter_by(streamer_id=streamer.id, is_active=True).all()
-    items_by_case = {}
-    if cases:
-        case_ids = [c.id for c in cases]
-        for item in CaseItem.query.filter(CaseItem.case_id.in_(case_ids)).all():
-            items_by_case.setdefault(item.case_id, []).append(item)
-    cases_data = []
-    for case in cases:
-        items = items_by_case.get(case.id, [])
-        total_weight = sum((i.weight or 0) for i in items)
-        for item in items:
-            item.chance_percent = round(item.weight / total_weight * 100, 2) if total_weight > 0 else 0.0
-        cases_data.append({"case": case, "case_items": items})
+    cases_data = case_entries(cases)
     wallet = None
     currency = streamer.currency
     if user is not None:

@@ -18,6 +18,7 @@ from app.models import (
     InviteRedemption,
     AuditLog,
 )
+from app.services.case_service import STARTER_DESCRIPTION, STARTER_TITLE
 from app.services.operation_service import begin_sqlite_write
 from app.utils.time import utcnow as _utcnow
 from app.utils.validation import INT32_MAX, parse_strict_int
@@ -179,8 +180,8 @@ def redeem_invite(user, code):
 
         case = Case(
             streamer_id=streamer.id,
-            title="Стартовый кейс (черновик)",
-            description="Стартовый кейс, созданный при активации инвайта",
+            title=STARTER_TITLE,
+            description=STARTER_DESCRIPTION,
             price=100,
             is_active=False,
         )

@@ -295,14 +295,52 @@ def delete_case_item(streamer, item_id):
     return True
 
 
-def get_case_items_with_chances(case_id):
-    items = CaseItem.query.filter_by(case_id=case_id).all()
-    total_weight = sum((i.weight or 0) for i in items)
-    for item in items:
-        if total_weight > 0:
-            item.chance_percent = round(item.weight / total_weight * 100, 2)
-        else:
+STARTER_TITLE = "Стартовый кейс"
+STARTER_DESCRIPTION = "Стартовый кейс, созданный при активации инвайта"
+
+
+def _display_title(case):
+    if (case.is_active and case.title == f"{STARTER_TITLE} (черновик)"
+            and case.description == STARTER_DESCRIPTION):
+        return STARTER_TITLE
+    return case.title
+
+
+def _assign_display_chances(items):
+    """Allocate 10,000 hundredths by largest remainder. Draw weights stay intact."""
+    total = sum(item.weight for item in items)
+    if not total:
+        for item in items:
             item.chance_percent = 0.0
+        return
+    parts = [divmod(item.weight * 10_000, total) for item in items]
+    remaining = 10_000 - sum(whole for whole, _ in parts)
+    order = sorted(range(len(items)), key=lambda i: (-parts[i][1], items[i].id))
+    bonus = set(order[:remaining])
+    for i, item in enumerate(items):
+        item.chance_percent = (parts[i][0] + int(i in bonus)) / 100
+
+
+def case_entries(cases):
+    """Build the same display data for the cabinet and the public case list."""
+    if not cases:
+        return []
+    grouped = {case.id: [] for case in cases}
+    for item in CaseItem.query.filter(CaseItem.case_id.in_(list(grouped))).order_by(CaseItem.id):
+        grouped[item.case_id].append(item)
+    entries = []
+    for case in cases:
+        items = grouped[case.id]
+        _assign_display_chances(items)
+        view = dict(id=case.id, title=_display_title(case), description=case.description,
+                    price=case.price, is_active=case.is_active, image_url=case.image_url)
+        entries.append({"case": view, "case_items": items})
+    return entries
+
+
+def get_case_items_with_chances(case_id):
+    items = CaseItem.query.filter_by(case_id=case_id).order_by(CaseItem.id).all()
+    _assign_display_chances(items)
     return items
 
 
@@ -399,7 +437,7 @@ def _open_case(user_id, streamer_id, case_id, expected_price):
             streamer_id=streamer_id,
             alert_type="case_drop",
             title=chosen.title,
-            subtitle=f"Кейс «{case.title}»",
+            subtitle=f"Кейс «{_display_title(case)}»",
             rarity=chosen.rarity,
             amount=chosen.currency_amount if chosen.item_type == "currency" else None,
             actor_id=user_id,
