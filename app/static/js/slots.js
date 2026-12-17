@@ -261,7 +261,6 @@ document.addEventListener("DOMContentLoaded", function () {
       poly.setAttribute("stroke", colors[idx % colors.length]);
       poly.setAttribute("stroke-width", "3");
       poly.setAttribute("vector-effect", "non-scaling-stroke");
-      poly.setAttribute("pathLength", "1");
       poly.style.animationDelay = (idx * 110) + "ms";
       const key = wl.positions.map(([r, c]) => r * 3 + c).join(",");
       document.querySelectorAll(".line-examples [data-line], #slot-paytable [data-symbol]").forEach(el => {

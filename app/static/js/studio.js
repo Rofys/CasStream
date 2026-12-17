@@ -75,6 +75,7 @@
     });
 
     const rows = [...editor.querySelectorAll(".case-item-row")];
+    if (rows.length > 1) setupOrder(editor, rows);
     const weights = rows.map(row => row.querySelector('[name="weight"]'));
     const caption = editor.querySelector(".odds-caption span");
     const saved = rows.map(row => row.querySelector(".tabular").textContent);
@@ -103,6 +104,42 @@
     type.addEventListener("change", syncAmount);
     syncAmount();
   });
+
+  function setupOrder(editor, rows) {
+    const list = editor.querySelector(".case-items-editor-list");
+    const note = editor.querySelector(".case-order-note");
+    const key = "studio-order:" + studio.dataset.channel + ":" + editor.id;
+    const byId = new Map(rows.map(row => [row.dataset.itemId, row]));
+    try {
+      const ids = JSON.parse(localStorage.getItem(key));
+      if (Array.isArray(ids)) {
+        const ordered = ids.map(id => byId.get(id)).filter(Boolean);
+        list.append(...new Set([...ordered, ...rows]));
+      }
+    } catch {}
+
+    function updateButtons() {
+      for (const row of rows) {
+        row.querySelector('[data-move="-1"]').disabled = !row.previousElementSibling;
+        row.querySelector('[data-move="1"]').disabled = !row.nextElementSibling;
+      }
+    }
+    updateButtons();
+    list.addEventListener("click", event => {
+      const button = event.target.closest("[data-move]");
+      if (!button) return;
+      const row = button.closest(".case-item-row");
+      if (button.dataset.move === "-1") row.previousElementSibling.before(row);
+      else row.nextElementSibling.after(row);
+      updateButtons();
+      (button.disabled ? row.querySelector("[data-move]:enabled") : button).focus();
+      try {
+        localStorage.setItem(key, JSON.stringify(Array.from(list.children, item => item.dataset.itemId)));
+      } catch {
+        note.textContent = "Не удалось сохранить порядок. После перезагрузки он может измениться.";
+      }
+    });
+  }
 
   const preview = document.getElementById("appearance-preview");
   const original = preview.style.backgroundImage;

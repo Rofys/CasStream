@@ -61,6 +61,9 @@
 .odds-caption { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin: 22px 0 10px; }
 .studio .case-item-row { background: var(--card); border-radius: 12px; padding: 12px; }
 .studio .case-item-meta { flex: 1 1 256px; }
+.studio .case-order-controls { display: inline-flex; gap: 4px; }
+.studio .case-order-controls button { min-width: 34px; min-height: 34px; font-size: 18px; }
+.studio .case-order-controls button:disabled { opacity: .35; cursor: default; }
 .studio .chance-bar-wrap { order: 4; margin: 0; height: 5px; }
 .studio .chance-bar-fill { background: var(--prize); transition: width .25s ease; }
 .studio .case-item-meta .tabular { margin-left: auto; color: var(--prize); }

@@ -904,10 +904,19 @@
           </div>
 
           <div class="odds-caption"><strong>Состав · {{ entry['case_items']|length }}</strong><span class="muted" role="status">Шансы по сохранённым весам</span></div>
+          {% if entry['case_items']|length > 1 %}
+            <p class="muted case-order-note" role="status">Порядок наград сохраняется только в кабинете в этом браузере.</p>
+          {% endif %}
           <div class="case-items-editor-list">
             {% for item in entry['case_items'] %}
-              <div class="case-item-row rarity-{{ item.rarity }}">
+              <div class="case-item-row rarity-{{ item.rarity }}" data-item-id="{{ item.id }}">
                 <div class="case-item-meta">
+                  {% if not (loop.first and loop.last) %}
+                    <span class="case-order-controls">
+                      <button type="button" class="btn btn-secondary btn-sm" data-move="-1" aria-label="Переместить выше — {{ item.title }}">↑</button>
+                      <button type="button" class="btn btn-secondary btn-sm" data-move="1" aria-label="Переместить ниже — {{ item.title }}">↓</button>
+                    </span>
+                  {% endif %}
                   <img width="30" height="30" alt="" src="{{ url_for('static', filename='vendor/icons/casino/' + ('coin.svg' if item.item_type == 'currency' else {'rare':'gem.svg','epic':'crown.svg','legendary':'trophy.svg'}.get(item.rarity,'gift.svg'))) }}">
                   <strong>{{ item.title }}</strong>
                   <span class="badge rarity-pill-{{ item.rarity }}">{{ rarity_labels.get(item.rarity, item.rarity) }}</span>

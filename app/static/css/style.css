@@ -309,6 +309,8 @@ h3 {
 }
 
 .nav-user-pill {
+  color: var(--text);
+  text-decoration: none;
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -319,6 +321,11 @@ h3 {
   border: 1px solid var(--border);
   font-size: 0.825rem;
   font-weight: 500;
+}
+
+.nav-user-pill:is(:hover, :focus-visible) {
+  border-color: currentColor;
+  text-decoration: none;
 }
 
 .nav-avatar,

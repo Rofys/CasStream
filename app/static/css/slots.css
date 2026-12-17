@@ -72,7 +72,17 @@
   filter: drop-shadow(0 0 3px var(--trim));
 }
 .slot-cabinet-frame::after { top: auto; bottom: 3px; }
-.slot-machine-card .slot-grid { grid-template-rows: repeat(3, var(--row)); }
+.slot-machine-card .slot-grid {
+  --cell-gap: 8px;
+  gap: var(--cell-gap);
+  grid-template-rows: repeat(3, var(--row));
+}
+/* Include half a gutter on each edge so SVG thirds align with cell centers. */
+.slot-grid .slot-payline-svg {
+  inset: calc(var(--cell-gap) / -2);
+  width: calc(100% + var(--cell-gap));
+  height: calc(100% + var(--cell-gap));
+}
 .slot-machine-card[class*="skin-"] :is(.slot-cell, .slot-reel-col) {
   border-radius: var(--radius);
   border: 0;
@@ -93,11 +103,12 @@
   box-shadow: inset 0 0 0 2px var(--trim), inset 0 0 36px color-mix(in srgb,var(--trim) 46%, transparent);
 }
 .slot-payline-svg polyline {
-  stroke-dasharray: 1;
   filter: drop-shadow(0 0 3px #fff9);
-  animation: trace-line .46s ease-out backwards;
 }
-@keyframes trace-line { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@media (prefers-reduced-motion: no-preference) {
+  .slot-payline-svg polyline { animation: reveal-payline .24s ease-out backwards; }
+}
+@keyframes reveal-payline { from { opacity: 0; } to { opacity: 1; } }
 .slot-mega-banner.is-visible {
   top: 50%; transform: translate(-50%,-50%); border-radius: 12px;
   padding: 12px 20px; font-size: clamp(1rem, 3vw, 1.6rem);
