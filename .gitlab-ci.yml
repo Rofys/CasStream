@@ -52,7 +52,7 @@ production:
       when: manual
       allow_failure: false
   script:
-    - bash deploy/gitlab-publish.sh
+    - bash deploy/gitlab-publish.sh --postgres
 
 rollback_production:
   extends: .ssh_job

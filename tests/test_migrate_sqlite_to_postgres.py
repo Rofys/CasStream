@@ -1,5 +1,9 @@
+import os
+import subprocess
 from unittest.mock import MagicMock
+from uuid import uuid4
 
+from flask_migrate import upgrade
 import pytest
 import sqlalchemy as sa
 
@@ -36,11 +40,9 @@ from deploy.migrate_sqlite_to_postgres import _reset_postgres_sequences, migrate
 
 
 def _create_empty_schema(db_url: str):
-    engine = sa.create_engine(db_url)
-    try:
-        db.metadata.create_all(engine)
-    finally:
-        engine.dispose()
+    app = create_app("testing", {"SQLALCHEMY_DATABASE_URI": db_url})
+    with app.app_context():
+        upgrade()
 
 
 def test_migrate_sqlite_to_target_db_full_roundtrip(tmp_path, database_url):
@@ -51,7 +53,7 @@ def test_migrate_sqlite_to_target_db_full_roundtrip(tmp_path, database_url):
     # Populate source SQLite database with rich relational data (JSON, booleans, datetimes, tokens)
     src_app = create_app("testing", {"SQLALCHEMY_DATABASE_URI": src_url})
     with src_app.app_context():
-        db.create_all()
+        upgrade()
         src_app.test_cli_runner().invoke(args=["seed"])
         admin = authenticate_dev("admin")
         st_user = authenticate_dev("streamer2")
@@ -124,6 +126,10 @@ def test_migrate_sqlite_to_target_db_full_roundtrip(tmp_path, database_url):
     assert report["source_wallet_balance_sum"] == 1000
     assert report["target_wallet_balance_sum"] == 1000
 
+    assert migrate_database(src_url, dst_url, verify_only=True)["ok"]
+    if dst_url.startswith("postgresql"):
+        _restore_and_compare(tmp_path, src_url, dst_url)
+
     # Verify target content, JSON fields, booleans, encrypted tokens
     dst_app = create_app("testing", {"SQLALCHEMY_DATABASE_URI": dst_url})
     with dst_app.app_context():
@@ -149,6 +155,72 @@ def test_migrate_sqlite_to_target_db_full_roundtrip(tmp_path, database_url):
     report2 = migrate_database(str(src_path), dst_url, truncate_target=True)
     assert report2["ok"] is True
     assert report2["source_counts"] == report2["target_counts"]
+
+
+    # Detect content drift even if all counts and the wallet sum stay identical.
+    with sa.create_engine(dst_url).begin() as conn:
+        conn.execute(sa.text("UPDATE stream_alerts SET title='changed'"))
+    with pytest.raises(RuntimeError, match="Row mismatch: stream_alerts"):
+        migrate_database(src_url, dst_url, verify_only=True)
+
+
+def _restore_and_compare(tmp_path, source, target):
+    url = sa.engine.make_url(target)
+    restored = "restore_" + uuid4().hex
+    admin = sa.create_engine(url.set(database="postgres"), isolation_level="AUTOCOMMIT")
+    env = {k: v for k, v in os.environ.items() if not k.startswith("PG")}
+    env.update(PGHOST=url.query["host"], PGUSER=url.username)
+    archive = tmp_path / "snapshot.dump"
+    subprocess.run(["pg_dump", "-Fc", "-f", archive, url.database], check=True, env=env)
+    with admin.connect() as conn:
+        conn.exec_driver_sql(f"CREATE DATABASE {restored}")
+        try:
+            subprocess.run(["pg_restore", "--exit-on-error", "--single-transaction",
+                            "-d", restored, archive], check=True, env=env)
+            replica = url.set(database=restored)
+            assert migrate_database(source, replica.render_as_string(), verify_only=True)["ok"]
+            with sa.create_engine(replica).connect() as check:
+                assert check.scalar(sa.text(
+                    "SELECT nextval(pg_get_serial_sequence('users','id')) > max(id) FROM users"
+                ))
+                check.exec_driver_sql("SELECT setval(pg_get_serial_sequence('users','id'), 1, false)")
+            with pytest.raises(RuntimeError, match="Sequence behind"):
+                migrate_database(source, replica.render_as_string(), verify_only=True)
+        finally:
+            conn.exec_driver_sql(f"DROP DATABASE {restored} WITH (FORCE)")
+    admin.dispose()
+
+
+def test_schema_drift_and_atomic_rollback(tmp_path, database_url, monkeypatch):
+    source = f"sqlite:///{tmp_path / 'input.db'}"
+    _create_empty_schema(source)
+    _create_empty_schema(database_url)
+    engine = sa.create_engine(source)
+    with engine.begin() as conn:
+        conn.exec_driver_sql("UPDATE alembic_version SET version_num='old'")
+    with pytest.raises(RuntimeError, match="revision mismatch"):
+        migrate_database(source, database_url, dry_run=True)
+    from alembic.script import ScriptDirectory
+    with engine.begin() as conn:
+        conn.execute(sa.text("UPDATE alembic_version SET version_num=:head"),
+                     {"head": ScriptDirectory("migrations").get_current_head()})
+    app = create_app("testing", {"SQLALCHEMY_DATABASE_URI": source})
+    with app.app_context():
+        authenticate_dev("viewer")
+        db.session.commit()
+
+    def corrupt(src, dst, tables, size):
+        assert dst.scalar(sa.text("SELECT count(*) FROM users")) == 1
+        raise RuntimeError("forced verification failure")
+
+    monkeypatch.setattr("deploy.migrate_sqlite_to_postgres._verify_rows", corrupt)
+    with pytest.raises(RuntimeError, match="forced verification"):
+        migrate_database(source, database_url)
+    assert migrate_database(source, database_url, dry_run=True)["target_counts"]["users"] == 0
+    with engine.begin() as conn:
+        conn.exec_driver_sql("ALTER TABLE users ADD COLUMN legacy TEXT")
+    with pytest.raises(RuntimeError, match="column mismatch"):
+        migrate_database(source, database_url, dry_run=True)
 
 
 def test_reset_postgres_sequences_logic():

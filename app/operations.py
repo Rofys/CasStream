@@ -86,7 +86,7 @@ def install_operations(app, version):
         except Exception:
             app.logger.exception("Readiness probe failed")
             return jsonify(status="error"), 503
-        return jsonify(status="ok", generation=version), 200, {"Cache-Control": "no-store"}
+        return jsonify(status="ok", generation=version, database=db.engine.dialect.name), 200, {"Cache-Control": "no-store"}
 
     @app.get("/health/worker")
     def worker_health():

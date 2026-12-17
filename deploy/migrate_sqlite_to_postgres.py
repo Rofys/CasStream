@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Migrate CasStream data from SQLite to PostgreSQL (or another SQLAlchemy DB).
+"""Migrate CasStream data from SQLite to PostgreSQL (CLI requires PostgreSQL).
 
 Usage inside Docker container (recommended):
   docker compose --env-file .env.production -f docker-compose.prod.yml run --rm \
@@ -8,13 +8,13 @@ Usage inside Docker container (recommended):
 
 Before running:
   1. Stop SQLite web & worker containers.
-  2. Start PostgreSQL and run `flask db upgrade` (do NOT run `flask seed`, or pass --truncate-target).
+  2. Start PostgreSQL and run `flask db upgrade` (do NOT run `flask seed`).
   3. Keep the exact same SECRET_KEY and TOKEN_ENCRYPTION_KEY in .env.production.
 """
 
 import argparse
-import json
 import os
+import sqlite3
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -25,6 +25,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 import sqlalchemy as sa
+from alembic.script import ScriptDirectory
 
 from app import db
 import app.models  # noqa: F401  # Registers all ORM models on db.metadata
@@ -49,10 +50,6 @@ def _normalize_value(column: sa.Column, value):
     col_type = column.type
     if isinstance(col_type, sa.Boolean):
         return bool(value)
-    if isinstance(col_type, sa.JSON):
-        if isinstance(value, str):
-            return json.loads(value)
-        return value
     if isinstance(col_type, sa.DateTime):
         if isinstance(value, str):
             text_val = value.strip()
@@ -101,130 +98,139 @@ def _reset_postgres_sequences(conn, tables: list[sa.Table]) -> list[str]:
     return reset_tables
 
 
+def _check_schema(conn, tables, label):
+    inspector = sa.inspect(conn)
+    names = set(inspector.get_table_names())
+    expected = {table.name for table in tables} | {"alembic_version"}
+    if names != expected:
+        raise RuntimeError(f"{label} table mismatch: {sorted(names ^ expected)}")
+    heads = set(ScriptDirectory(str(PROJECT_ROOT / "migrations")).get_heads())
+    if set(conn.exec_driver_sql("SELECT version_num FROM alembic_version").scalars()) != heads:
+        raise RuntimeError(f"{label} Alembic revision mismatch")
+    for table in tables:
+        actual = {c["name"] for c in inspector.get_columns(table.name)}
+        if actual != set(table.columns.keys()):
+            raise RuntimeError(f"{label} column mismatch: {table.name}")
+
+
+def _counts(conn, tables):
+    return {t.name: conn.scalar(sa.select(sa.func.count()).select_from(t)) for t in tables}
+
+
+def _batches(conn, table, size):
+    rows = conn.execute(sa.select(table)).mappings()
+    for batch in rows.partitions(size):
+        yield [_normalize_row(table, row) for row in batch]
+
+
+def _verify_rows(src, dst, tables, size):
+    # Match composite keys explicitly. Text ordering may differ between databases.
+    for table in tables:
+        keys = list(table.primary_key.columns)
+
+        def index(rows):
+            return {tuple(row[col.name] for col in keys): dict(row) for row in rows}
+
+        for batch in _batches(src, table, min(size, 250)):
+            expected = index(batch)
+            query = sa.select(table).where(sa.tuple_(*keys).in_(list(expected)))
+            actual = index(_normalize_row(table, row) for row in dst.execute(query).mappings())
+            if actual != expected:
+                raise RuntimeError(f"Row mismatch: {table.name}")
+
+
+def _verify_sequences(conn, tables):
+    for table in tables:
+        keys = list(table.primary_key.columns)
+        if len(keys) != 1 or not isinstance(keys[0].type, sa.Integer):
+            continue
+        sequence = conn.scalar(sa.text("SELECT pg_get_serial_sequence(:tbl, :col)"),
+                               {"tbl": table.name, "col": keys[0].name})
+        if not sequence:
+            continue
+        # pg_get_serial_sequence returns a schema-qualified, quoted SQL identifier.
+        last, called = conn.exec_driver_sql(f"SELECT last_value, is_called FROM {sequence}").one()
+        maximum = conn.scalar(sa.select(sa.func.max(keys[0])))
+        if maximum is not None and last + int(called) <= maximum:
+            raise RuntimeError(f"Sequence behind existing keys: {table.name}")
+
+
 def migrate_database(
     source_url: str,
     target_url: str,
     batch_size: int = 500,
     truncate_target: bool = False,
     dry_run: bool = False,
+    verify_only: bool = False,
 ) -> dict:
-    src_url = normalize_source_url(source_url)
-    dst_url = normalize_database_url(target_url)
-    if not dst_url:
+    src = sa.engine.make_url(normalize_source_url(source_url))
+    if src.get_backend_name() != "sqlite" or not src.database or src.query:
+        raise ValueError("Expected a local SQLite file")
+    path = Path(src.database).resolve(strict=True)
+    if not path.is_file():
+        raise ValueError("Expected a SQLite file")
+    if not normalize_database_url(target_url):
         raise ValueError("Target DATABASE_URL is required.")
-    if src_url == dst_url:
+    target = sa.engine.make_url(normalize_database_url(target_url))
+    if target.get_backend_name() not in {"sqlite", "postgresql"}:
+        raise ValueError("Unsupported target")
+    if target.get_backend_name() == "sqlite" and (
+        target.query or not target.database or path.samefile(target.database)
+    ):
         raise ValueError("Source and target databases must be different.")
-    if batch_size < 1:
-        raise ValueError("batch_size must be >= 1.")
+    if batch_size < 1 or sum((truncate_target, dry_run, verify_only)) > 1:
+        raise ValueError("Invalid batch size or incompatible migration modes")
 
     tables = list(db.metadata.sorted_tables)
-    src_engine = sa.create_engine(src_url)
-    dst_engine = sa.create_engine(dst_url)
-
+    src_engine = sa.create_engine("sqlite://", creator=lambda: sqlite3.connect(
+        path.as_uri() + "?mode=ro", uri=True))
+    dst_engine = sa.create_engine(target, hide_parameters=True)
     try:
-        src_inspector = sa.inspect(src_engine)
-        dst_inspector = sa.inspect(dst_engine)
-        src_existing = set(src_inspector.get_table_names())
-        dst_existing = set(dst_inspector.get_table_names())
+        with src_engine.connect() as source, dst_engine.begin() as dest:
+            source.exec_driver_sql("BEGIN")
+            postgres = dest.dialect.name == "postgresql"
+            if postgres:
+                dest.exec_driver_sql("SET LOCAL TIME ZONE 'UTC'")
+                if dry_run or verify_only:
+                    dest.exec_driver_sql("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            _check_schema(source, tables, "Source")
+            _check_schema(dest, tables, "Target")
+            if source.exec_driver_sql("PRAGMA integrity_check").scalars().all() != ["ok"]:
+                raise RuntimeError("SQLite integrity check failed")
+            if source.exec_driver_sql("PRAGMA foreign_key_check").first():
+                raise RuntimeError("SQLite foreign key check failed")
+            if postgres and not (dry_run or verify_only):
+                names = ", ".join(dest.dialect.identifier_preparer.format_table(t) for t in tables)
+                dest.exec_driver_sql(f"LOCK TABLE {names} IN SHARE ROW EXCLUSIVE MODE NOWAIT")
 
-        missing_dst = [t.name for t in tables if t.name not in dst_existing]
-        if missing_dst:
-            raise RuntimeError(
-                "Target database is missing tables (run `flask db upgrade` first): "
-                + ", ".join(missing_dst)
-            )
+            counts = _counts(source, tables)
+            before = _counts(dest, tables)
+            if any(before.values()) and not (truncate_target or verify_only):
+                raise RuntimeError("Target database is not empty. Use a fresh migrated database.")
+            balance = sa.text("SELECT COALESCE(SUM(balance), 0) FROM wallets")
+            report = dict(dry_run=dry_run, source_counts=counts, target_counts=before,
+                          source_wallet_balance_sum=int(source.scalar(balance)),
+                          target_wallet_balance_sum=None, sequences_reset=[], ok=True)
+            if dry_run:
+                return report
+            if not verify_only:
+                if truncate_target:
+                    for table in reversed(tables):
+                        dest.execute(table.delete())
+                for table in tables:
+                    for batch in _batches(source, table, batch_size):
+                        dest.execute(table.insert(), batch)
 
-        with src_engine.connect() as src_conn, dst_engine.connect() as dst_conn:
-            src_counts = {}
-            dst_pre_counts = {}
-            for table in tables:
-                if table.name in src_existing:
-                    src_counts[table.name] = src_conn.execute(
-                        sa.select(sa.func.count()).select_from(table)
-                    ).scalar_one()
-                else:
-                    src_counts[table.name] = 0
-                dst_pre_counts[table.name] = dst_conn.execute(
-                    sa.select(sa.func.count()).select_from(table)
-                ).scalar_one()
-
-            src_wallet_sum = (
-                src_conn.execute(
-                    sa.text("SELECT COALESCE(SUM(balance), 0) FROM wallets")
-                ).scalar_one()
-                if "wallets" in src_existing
-                else 0
-            )
-
-        non_empty = {k: v for k, v in dst_pre_counts.items() if v > 0}
-        if non_empty and not truncate_target and not dry_run:
-            summary = ", ".join(f"{k}={v}" for k, v in sorted(non_empty.items()))
-            raise RuntimeError(
-                f"Target database is not empty ({summary}). "
-                "Start from a fresh DB after `flask db upgrade` (without `flask seed`), "
-                "or pass --truncate-target to overwrite target tables."
-            )
-
-        if dry_run:
-            return {
-                "dry_run": True,
-                "source_counts": src_counts,
-                "target_counts": dst_pre_counts,
-                "source_wallet_balance_sum": int(src_wallet_sum),
-                "target_wallet_balance_sum": None,
-                "sequences_reset": [],
-                "ok": True,
-            }
-
-        sequences_reset = []
-        with src_engine.connect() as src_conn, dst_engine.begin() as dst_conn:
-            if truncate_target:
-                for table in reversed(tables):
-                    dst_conn.execute(table.delete())
-
-            for table in tables:
-                if table.name not in src_existing:
-                    continue
-                src_col_names = {c["name"] for c in src_inspector.get_columns(table.name)}
-                selected_cols = [c for c in table.columns if c.name in src_col_names]
-                if not selected_cols:
-                    continue
-
-                result = src_conn.execute(sa.select(*selected_cols))
-                while True:
-                    chunk = result.mappings().fetchmany(batch_size)
-                    if not chunk:
-                        break
-                    payload = [_normalize_row(table, dict(row)) for row in chunk]
-                    dst_conn.execute(table.insert(), payload)
-
-            if dst_engine.dialect.name == "postgresql":
-                sequences_reset = _reset_postgres_sequences(dst_conn, tables)
-
-        # Verification pass
-        with dst_engine.connect() as dst_conn:
-            dst_post_counts = {
-                table.name: dst_conn.execute(
-                    sa.select(sa.func.count()).select_from(table)
-                ).scalar_one()
-                for table in tables
-            }
-            dst_wallet_sum = dst_conn.execute(
-                sa.text("SELECT COALESCE(SUM(balance), 0) FROM wallets")
-            ).scalar_one()
-
-        counts_match = all(src_counts[t.name] == dst_post_counts[t.name] for t in tables)
-        balances_match = int(src_wallet_sum) == int(dst_wallet_sum)
-
-        return {
-            "dry_run": False,
-            "source_counts": src_counts,
-            "target_counts": dst_post_counts,
-            "source_wallet_balance_sum": int(src_wallet_sum),
-            "target_wallet_balance_sum": int(dst_wallet_sum),
-            "sequences_reset": sequences_reset,
-            "ok": bool(counts_match and balances_match),
-        }
+            report["target_counts"] = _counts(dest, tables)
+            report["target_wallet_balance_sum"] = int(dest.scalar(balance))
+            if counts != report["target_counts"]:
+                raise RuntimeError("Table counts differ")
+            _verify_rows(source, dest, tables, batch_size)
+            if postgres and not verify_only:
+                report["sequences_reset"] = _reset_postgres_sequences(dest, tables)
+            if postgres:
+                _verify_sequences(dest, tables)
+            return report
     finally:
         src_engine.dispose()
         dst_engine.dispose()
@@ -280,18 +286,23 @@ def main(argv=None) -> int:
         action="store_true",
         help="Только проверить подключение и показать количество строк без записи",
     )
+    parser.add_argument("--verify-only", action="store_true", help="Сверить все строки без записи")
     args = parser.parse_args(argv)
 
     try:
+        if not args.target or sa.engine.make_url(normalize_database_url(args.target)).get_backend_name() != "postgresql":
+            raise ValueError("CLI requires a PostgreSQL target")
         report = migrate_database(
             source_url=args.source,
             target_url=args.target,
             batch_size=args.batch_size,
             truncate_target=args.truncate_target,
             dry_run=args.dry_run,
+            verify_only=args.verify_only,
         )
     except Exception as exc:
-        print(f"Ошибка миграции: {exc}", file=sys.stderr)
+        detail = str(exc) if type(exc) is RuntimeError else type(exc).__name__
+        print(f"Ошибка миграции: {detail}", file=sys.stderr)
         return 1
 
     _print_report(report)

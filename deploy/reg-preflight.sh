@@ -1,14 +1,18 @@
 #!/usr/bin/env bash
 # Read-only check by default. Activation runs only in the manual deploy, under the cron lock.
 set -euo pipefail
+if ! declare -F reg_database >/dev/null; then
+  helper="$(cd "$(dirname "$0")" && pwd)/reg_database.py"
+  reg_database() { "$1" -B "$helper" "${@:2}"; }
+fi
 cd "$HOME/casstream"
 digest=$1
 [[ $digest =~ ^[a-f0-9]{64}$ ]]
 for tool in rsync flock tar curl sha256sum; do command -v "$tool" >/dev/null; done
-test -f instance/app.db
 test ! -e tmp/web.closed
 envdir=$PWD
 if [[ ! -s tmp/web-generation ]]; then
+  test -f instance/app.db
   envdir="$PWD/prepared-${digest:0:16}"
   cmp "$envdir/original.py" app/__init__.py
   cmp "$envdir/original.txt" requirements.txt
@@ -20,7 +24,20 @@ if [[ ! -s tmp/web-generation ]]; then
 fi
 echo "$digest  $envdir/requirements.txt" | sha256sum -c -
 "$envdir/venv/bin/python" -B -m pip check
-"$envdir/venv/bin/python" -B - "$envdir/requirements.txt" <<'PY'
+backend=sqlite
+if [[ $envdir == "$PWD" ]]; then
+  backend=$(reg_database "$envdir/venv/bin/python" check)
+fi
+echo "Database backend: $backend"
+if [[ $backend == sqlite ]]; then
+  test ! -e "$HOME/.casstream-pg" || { echo "Existing cluster needs review"; exit 1; }
+  for tool in initdb postgres pg_ctl pg_dump pg_restore psql; do
+    "$HOME/.local/opt/casstream-pg16/bin/$tool" --version
+  done
+  crontab -l | grep -F 'twitch-sync.lock' >/dev/null
+  crontab -l | grep -F 'deploy/backup-sqlite-host.sh' >/dev/null
+fi
+"$envdir/venv/bin/python" -B - "$envdir/requirements.txt" "$backend" <<'PY'
 import sqlite3
 import sys
 from importlib.metadata import version
@@ -29,8 +46,9 @@ for line in Path(sys.argv[1]).read_text().splitlines():
     name, required = line.split("==")
     if version(name) != required:
         raise SystemExit(f"Unexpected version: {name}")
-with sqlite3.connect("file:instance/app.db?mode=ro", uri=True) as db:
-    print("Current migration:", db.execute("SELECT version_num FROM alembic_version").fetchall())
+if sys.argv[2] == "sqlite":
+    with sqlite3.connect("file:instance/app.db?mode=ro", uri=True) as db:
+        print("Current migration:", db.execute("SELECT version_num FROM alembic_version").fetchall())
 PY
 if [[ $envdir == "$PWD" ]]; then
   curl -fsS --max-time 20 https://castream.online/ready |

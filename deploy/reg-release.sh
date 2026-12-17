@@ -1,9 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
+if ! declare -F reg_database >/dev/null; then
+  helper="$PWD/deploy/reg_database.py"
+  reg_database() { "$1" -B "$helper" "${@:2}"; }
+fi
 root="$HOME/casstream"
 site="$HOME/www/castream.online"
 release=$PWD
 mode=$1
+cutover=false
+expected_db=""
 deployment=$2
 [[ $deployment =~ ^[0-9]+-[a-f0-9]{40}$ ]]
 [[ $mode == rollback || ( $mode == deploy && $release == "$root"/tmp/release-* ) ]]
@@ -40,16 +46,32 @@ PYTHON
 "$python" -m compileall -q "$release/app" "$release/migrations"
 probe() {
   curl --fail --silent --show-error --max-time 10 https://castream.online/ready |
-    "$python" -c 'import sys,json; d=json.load(sys.stdin); sys.exit(d.get("status")!="ok" or d.get("generation")!=sys.argv[1])' "$1"
+    "$python" -c 'import sys,json; d=json.load(sys.stdin); sys.exit(d.get("status")!="ok" or d.get("generation")!=sys.argv[1] or (bool(sys.argv[2]) and d.get("database")!=sys.argv[2]))' "$1" "$expected_db"
 }
 generation=$(cat tmp/web-generation)
 [[ -n $generation && $generation != maintenance ]]
 if [[ $mode == deploy ]]; then probe "$generation"; fi
 exec 8>tmp/web.lock
 flock -w 90 8
+old_umask=$(umask)
+umask 077
 backup=$(mktemp -d "$root/backups/release-XXXXXXXX")
 echo "Backup: $backup"
 tar --exclude=app/static/uploads --exclude=__pycache__ -czf "$backup/code.tar.gz" app migrations run.py requirements.txt
+previous=""
+if [[ $mode == rollback ]]; then previous="backups/$snapshot"; fi
+backend=$(reg_database "$python" release "$backup" "$release" "$previous")
+if [[ $backend == postgresql ]]; then
+  # Same-revision releases only. Never run SQLite recovery or restore old data.
+  if [[ $mode == deploy ]]; then
+    cp "$backup/code.tar.gz" "$backup/fallback.tar.gz"
+  fi
+elif [[ $backend == sqlite ]]; then
+if [[ $mode == deploy && ${3:-} == --postgres ]]; then
+  cutover=true
+  test ! -e "$HOME/.casstream-pg"
+  echo "First PostgreSQL deployment: snapshot and validate SQLite"
+fi
 "$python" - "$backup" <<'PY'
 import sqlite3, sys
 from pathlib import Path
@@ -92,6 +114,10 @@ else
     tar --exclude=__pycache__ -czf "$backup/fallback.tar.gz" app migrations run.py requirements.txt
   )
 fi
+else
+  exit 1
+fi
+umask "$old_umask"
 sync_code() {
   rsync -ac --delete --exclude=/static/uploads/ --exclude=__pycache__/ "$1/app/" app/ || return 1
   rsync -ac --delete --exclude=__pycache__/ "$1/migrations/" migrations/ || return 1
@@ -118,8 +144,12 @@ rollback() {
   trap - ERR
   echo "Release failed. Restoring code. Database retained for review: $backup" >&2
   set_generation maintenance
-  schema_id instance/app.db > "$backup/current-schema"
-  if [[ $mode == deploy ]] && cmp -s "$backup/target-schema" "$backup/current-schema"; then
+  expected_db=""
+  if [[ $cutover == true ]]; then
+    "$python" "$release/deploy/reg_pg.py" undo "$backup"
+  fi
+  if [[ $backend == sqlite ]]; then schema_id instance/app.db > "$backup/current-schema"; fi
+  if [[ $backend == sqlite && $mode == deploy ]] && cmp -s "$backup/target-schema" "$backup/current-schema"; then
     sync_code "$backup/fallback"
   else
     tar -xzf "$backup/code.tar.gz" -C "$backup"
@@ -132,12 +162,22 @@ rollback() {
 schema_id() {
   "$python" -c 'import sqlite3,sys; print(sqlite3.connect("file:"+sys.argv[1]+"?mode=ro",uri=True).execute("SELECT version_num FROM alembic_version").fetchall())' "$1"
 }
-if [[ $mode == deploy ]]; then schema_id "$backup/trial.db" > "$backup/target-schema"; fi
+if [[ $backend == sqlite && $mode == deploy ]]; then schema_id "$backup/trial.db" > "$backup/target-schema"; fi
+if [[ $cutover == true ]]; then
+  schema_id instance/app.db > "$backup/source-schema"
+  cmp "$backup/source-schema" "$backup/target-schema"
+fi
 trap rollback ERR
 touch tmp/web.closed
 set_generation maintenance
+if [[ $cutover == true ]]; then
+  "$python" "$release/deploy/reg_pg.py" switch "$backup" "$release"
+  expected_db=postgresql
+elif [[ $backend == postgresql && $mode == deploy ]]; then
+  expected_db=postgresql
+fi
 sync_code "$release"
-if [[ $mode == deploy ]]; then
+if [[ $backend == sqlite && $mode == deploy && $cutover == false ]]; then
   "$python" -m flask --app run db upgrade
 fi
 activate active
