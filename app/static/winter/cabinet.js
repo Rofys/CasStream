@@ -2,7 +2,8 @@
   const panel = document.getElementById('studio-winter');
   const el = key => panel.querySelector('#winter-' + key);
   const api = '/api/cabinet/season';
-  const channel = encodeURIComponent(panel.closest('.studio').dataset.channel);
+  const moderator = !!panel.dataset.season;
+  const channel = encodeURIComponent(panel.dataset.channel || panel.closest('.studio').dataset.channel);
   const day = 86400000;
   const moscow = time => new Date(time + 3 * 3600000).toISOString().slice(0, 16);
   const utc = value => new Date(value + '+03:00').toISOString();
@@ -61,7 +62,7 @@
   function people(key, rows, hidden) {
     const list = el(key);
     list.replaceChildren();
-    if (!rows.length) list.textContent = hidden ? 'Скрытых участников нет.' :
+    if (!rows.length && key !== 'matches') list.textContent = hidden ? 'Скрытых участников нет.' :
       key === 'unplaced' ? 'Участников без размещений нет.' : 'На этой ёлке пока нет игрушек.';
     for (const row of rows) {
       const line = document.createElement('div');
@@ -70,8 +71,14 @@
       name.textContent = key === 'visible' ? row.nickname + ' · ' + row.title : row.nickname;
       const button = document.createElement('button');
       button.className = 'btn btn-secondary btn-sm';
-      button.textContent = hidden ? 'Вернуть' : 'Скрыть';
-      button.onclick = () => confirmAction(hidden ? 'restore' : 'hide', row, key === 'unplaced');
+      const concealed = row.hidden ?? hidden;
+      if (key === 'matches') {
+        const status = concealed ? 'Скрыт' : row.id ? 'На ёлке' : 'Без размещений';
+        name.textContent = row.nickname + ' · ' + status;
+      }
+      button.type = 'button';
+      button.textContent = concealed ? 'Вернуть' : 'Скрыть';
+      button.onclick = () => confirmAction(concealed ? 'restore' : 'hide', row, !row.id);
       line.append(name,button);
       list.append(line);
     }
@@ -83,39 +90,6 @@
     el('capacity-summary').textContent = 'Занято мест — ' + occupied + ' из ' +
       tree.capacity + ' · Ёлок — ' + tree.tree_count;
   }
-
-  el('capacity').oninput = () => {
-    el('capacity-warning').hidden = !season.goals.some(goal=>goal.threshold > el('capacity').valueAsNumber);
-  };
-  function showCapacity() {
-    el('capacity').value = controls.capacity;
-    el('capacity').oninput();
-    el('capacity-summary').textContent = 'Мест — ' + controls.capacity + ' · Ёлок — ' + controls.tree_count;
-    if (!['active','paused'].includes(controls.status)) showOccupancy(controls);
-    el('capacity-form').hidden = false;
-  }
-  el('capacity-form').onsubmit = event => {
-    event.preventDefault();
-    run(async () => {
-      try {
-        controls = await request(api + '/controls','PATCH',{season_id:season.season_id,
-          version:controls.version, capacity:el('capacity').valueAsNumber});
-      } catch (error) {
-        if (error.status === 409) await load();
-        else {
-          el('capacity').value = controls.capacity;
-          el('capacity').oninput();
-        }
-        throw error;
-      }
-      showCapacity();
-      if (['active','paused'].includes(controls.status)) {
-        page = Math.min(page,controls.tree_count);
-        if (el('live').hidden) await load();
-        else await participants();
-      }
-    },'Вместимость сохранена.');
-  };
 
   async function unplaced() {
     el('unplaced').textContent = 'Загрузка…';
@@ -131,28 +105,52 @@
     if (el('unplaced-group').open) run(unplaced);
   };
 
+  let query = '';
+  function clearMatches() {
+    query = '';
+    el('matches').replaceChildren();
+    el('search-info').textContent = '';
+  }
+  el('query').oninput = clearMatches;
+  async function search() {
+    el('matches').replaceChildren();
+    const info = el('search-info');
+    info.textContent = 'Поиск…';
+    try {
+      const data = await request(base() + '/participants/search?q=' + encodeURIComponent(query));
+      info.textContent = data.has_more ? 'Первые 50 результатов. Уточните запрос.' :
+        data.participants.length ? 'Найдено — ' + data.participants.length : 'Участников с таким именем нет.';
+      people('matches', data.participants.map(row => ({
+        ...row, id:row.branch_id, nickname:(row.display_name || row.nickname) + ' (@' + row.username + ')'
+      })));
+    } catch (error) {
+      info.textContent = error.name === 'Error' ? error.message : 'Не удалось выполнить поиск. Попробуйте ещё раз.';
+    }
+  }
+  el('search').onsubmit = event => {
+    event.preventDefault();
+    query = el('query').value.trim();
+    if (query) run(search);
+  };
+
   async function participants() {
+    el('matches').replaceChildren();
+    el('unplaced').replaceChildren();
     el('visible').replaceChildren();
     el('hidden').replaceChildren();
     const [tree, hidden] = await Promise.all([
       request(base() + '/tree?tree=' + page), request(base() + '/participants/hidden')
     ]);
-    showOccupancy(tree);
+    if (!moderator) showOccupancy(tree);
     el('tree').replaceChildren(...tree.trees.map(t =>
       new Option('№' + t.tree_number + ' · ' + t.occupied + ' из ' + t.capacity, t.tree_number)));
     el('tree').value = page;
     people('visible',tree.placements,false);
     people('hidden',hidden.participants,true);
     if (el('unplaced-group').open) await unplaced();
+    if (query) await search();
   }
 
-  const goalRows = [...el('goals').querySelectorAll('[data-reward]')].map(row => ({
-    reward:row.dataset.reward, label:row.querySelector('span').textContent,
-    enabled:row.querySelector('[type=checkbox]'), input:row.querySelector('[type=number]')
-  }));
-  for (const {enabled,input} of goalRows) {
-    enabled.onchange = () => { input.disabled = !enabled.checked; };
-  }
   function describeGoals(goals) {
     return goals.map(({reward,threshold}) =>
       goalRows.find(row=>row.reward===reward).label + ' · ' + threshold);
@@ -200,6 +198,7 @@
   }
 
   async function load() {
+    if (moderator) return participants();
     el('capacity-form').hidden = el('dates').hidden = el('live').hidden = true;
     el('state').textContent = 'Настройки сезона';
     season = (await request(api)).season;
@@ -242,6 +241,119 @@
       starts_at:start, ends_at:end, goals});
   }
 
+  function confirmAction(action,row,withoutToy = false) {
+    decision = {action,row,withoutToy};
+    const closing = action === 'close';
+    const hiding = action === 'hide';
+    const goals = action === 'goals';
+    el('question').textContent = goals ? 'Зафиксировать цели сезона?' : closing ? 'Завершить сезон сейчас?' :
+      (hiding ? 'Скрыть участника ' : 'Вернуть участника ') + row.nickname + '?';
+    el('effect').textContent = goals ? describeGoals(row).join('. ') +
+      '. Уже достигнутые награды откроются сразу. Изменить пороги будет нельзя.' :
+      closing ? 'Возобновить этот сезон будет нельзя. Для перерыва используйте паузу.' :
+      hiding ? 'Имя исчезнет из списка участников. Размещать игрушки до возврата будет нельзя.' :
+        'Имя снова появится в списке. Если у участника есть размещения, игрушка вернётся на свободную ветку.';
+    el('reason-field').hidden = el('reason').disabled = closing || goals;
+    el('reason').value = '';
+    el('reason').setCustomValidity('');
+    el('dialog').showModal();
+  }
+  el('reason').oninput = () => el('reason').setCustomValidity('');
+  el('cancel').onclick = () => el('dialog').close();
+  el('decision').onsubmit = event => {
+    event.preventDefault();
+    const {action,row,withoutToy} = decision;
+    const reason = el('reason').value.trim();
+    if (!el('reason').disabled && !reason) {
+      el('reason').setCustomValidity('Укажите причину.');
+      el('reason').reportValidity();
+      return;
+    }
+    el('dialog').close();
+    run(async () => {
+      if (action === 'goals') {
+        try {
+          await request(api + '/goals','PATCH',{season_id:season.season_id,goals:row});
+        } catch (error) {
+          if (error.status === 409) await load();
+          throw error;
+        }
+      } else if (action === 'close') {
+        await save(false,season.starts_at,season.ends_at,season.goals);
+        page = 1;
+      } else if (action === 'hide') {
+        const path = withoutToy ? '/participants/' + row.participant_id : '/placements/' + row.id;
+        try {
+          await request(base() + path + '/hide','POST',{reason});
+        } catch (error) {
+          if (error.status === 409 || error.status === 404) await load();
+          throw error;
+        }
+      } else {
+        try {
+          const result = await request(base() + '/participants/' + row.participant_id + '/restore',
+            'POST',{reason,public_slot_id:null,public_tree_number:page});
+          page = result.public_tree_number || page;
+        } catch (error) {
+          if (error.status === 409 || error.status === 404) await load();
+          throw error;
+        }
+      }
+      await load();
+    },{goals:'Цели сезона сохранены.',close:'Сезон завершён.',hide:'Участник скрыт.',restore:'Участник возвращён.'}[action]);
+  };
+  el('tree').onchange = () => {
+    page = Number(el('tree').value);
+    run(participants);
+  };
+  el('refresh').onclick = () => run(load);
+  if (moderator) {
+    season = {season_id:Number(panel.dataset.season)};
+    panel.ontoggle = () => { if (panel.open) run(load); };
+    if (panel.open) run(load);
+    return;
+  }
+
+  el('capacity').oninput = () => {
+    el('capacity-warning').hidden = !season.goals.some(goal=>goal.threshold > el('capacity').valueAsNumber);
+  };
+  function showCapacity() {
+    el('capacity').value = controls.capacity;
+    el('capacity').oninput();
+    el('capacity-summary').textContent = 'Мест — ' + controls.capacity + ' · Ёлок — ' + controls.tree_count;
+    if (!['active','paused'].includes(controls.status)) showOccupancy(controls);
+    el('capacity-form').hidden = false;
+  }
+  el('capacity-form').onsubmit = event => {
+    event.preventDefault();
+    run(async () => {
+      try {
+        controls = await request(api + '/controls','PATCH',{season_id:season.season_id,
+          version:controls.version, capacity:el('capacity').valueAsNumber});
+      } catch (error) {
+        if (error.status === 409) await load();
+        else {
+          el('capacity').value = controls.capacity;
+          el('capacity').oninput();
+        }
+        throw error;
+      }
+      showCapacity();
+      if (['active','paused'].includes(controls.status)) {
+        page = Math.min(page,controls.tree_count);
+        if (el('live').hidden) await load();
+        else await participants();
+      }
+    },'Вместимость сохранена.');
+  };
+
+  const goalRows = [...el('goals').querySelectorAll('[data-reward]')].map(row => ({
+    reward:row.dataset.reward, label:row.querySelector('span').textContent,
+    enabled:row.querySelector('[type=checkbox]'), input:row.querySelector('[type=number]')
+  }));
+  for (const {enabled,input} of goalRows) {
+    enabled.onchange = () => { input.disabled = !enabled.checked; };
+  }
   el('dates').onsubmit = event => {
     event.preventDefault();
     const goals = readGoals();
@@ -278,24 +390,6 @@
   el('pause').onclick = () => toggle('paused');
   el('place').onclick = () => toggle('placements_enabled');
 
-  function confirmAction(action,row,withoutToy = false) {
-    decision = {action,row,withoutToy};
-    const closing = action === 'close';
-    const hiding = action === 'hide';
-    const goals = action === 'goals';
-    el('question').textContent = goals ? 'Зафиксировать цели сезона?' : closing ? 'Завершить сезон сейчас?' :
-      (hiding ? 'Скрыть участника ' : 'Вернуть участника ') + row.nickname + '?';
-    el('effect').textContent = goals ? describeGoals(row).join('. ') +
-      '. Уже достигнутые награды откроются сразу. Изменить пороги будет нельзя.' :
-      closing ? 'Возобновить этот сезон будет нельзя. Для перерыва используйте паузу.' :
-      hiding ? 'Имя исчезнет из списка участников. Размещать игрушки до возврата будет нельзя.' :
-        'Имя снова появится в списке. Если у участника есть размещения, игрушка вернётся на свободную ветку.';
-    el('reason-field').hidden = el('reason').disabled = closing || goals;
-    el('reason').value = '';
-    el('reason').setCustomValidity('');
-    el('dialog').showModal();
-  }
-  el('reason').oninput = () => el('reason').setCustomValidity('');
   el('close').onclick = () => confirmAction('close');
   el('live-goals').onsubmit = event => {
     event.preventDefault();
@@ -310,49 +404,6 @@
     }
     confirmAction('goals',goals);
   };
-  el('cancel').onclick = () => el('dialog').close();
-  el('decision').onsubmit = event => {
-    event.preventDefault();
-    const {action,row,withoutToy} = decision;
-    const reason = el('reason').value.trim();
-    if (!el('reason').disabled && !reason) {
-      el('reason').setCustomValidity('Укажите причину.');
-      el('reason').reportValidity();
-      return;
-    }
-    el('dialog').close();
-    run(async () => {
-      if (action === 'goals') {
-        try {
-          await request(api + '/goals','PATCH',{season_id:season.season_id,goals:row});
-        } catch (error) {
-          if (error.status === 409) await load();
-          throw error;
-        }
-      } else if (action === 'close') {
-        await save(false,season.starts_at,season.ends_at,season.goals);
-        page = 1;
-      } else if (action === 'hide') {
-        const path = withoutToy ? '/participants/' + row.participant_id : '/placements/' + row.id;
-        try {
-          await request(base() + path + '/hide','POST',{reason});
-        } catch (error) {
-          if (error.status === 409 || error.status === 404) await load();
-          throw error;
-        }
-      } else {
-        const result = await request(base() + '/participants/' + row.participant_id + '/restore',
-          'POST',{reason,public_slot_id:null,public_tree_number:page});
-        page = result.public_tree_number || page;
-      }
-      await load();
-    },{goals:'Цели сезона сохранены.',close:'Сезон завершён.',hide:'Участник скрыт.',restore:'Участник возвращён.'}[action]);
-  };
-  el('tree').onchange = () => {
-    page = Number(el('tree').value);
-    run(participants);
-  };
-  el('refresh').onclick = () => run(load);
   function openPanel() {
     if (location.hash === '#studio-winter') run(load);
   }

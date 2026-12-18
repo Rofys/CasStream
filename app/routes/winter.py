@@ -7,7 +7,7 @@ from app.services.winter_pilot import access, admission, award
 from app.models import (AuditLog, ChannelModerator, Season, SeasonVisit, Streamer, TreeBranch,
                         TreeItem, TreeParticipant, TreePlacement)
 from app.services.auth_service import get_current_user
-from app.services.tree_moderation import hidden_list, unplaced_list, restore as restore_participant
+from app.services.tree_moderation import hidden_list, search_list, unplaced_list, restore as restore_participant
 from app.services.winter import (SLOTS, WinterError, change, me, number, occupancy,
                                  phase, require, tree_count, tree_slots, tree_summary, version)
 
@@ -35,7 +35,7 @@ def load_season():
     if not channel or not number(key):
         raise WinterError(404, "not_found", "Канал или сезон не найден.")
     write = request.method not in ("GET", "HEAD")
-    if write or request.endpoint in {"winter.mine", "winter.hidden", "winter.unplaced"}:
+    if write or request.endpoint in {"winter.mine", "winter.hidden", "winter.unplaced", "winter.search"}:
         g.viewer = get_current_user()
         if not g.viewer or g.viewer.is_banned:
             raise WinterError(401, "login_required", "Войдите в аккаунт.")
@@ -239,6 +239,11 @@ def hide(branch_id=None, participant_id=None):
 @winter_bp.get("/participants/unplaced")
 def unplaced():
     return unplaced_list(g.season, g.channel, g.viewer)
+
+
+@winter_bp.get("/participants/search")
+def search():
+    return search_list(g.season, g.channel, g.viewer, request.args.get("q", ""))
 
 
 @winter_bp.get("/participants/hidden")

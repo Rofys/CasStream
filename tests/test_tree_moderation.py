@@ -5,7 +5,7 @@ from threading import Barrier
 import pytest
 
 from app import db
-from app.models import AuditLog, Season, TreeItem
+from app.models import AuditLog, ChannelModerator, Season, TreeItem, User
 from app.services.winter import now
 from test_winter import FIRST, P, S, success, viewer, winter
 
@@ -27,6 +27,50 @@ def hidden(app, winter):
     owner = viewer(app, 1)
     success(owner.post(S + f"/placements/{branch['id']}/hide", json={"reason": "проверка"}))
     return first["participant_id"], first["main_placement_id"]
+
+
+def test_moderator_panel_follows_selected_channel(app, winter):
+    db.session.add(ChannelModerator(streamer_id=2, user_id=4))
+    db.session.commit()
+    mod = viewer(app, 4)
+    path = "/cabinet?tab=moderator&streamer_id="
+    active = mod.get(path + "1")
+    assert active.status_code == 200
+    assert b'data-season="7" data-channel="pine"' in active.data
+    assert b'id="winter-search"' in active.data
+    assert b'id="studio-reports"' not in active.data
+    other = mod.get(path + "2")
+    assert other.status_code == 200
+    assert b'id="winter-search"' not in other.data
+
+
+def test_search_permissions(app, client, hidden):
+    path = S + "/participants/search"
+    assert success(viewer(app, 2).get(S + "/me"))["hidden"]
+    assert client.get(path).status_code == 401
+    assert viewer(app, 5).get(path + "?q=user").status_code == 403
+    mod = viewer(app, 4)
+    for q in (" ", "x" * 81, "\x00"):
+        assert mod.get(path, query_string={"q": q}).status_code == 422
+    assert success(mod.get(path, query_string={"q": "%"}))["participants"] == []
+    response = mod.get(path + "?q=USER2")
+    assert response.cache_control.private and response.cache_control.no_store
+    assert response.json == dict(has_more=False, participants=[
+        dict(participant_id=hidden[0], username="user2", display_name=None,
+             nickname="user2", hidden=True, branch_id=None)])
+    owner = viewer(app, 1)
+    success(owner.post(f"{S}/participants/{hidden[0]}/restore", json=BODY))
+    assert not success(viewer(app, 2).get(S + "/me"))["hidden"]
+    row, = success(owner.get(path + "?q=user"))["participants"]
+    assert row["branch_id"] and not row["hidden"]
+
+
+def test_search_prioritizes_exact_login(app, hidden):
+    db.session.get(User, 2).display_name = "user3 fan"
+    db.session.commit()
+    success(viewer(app, 3).post(P, json=FIRST))
+    result = success(viewer(app, 4).get(S + "/participants/search?q=USER3"))
+    assert [row["username"] for row in result["participants"]] == ["user3", "user2"]
 
 
 def test_restore_permissions(app, client, hidden):

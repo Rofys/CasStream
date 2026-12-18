@@ -84,6 +84,7 @@ def me(season, user, person, status, purchases_enabled):
         if purchases_enabled and available.first():
             actions.append("buy")
     return dict(revision=person.revision if person else 0, participant_id=person.id if person else None,
+                hidden=bool(person and person.hidden),
                 limit=LIMIT, free_available=free, main_placement_id=branch.placement_id if branch else None,
                 public_tree_number=branch.tree_number if branch else None,
                 public_slot_id=branch.slot_id if branch else None,

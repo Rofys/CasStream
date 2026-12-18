@@ -14,10 +14,17 @@ const dates = new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Moscow',dateStyl
 const fmt = n => n == null ? '—' : n.toLocaleString('ru-RU');
 const date = value => dates.format(new Date(value));
 let page, busy = false;
+let retryAt = 0;
 
 async function request(path, file = false) {
+  if (Date.now() < retryAt) throw new Error('Повторите через '+Math.ceil((retryAt-Date.now())/1000)+' с.');
   const response = await fetch(path,{cache:'no-store',signal:AbortSignal.timeout(file ? 60000 : 20000)});
   if (response.status !== 200 || response.redirected) {
+    if (response.status === 429) {
+      const seconds = Number(response.headers.get('Retry-After')) || 10;
+      retryAt = Date.now()+seconds*1000;
+      throw new Error('Слишком много запросов. Повторите через '+seconds+' с.');
+    }
     const data = await response.json().catch(()=>null);
     throw new Error(data?.error || 'Отчёт недоступен. Проверьте вход и попробуйте ещё раз.');
   }
@@ -47,6 +54,61 @@ function table(parent,columns,rows,cls) {
   }
 }
 
+function historyPanel(seasonId) {
+  const section = add(details,'details');
+  add(section,'summary','Журнал управления сезоном');
+  const filter = add(section,'select');
+  filter.setAttribute('aria-label','Действие в журнале');
+  filter.add(new Option('Все действия',''));
+  filter.add(new Option('Скрытия','tree_hide'));
+  filter.add(new Option('Восстановления','tree_restore'));
+  const rows = add(section,'ol');
+  const status = add(section,'p','','muted');
+  status.setAttribute('role','status');
+  const more = add(section,'button','Показать ещё','btn btn-secondary btn-sm');
+  more.type = 'button';
+  let cursor;
+  async function load() {
+    filter.disabled = more.disabled = true;
+    status.textContent = 'Загрузка…';
+    const query = new URLSearchParams({season_id:seasonId,limit:20});
+    if (filter.value) query.set('action',filter.value);
+    if (cursor) query.set('before_id',cursor);
+    try {
+      const data = await request(cabinet+'/history?'+query);
+      for (const entry of data.items) {
+        const row = add(rows,'li');
+        const time = new Date(entry.created_at).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'});
+        add(row,'strong',entry.title);
+        add(row,'div',time+' МСК · '+(entry.actor || 'Система'),'muted');
+        const info = entry.details;
+        if (info?.participant_id) add(row,'div','Участник №'+info.participant_id+' · '+(info.reason || 'Без причины'));
+      }
+      cursor = data.next_before_id;
+      more.hidden = !cursor;
+      more.textContent = 'Показать ещё';
+      status.textContent = rows.childElementCount ? '' : 'Действий пока нет.';
+    } catch (error) {
+      status.textContent = error.name === 'Error' ? error.message : 'Не удалось загрузить журнал.';
+      more.hidden = false;
+      more.textContent = 'Повторить';
+    } finally {
+      filter.disabled = more.disabled = false;
+    }
+  }
+  filter.onchange = () => {
+    rows.replaceChildren();
+    cursor = null;
+    load();
+  };
+  more.onclick = load;
+  section.ontoggle = () => {
+    if (!section.open) return;
+    section.ontoggle = null;
+    load();
+  };
+}
+
 function render(stats,result,titles) {
   const {current,previous} = stats;
   const grid = add(details,'div',null,'sr-grid');
@@ -57,6 +119,8 @@ function render(stats,result,titles) {
   metric('Участники',fmt(stats.participants));
   metric('Посетители',fmt(stats.visitors));
   metric('Вернулись',fmt(stats.returning_visitors));
+  metric('Доля вернувшихся',stats.visitors ? fmt(Math.round(1000*stats.returning_visitors/stats.visitors)/10)+' %' : '—');
+  metric('Участники с покупками',fmt(stats.participant_buyers));
   metric('Покупали игрушки',fmt(current.buyers));
   metric('Покупки игрушек',fmt(current.purchases));
   metric('Монет на игрушки',fmt(current.toy_spend));
@@ -89,13 +153,20 @@ function render(stats,result,titles) {
   add(details,'h3','Экономика канала');
   if (previous) add(details,'p','Сравнение с периодом той же длины перед сезоном. Суммы в монетах канала.','muted');
   const metrics = [['Начислено','credits'],['Списано','debits'],['На кейсы','case_spend'],['На игрушки','toy_spend'],
+    ['Покупки, шт.','purchases'],['Покупатели, чел.','buyers'],
     ['Среднее начисление','avg_credit'],['Среднее списание','avg_debit'],['Медиана начислений Twitch на получателя','median_twitch_credit_per_recipient']];
-  table(details,['Показатель','Сезон','До сезона'],metrics.map(([label,key])=>[label,fmt(current[key]),fmt(previous?.[key])]));
+  table(details,['Показатель','Сезон','До сезона','Изменение'],metrics.map(([label,key])=>{
+    const now = current[key], before = previous?.[key];
+    const change = before > 0 && now != null ? (now-before)/before : null;
+    return [label,fmt(now),fmt(before),change == null ? '—' :
+      change.toLocaleString('ru-RU',{style:'percent',maximumFractionDigits:1,signDisplay:'exceptZero'})];
+  }));
   const days = add(details,'details');
   add(days,'summary','Активность по дням · UTC');
-  if (stats.daily.length) table(days,['Дата','Посетители','Новые участники','Покупки','На игрушки'],
-    stats.daily.map(d=>[d.day,fmt(d.visitors),fmt(d.participants),fmt(d.purchases),fmt(d.toy_spend)]),'sr-day');
+  if (stats.daily.length) table(days,['Дата','Посетители','Новые участники','Покупатели','Покупки','На игрушки'],
+    stats.daily.map(d=>[d.day,fmt(d.visitors),fmt(d.participants),fmt(d.buyers),fmt(d.purchases),fmt(d.toy_spend)]),'sr-day');
   else add(days,'p','Активности ещё не было.','muted');
+  historyPanel(stats.season_id);
 }
 
 function appendSeason(s) {

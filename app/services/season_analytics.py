@@ -68,7 +68,7 @@ def analytics(channel, season):
 
     def activity(day):
         key = str(day)
-        return daily.setdefault(key, dict(day=key, visitors=0, participants=0, purchases=0, toy_spend=0))
+        return daily.setdefault(key, dict(day=key, visitors=0, participants=0, purchases=0, buyers=0, toy_spend=0))
 
     for day, n in visits.with_entities(SeasonVisit.day, func.count()).group_by(SeasonVisit.day):
         activity(day)["visitors"] = n
@@ -78,8 +78,9 @@ def analytics(channel, season):
                    .with_entities(joined, func.count()).group_by(joined)):
         activity(day)["participants"] = n
     bought = _day(Transaction.created_at, aware=True)
-    for day, n, coins in sales.with_entities(bought, func.count(), func.sum(Transaction.amount)).group_by(bought):
-        activity(day).update(purchases=n, toy_spend=-int(coins))
+    for day, n, coins, buyers in sales.with_entities(
+            bought, func.count(), func.sum(Transaction.amount), func.count(distinct(Wallet.user_id))).group_by(bought):
+        activity(day).update(purchases=n, buyers=buyers, toy_spend=-int(coins))
 
     ranking = (sales.join(TreeOffer, TreeOffer.id == Transaction.metadata_json["offer_id"].as_integer())
                .filter(TreeOffer.streamer_id == channel.id)

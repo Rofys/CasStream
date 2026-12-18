@@ -5,7 +5,7 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/operations.css') }}">
   {% endif %}
   <link rel="stylesheet" href="{{ url_for('static', filename='css/slots.css') }}">
-  {% if tab in ['streamer', 'admin'] %}
+  {% if tab in ['streamer', 'admin', 'moderator'] %}
     <link rel="stylesheet" href="{{ url_for('static', filename='css/studio.css') }}">
   {% endif %}
   {% if tab == 'streamer' %}
@@ -393,6 +393,15 @@
     </div>
 
     {% if selected_mod_streamer %}
+      {% if mod_season_id %}
+        <details class="card" id="studio-winter" data-season="{{ mod_season_id }}" data-channel="{{ selected_mod_streamer.slug }}">
+          <summary>Модерация новогодней ёлки · @{{ selected_mod_streamer.slug }}</summary>
+          <button type="button" class="btn btn-secondary btn-sm" id="winter-refresh">Обновить</button>
+          <p id="winter-message" role="status"></p>
+          {% include 'cabinet/winter_moderation.html' %}
+        </details>
+        <script defer src="{{ url_for('static', filename='winter/cabinet.js') }}"></script>
+      {% endif %}
       <div class="card">
         <div class="card-header">
           <h2>Очередь выдачи призов: @{{ selected_mod_streamer.slug }}</h2>

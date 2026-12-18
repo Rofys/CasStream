@@ -25,7 +25,7 @@
 
 После открытия сезона на сайте вошедшим зрителем вызвать POST S/visit с X-CSRFToken только для active и paused. На повторных открытиях сервер сам исключит дубли за день UTC. Не считать опросы OBS визитами. Показывать метрики посещений как данные с момента подключения учёта.
 
-В кабинете владельца подключить GET /api/cabinet/season/analytics?season_id=7 и GET /api/cabinet/season/history с необязательными season_id, action, before_id, limit. Для списка использовать next_before_id. Не показывать null как нулевую конверсию. Для скачивания использовать GET /api/cabinet/season/export с season_id, report и format. Проверять HTTP 200 перед сохранением файла. Ошибки 401, 403, 404 и 422 отображать по контракту, при 429 соблюдать Retry-After. Журнал и выгрузки доступны только владельцу.
+В кабинете владельца подключены GET /api/cabinet/season/analytics?season_id=7 и GET /api/cabinet/season/history с необязательными season_id, action, before_id, limit. Для списка использовать next_before_id. Не показывать null как нулевую конверсию. Для скачивания использовать GET /api/cabinet/season/export с season_id, report и format. Проверять HTTP 200 перед сохранением файла. Ошибки 401, 403, 404 и 422 отображать по контракту, при 429 соблюдать Retry-After. Журнал и выгрузки доступны только владельцу.
 
 ## Несколько ёлок на канале
 
@@ -45,7 +45,7 @@
 
 [Методы, JSON, статусы и ошибки](SEASON_API.md#управление-во-время-эфира). После выкладки добавить владельцу GET и PATCH /api/cabinet/season/controls с version и независимыми переключателями paused, placements_enabled, purchases_enabled. Для паузы не отправлять enabled=false — это закрытие сезона. При 409 controls_changed перечитать настройки. Показать владельцу GET /api/cabinet/season/stats?season_id=7, отдельно подписать метрики с указанием scope за пять минут.
 
-Владельцу и модератору показать GET S/participants/hidden и POST S/participants/{participant_id}/restore с причиной и выбором ветки. На паузе дерево остаётся в OBS. У зрителя обновлять actions, учитывать placements_enabled и purchases_enabled, скрывать недоступные действия и обрабатывать 409 без автоматической повторной покупки. При 429 соблюдать Retry-After. Запись с X-CSRFToken, 401 требует входа, 403 проверки прав и CSRF, 404 обновления объекта, 422 исправления полей.
+Поиск GET S/participants/search?q=... доступен владельцу и модератору выбранного канала. Статус скрытия зрителя приходит в S/me.hidden. Список скрытых использует GET S/participants/hidden и POST S/participants/{participant_id}/restore с причиной и выбором ветки. На паузе дерево остаётся в OBS. У зрителя обновлять actions, учитывать placements_enabled и purchases_enabled, скрывать недоступные действия и обрабатывать 409 без автоматической повторной покупки. При 429 соблюдать Retry-After. Запись с X-CSRFToken, 401 требует входа, 403 проверки прав и CSRF, 404 обновления объекта, 422 исправления полей.
 
 ## Подключение магазина и сезонных наград
 

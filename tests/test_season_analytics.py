@@ -44,6 +44,7 @@ def test_analytics_periods_visits_and_purchases(app, store):
     assert report["current"]["case_spend"] == 100 and report["current"]["debits"] == 350
     assert report["current"]["toy_spend"] == 250 and report["current"]["buyers"] == 1
     assert sum(day["purchases"] for day in report["daily"]) == 2
+    assert all(day["buyers"] == int(day["purchases"] > 0) for day in report["daily"])
     assert sum(day["participants"] for day in report["daily"]) == 2
     assert sum(day["visitors"] for day in report["daily"]) == 3
     assert {d["design"]: d["coins"] for d in report["top_designs"]} == {"blue": 50, "penguin": 200}

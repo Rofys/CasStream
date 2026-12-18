@@ -15,7 +15,11 @@
 #studio-reports table { width:100%; font-size:.85rem; font-variant-numeric:tabular-nums; min-width:0; }
 #studio-reports :is(th,td) { text-align:right; padding:9px; white-space:normal; }
 #studio-reports :is(th,td):first-child { text-align:left; }
-#studio-reports .sr-day { min-width:480px; }
+#studio-reports .sr-day { min-width:590px; }
+#studio-reports .sr-table th { position:sticky; top:0; background:var(--bg-secondary); }
+#studio-reports ol { padding:0; list-style:none; }
+#studio-reports li { padding:12px 0; border-bottom:1px solid var(--border); }
+#studio-reports li .muted { font-size:.84rem; margin:4px 0; }
 #studio-reports summary { margin:18px 0; cursor:pointer; }
 @container (max-width:460px) {
   #studio-reports .sr-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }

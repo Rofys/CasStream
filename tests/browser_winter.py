@@ -72,6 +72,47 @@ def test_channel_tree(app, channel_url):
 
 
 @pytest.mark.parametrize("width", [1280, 375])
+def test_winter_moderator(app, channel_url, width):
+    from playwright.sync_api import sync_playwright, expect
+    from test_winter import FIRST, P
+
+    client = viewer(app, 2)
+    with client.session_transaction() as session:
+        session["_csrf_token"] = "winter-test"
+    assert client.post(P, json=FIRST, headers={"X-CSRFToken": "winter-test"}).status_code == 200
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(channel="msedge")
+        page = browser.new_page(viewport={"width": width, "height": 820})
+        page.route("**/*", lambda route: route.continue_()
+                   if route.request.url.startswith(channel_url + "/") else route.abort())
+        key = app.config["SESSION_COOKIE_NAME"]
+        cookie = viewer(app, 4).get_cookie(key)
+        page.context.add_cookies([dict(name=key, value=cookie.value, url=channel_url)])
+        page.set_default_timeout(6000)
+        assert page.goto(channel_url + "/cabinet?tab=moderator").ok
+        page.locator("#studio-winter > summary").click()
+        expect(page.locator("#winter-visible")).to_contain_text("user2")
+        query = page.locator("#winter-query")
+        query.fill("user2")
+        page.route("**/participants/search?*", lambda route: route.fulfill(
+            status=403, json={"error": "Нет доступа"}), times=1)
+        query.press("Enter")
+        expect(page.locator("#winter-search-info")).to_have_text("Нет доступа")
+        query.press("Enter")
+        results = page.locator("#winter-matches")
+        for action, state in [("Скрыть", "Скрыт"), ("Вернуть", "На ёлке")]:
+            button = results.get_by_role("button", name=action)
+            expect(button).to_be_visible()
+            box = button.bounding_box()
+            assert 0 <= box["x"] < box["x"] + box["width"] <= width
+            button.click()
+            page.locator("#winter-reason").fill("Проверка")
+            page.locator("#winter-confirm").click()
+            expect(results.locator("span")).to_contain_text(state)
+        browser.close()
+
+
+@pytest.mark.parametrize("width", [1280, 375])
 def test_winter_studio(app, channel_url, width):
     from datetime import datetime, timedelta, timezone
     from playwright.sync_api import sync_playwright, expect
@@ -629,6 +670,14 @@ def test_season_archive(app, channel_url, width):
         owner = visit(1, "/cabinet?tab=streamer#studio-reports")
         owner.locator("#sr-season").select_option("7")
         expect(owner.locator("#sr-tree")).to_be_visible()
+        expect(owner.locator("#sr-details")).to_contain_text("Доля вернувшихся")
+        owner.route("**/season/history?*", lambda route: route.fulfill(status=403, json={}), times=1)
+        journal = owner.locator("#sr-details details").filter(has_text="Журнал управления")
+        journal.locator("summary").click()
+        journal.get_by_text("Повторить").click()
+        expect(journal.locator("select")).to_be_enabled()
+        journal.locator("select").select_option("tree_hide")
+        expect(journal.get_by_role("status")).to_have_text("Действий пока нет.")
         for fmt in ("csv", "json"):
             owner.locator("#sr-format").select_option(fmt)
             with owner.expect_download() as report:

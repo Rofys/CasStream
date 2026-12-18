@@ -3,6 +3,7 @@ from sqlalchemy import func, or_
 from sqlalchemy.orm import joinedload
 
 from app import db
+from app.services.winter import current_season, phase
 from app.models import (
     AuditLog,
     Case,
@@ -449,6 +450,7 @@ def index():
         "available_tabs": available_tabs,
         "moderator_streamers": moderator_streamers,
         "selected_mod_streamer": None,
+        "mod_season_id": None,
         "mod_redemption_requests": [],
         "mod_redemption_archive": [],
         "mod_total_pending_count": (
@@ -493,6 +495,9 @@ def index():
         selected = next((st for st in moderator_streamers if sid and str(st.id) == str(sid)), None)
         selected = selected or moderator_streamers[0]
         ctx["selected_mod_streamer"] = selected
+        season = current_season(selected.id)
+        if season and phase(season) in ("active", "paused"):
+            ctx["mod_season_id"] = season.id
         ctx.update(_load_channel_redemptions(selected.id, prefix="mod_"))
     elif tab == "admin" and user.global_role == "admin":
         ctx.update(_load_admin_context())

@@ -66,31 +66,7 @@
       <ul></ul>
       <p class="muted">Пороги зафиксированы до окончания сезона.</p>
     </div>
-    <h3>Участники</h3>
-    <div class="winter-row">
-      <label for="winter-tree">Общая ёлка</label>
-      <select id="winter-tree"></select>
-    </div>
-    <div id="winter-visible"></div>
-    <details id="winter-unplaced-group">
-      <summary>Участники без игрушек на ёлках</summary>
-      <div id="winter-unplaced" aria-live="polite"></div>
-    </details>
-    <h3>Скрытые участники</h3>
-    <div id="winter-hidden"></div>
+    {% include 'cabinet/winter_moderation.html' %}
   </div>
-  <dialog id="winter-dialog">
-    <form id="winter-decision">
-      <h3 id="winter-question"></h3>
-      <p class="muted" id="winter-effect"></p>
-      <label class="form-field" id="winter-reason-field">Причина для журнала
-        <textarea id="winter-reason" maxlength="500" rows="3" required></textarea>
-      </label>
-      <div class="winter-row">
-        <button type="button" class="btn btn-secondary" id="winter-cancel">Отмена</button>
-        <button class="btn btn-primary" id="winter-confirm">Подтвердить</button>
-      </div>
-    </form>
-  </dialog>
 </section>
 <script defer src="{{ url_for('static', filename='winter/cabinet.js') }}"></script>

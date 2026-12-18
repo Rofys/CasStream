@@ -261,7 +261,7 @@ function render(previous, notice) {
   editControls(current,own);
   if (moving) message = tree.slots.length===tree.placements.length ?
     'Здесь нет свободных веток. Выберите другую ёлку.' : 'Выберите свободную ветку со знаком +.';
-  info(notice || message);
+  info(me?.hidden ? 'Ваши размещения скрыты модератором. До восстановления украсить ёлку нельзя.' : notice || message);
   const freeSlots = tree.slots.filter(s=>!tree.placements.some(p=>p.slot_id===s.slot_id));
   let found = false;
   for (const slot of tree.slots) {
@@ -340,7 +340,7 @@ async function refresh(notice) {
     if (member && (own || common.data || (!visitor && notice))) {
       const state = await request('/me');
       if (current !== controller || dragging) return;
-      actionsChanged = me?.actions.join() !== state.data.actions.join();
+      actionsChanged = me?.hidden !== state.data.hidden || me?.actions.join() !== state.data.actions.join();
       me = state.data;
     }
     if (common.data) {

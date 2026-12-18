@@ -34,6 +34,7 @@ GROUPS = {
     "winter.hide": "moderation",
     "winter.restore": "moderation",
     "winter.hidden": "read",
+    "winter.search": "read",
     "winter.unplaced": "read",
     "tree_shop.catalog": "read",
     "tree_shop.inventory": "read",

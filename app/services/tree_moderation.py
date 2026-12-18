@@ -1,6 +1,8 @@
 """Channel moderation. The caller serializes writes on Season and commits the audit together."""
+from sqlalchemy import case, func
+
 from app import db
-from app.models import AuditLog, ChannelModerator, TreeBranch, TreeParticipant, TreePlacement
+from app.models import AuditLog, ChannelModerator, TreeBranch, TreeParticipant, TreePlacement, User
 from app.services.winter import WinterError, phase, public_slot, require, version
 
 
@@ -12,6 +14,26 @@ def _authorize(season, channel, user):
             streamer_id=channel.id, user_id=user.id).first()
     ):
         raise WinterError(403, "forbidden", "Нет прав модератора.")
+
+
+def search_list(season, channel, user, query):
+    _authorize(season, channel, user)
+    query = query.strip()
+    require(0 < len(query) <= 80 and "\x00" not in query)
+    rows = (db.session.query(TreeParticipant.id, TreeParticipant.nickname, TreeParticipant.hidden,
+                             User.username, User.display_name, TreeBranch.id.label("branch_id"))
+            .join(User, User.id == TreeParticipant.user_id)
+            .outerjoin(TreeBranch, TreeBranch.participant_id == TreeParticipant.id)
+            .filter(TreeParticipant.season_id == season.id,
+                    User.username.icontains(query, autoescape=True)
+                    | User.display_name.icontains(query, autoescape=True)
+                    | TreeParticipant.nickname.icontains(query, autoescape=True))
+            .order_by(case((func.lower(User.username) == func.lower(query), 0), else_=1),
+                      TreeParticipant.id).limit(51).all())
+    return dict(has_more=len(rows) > 50, participants=[
+        dict(participant_id=row.id, nickname=row.nickname, hidden=row.hidden,
+             username=row.username, display_name=row.display_name, branch_id=row.branch_id)
+        for row in rows[:50]])
 
 
 def hidden_list(season, channel, user):
