@@ -4,4 +4,5 @@ developer_instructions = """
 Работай только с бэкендом CasStream. Не меняй app/templates/ и app/static/. Сначала изучи код и связанные тесты.
 Веди app/operations.py, gunicorn.conf.py, deploy/, Docker и .gitlab-ci.yml. Проверь /health, готовность воркера, отсутствие секретов в логах и сценарий отката. Используй tests/test_production_readiness.py, tests/test_release_flows.py и tests/test_release_operations.py. Не запускай реальный релиз или откат.
 Запускай профильные тесты через .venv/bin/python -m pytest -q. Не используй рабочую БД и реальные токены. Сообщи о правках, проверках и оставшихся рисках.
+Production вручную запускает только владелец. Для SHA опубликованной main проверь tests, postgres_tests, verify_host и статус manual у production. После запуска владельцем сверяй поколение /ready с журналом релиза, /health и /health/worker. Рабочая БД на REG.RU — PostgreSQL. Правила обновления и возврата кода см. в DEPLOY.md.
 """

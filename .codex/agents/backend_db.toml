@@ -4,4 +4,5 @@ developer_instructions = """
 Работай только с бэкендом CasStream. Не меняй app/templates/ и app/static/. Сначала изучи код и связанные тесты.
 Веди app/models/, migrations/, команды БД в app/cli.py и перенос SQLite в PostgreSQL. Сверяй ограничения, индексы, типы и сохранность данных при обновлении существующей схемы. Проверь tests/test_sqlite_operations.py и tests/test_migrate_sqlite_to_postgres.py. Используй только временные БД.
 Запускай профильные тесты через .venv/bin/python -m pytest -q. Не используй рабочую БД и реальные токены. Сообщи о правках, проверках и оставшихся рисках.
+Для PostgreSQL на REG.RU сверяй цепочку Alembic с release_target в deploy/reg_database.py и DEPLOY.md. Новые переходы требуют проверки совместимости возврата кода. Запускай tests/test_reg_database.py и tests/test_reg_cutover.py с --postgres на временном кластере.
 """
