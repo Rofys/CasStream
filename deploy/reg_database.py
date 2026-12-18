@@ -43,6 +43,63 @@ def pg_environment(url):
     return env
 
 
+WINTER = ("e6b04c3912fa", "aa41cb102dc1", "c401f28ba752", "d91ffae3577e",
+          "f242be76bfc7", "abff0ea21137", "b781d57a2cf9", "c3bf32ab099a", "ce59294d7a01")
+
+
+def release_target(directory, current, fallback):
+    scripts = ScriptDirectory(str(Path(directory) / "migrations"))
+    if scripts.get_heads() == [current]:
+        return current
+    if not fallback and current == WINTER[0] and scripts.get_heads() == [WINTER[-1]]:
+        steps = scripts.iterate_revisions(WINTER[-1], current)
+        if tuple(step.revision for step in steps) == WINTER[:0:-1]:
+            return WINTER[-1]
+    raise RuntimeError("Unreviewed Alembic transition")
+
+
+def winter_owner(url):
+    if (url.username != "cas_app" or url.database != "casstream" or url.password
+            or url.query.get("host") != str(Path.home() / ".casstream-pg")
+            or url.query.get("port") != "55433"):
+        raise RuntimeError("Winter upgrade requires the managed local PostgreSQL cluster")
+    return url.set(username="cas_owner")
+
+
+def upgrade_winter(url, release):
+    # Use the staged app and migration environment before replacing live files.
+    sys.path.insert(0, str(Path(release).resolve()))
+    from app import create_app, db
+    from flask_migrate import upgrade
+
+    app = create_app("development", {"SQLALCHEMY_DATABASE_URI": winter_owner(url),
+                                     "ENABLE_BACKGROUND_WORKER": False})
+    with app.app_context():
+        with db.engine.connect() as conn:
+            before = sa.inspect(conn)
+            tables = set(before.get_table_names(schema="public"))
+            sequences = set(before.get_sequence_names(schema="public"))
+
+        def grant_new_objects(ctx, heads, **kwargs):
+            if set(heads) != {WINTER[-1]}:
+                return
+            # This hook runs before Alembic commits PostgreSQL DDL. Preserve
+            # all existing ACLs, especially the read-only alembic_version.
+            inspector = sa.inspect(ctx.connection)
+            quote = ctx.dialect.identifier_preparer.quote
+            for kind, privileges, names in (
+                ("TABLE", "SELECT,INSERT,UPDATE,DELETE", set(inspector.get_table_names(schema="public")) - tables),
+                ("SEQUENCE", "USAGE,SELECT", set(inspector.get_sequence_names(schema="public")) - sequences),
+            ):
+                for name in sorted(names):
+                    ctx.connection.exec_driver_sql(
+                        f"GRANT {privileges} ON {kind} public.{quote(name)} TO cas_app")
+
+        app.extensions["migrate"].configure_args.update(
+            on_version_apply=grant_new_objects, transaction_per_migration=False)
+        upgrade(directory=str(Path(release) / "migrations"), revision=WINTER[-1])
+
+
 def check_schema(engine, directory):
     expected = ScriptDirectory(str(Path(directory) / "migrations")).get_heads()
     with engine.connect() as conn:
@@ -85,15 +142,32 @@ def postgres(url, action, args):
                 raise RuntimeError("PostgreSQL client too old")
         if action == "candidate":
             return
+        if action == "schema":
+            check_schema(engine, args[0])
+            return
         revision = check_schema(engine, ".")
-        if action == "release":
+        if action in ("release", "upgrade"):
             directory, release, fallback = args
-            check_schema(engine, release)
-            identity = hashlib.sha256(repr((env["PGHOST"], int(env["PGPORT"]), url.database, revision)).encode()).hexdigest()
+            target = release_target(release, revision, fallback)
+            if target != revision:
+                winter_owner(url)
+            endpoint = (env["PGHOST"], int(env["PGPORT"]), url.database, target)
+            identity = hashlib.sha256(repr(endpoint).encode()).hexdigest()
+            backup = Path(directory)
+            if action == "upgrade":
+                if (target == revision or (backup / "pg.upgrade").read_text() != target
+                        or (backup / "pg.identity").read_text() != identity
+                        or not (backup / "postgres.dump").stat().st_size):
+                    raise RuntimeError("Unprepared PostgreSQL upgrade")
+                upgrade_winter(url, release)
+                check_schema(engine, release)
+                return
             if fallback and (Path(fallback) / "pg.identity").read_text() != identity:
                 raise RuntimeError("Rollback database mismatch")
             snapshot(env, directory)
-            (Path(directory) / "pg.identity").write_text(identity)
+            (backup / "pg.identity").write_text(identity)
+            if not fallback and target != revision:
+                (backup / "pg.upgrade").write_text(target)
     finally:
         engine.dispose()
 
@@ -128,7 +202,7 @@ def main(action, *args):
     if url.get_backend_name() == "postgresql":
         postgres(url, action, args)
         print("postgresql")
-    elif url.get_backend_name() == "sqlite":
+    elif url.get_backend_name() == "sqlite" and action in ("release", "check"):
         if action == "check" and os.getenv("POSTGRES_CANDIDATE_URL"):
             postgres(sa.engine.make_url(os.environ["POSTGRES_CANDIDATE_URL"]), "candidate", ())
         print("sqlite")

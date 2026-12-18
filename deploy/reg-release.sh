@@ -62,8 +62,12 @@ previous=""
 if [[ $mode == rollback ]]; then previous="backups/$snapshot"; fi
 backend=$(reg_database "$python" release "$backup" "$release" "$previous")
 if [[ $backend == postgresql ]]; then
-  # Same-revision releases only. Never run SQLite recovery or restore old data.
-  if [[ $mode == deploy ]]; then
+  if [[ -f $backup/pg.upgrade ]]; then
+    # The previous app accepts the added tables and defaulted streamer fields.
+    # Keep the target migration history so its readiness check still passes.
+    tar --exclude=app/static/uploads --exclude=__pycache__ -czf "$backup/fallback.tar.gz" \
+      app run.py requirements.txt -C "$release" migrations
+  elif [[ $mode == deploy ]]; then
     cp "$backup/code.tar.gz" "$backup/fallback.tar.gz"
   fi
 elif [[ $backend == sqlite ]]; then
@@ -149,7 +153,10 @@ rollback() {
     "$python" "$release/deploy/reg_pg.py" undo "$backup"
   fi
   if [[ $backend == sqlite ]]; then schema_id instance/app.db > "$backup/current-schema"; fi
-  if [[ $backend == sqlite && $mode == deploy ]] && cmp -s "$backup/target-schema" "$backup/current-schema"; then
+  if [[ -f $backup/pg.upgrade ]] && reg_database "$python" schema "$release" >/dev/null; then
+    tar -xzf "$backup/fallback.tar.gz" -C "$backup"
+    sync_code "$backup"
+  elif [[ $backend == sqlite && $mode == deploy ]] && cmp -s "$backup/target-schema" "$backup/current-schema"; then
     sync_code "$backup/fallback"
   else
     tar -xzf "$backup/code.tar.gz" -C "$backup"
@@ -175,6 +182,9 @@ if [[ $cutover == true ]]; then
   expected_db=postgresql
 elif [[ $backend == postgresql && $mode == deploy ]]; then
   expected_db=postgresql
+  if [[ -f $backup/pg.upgrade ]]; then
+    reg_database "$python" upgrade "$backup" "$release" ""
+  fi
 fi
 sync_code "$release"
 if [[ $backend == sqlite && $mode == deploy && $cutover == false ]]; then
