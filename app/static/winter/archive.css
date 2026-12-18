@@ -1,0 +1,12 @@
+#season-archive {margin-block:16px; padding:16px 20px; overflow-wrap:anywhere; color:#f6f7ff; background:linear-gradient(120deg,#151b2d,#122a3a);}
+#season-archive summary {cursor:pointer; color:#ffdd9e; font-weight:600;}
+#season-archive [hidden],#season-archive :empty:not(i) {display:none;}
+#season-archive h3 {margin:14px 0 10px; font-size:1.04rem;}
+#archive-list,#archive-pages,#season-archive .archive-tiles {display:flex;flex-wrap:wrap;gap:8px;margin-block:12px;}
+#archive-list button[aria-pressed=true] {border-color:#ffe097;background:#ffe09720;color:#ffe097;}
+#season-archive .archive-tiles span {display:flex;gap:6px;align-items:center;padding:8px 12px;border:1px solid #ffffff20;background:#0002;border-radius:12px;font-size:.88rem;}
+#season-archive i {flex:none;width:40px;height:40px;background:url(toys.png) no-repeat;background-size:300% 200%;}
+#season-archive .won {color:#98ebc3;}
+#archive-personal {border-top:1px solid #ffffff26; margin-top:16px;}
+#season-archive :is(a,button) {max-width:100%;height:auto;white-space:normal;}
+#season-archive p {font-size:.92rem;margin:10px 0;}

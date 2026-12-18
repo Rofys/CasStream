@@ -109,8 +109,12 @@
 
     </div>
 
+    {% include "main/archive.html" %}
     {% if season_bootstrap %}
-      <div id="winter-channel" data-season='{{ season_bootstrap|tojson }}'
+      {% if 'season' in request.args %}
+        <p>Архив сезона №{{ season_bootstrap.season_id }} · <a href="{{ request.path }}">Вернуться на канал</a></p>
+      {% endif %}
+      <div id="winter-channel" data-archive="{{ 1 if winter_archive else 0 }}" data-season='{{ season_bootstrap|tojson }}'
            data-member="{{ 1 if current_user else 0 }}">
         <template shadowrootmode="open">
           <link rel="stylesheet" href="{{ url_for('static', filename='winter/scene.css') }}">
@@ -145,7 +149,7 @@
                 <div id="items"></div>
                 <footer id="actions"></footer>
                 <div id="edits"></div>
-                {% if current_user %}<a href="#winter-shop">Магазин и коллекция ↓</a>{% endif %}
+                {% if current_user and 'season' not in request.args %}<a href="#winter-shop">Магазин и коллекция ↓</a>{% endif %}
                 {% if not current_user %}
                   <a href="{{ url_for('auth.login', next=request.path) }}">Войти, чтобы повесить шар</a>
                 {% endif %}
@@ -164,7 +168,7 @@
       </div>
       <script type="module" src="{{ url_for('static', filename='winter/channel.js') }}"></script>
     {% endif %}
-    {% if current_user %}
+    {% if current_user and 'season' not in request.args %}
       {% include "main/winter_shop.html" %}
     {% endif %}
     <section class="card">

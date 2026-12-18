@@ -1,0 +1,11 @@
+<link rel="stylesheet" href="{{ url_for('static', filename='winter/archive.css') }}">
+<details class="card" id="season-archive" data-slug="{{ streamer.slug }}" data-member="{{ 1 if current_user else 0 }}">
+  <summary>Архив новогодних сезонов</summary>
+  <div id="archive-list"></div>
+  <div id="archive-pages"></div>
+  <p role="status" id="archive-status" class="muted"></p>
+  <button type="button" class="btn btn-secondary btn-sm" hidden id="archive-retry">Повторить</button>
+  <div id="archive-result"></div>
+  {% if current_user %}<div id="archive-personal"></div>{% endif %}
+</details>
+<script type="module" src="{{ url_for('static', filename='winter/archive.js') }}"></script>

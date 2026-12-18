@@ -578,3 +578,62 @@ def test_tree_interactions(app, channel_url, width):
         expect(owner.locator("#winter-hidden")).not_to_contain_text("user2")
         assert not errors
         browser.close()
+
+
+@pytest.mark.parametrize("width", [1280, 375])
+def test_season_archive(app, channel_url, width):
+    from app import db
+    from app.models import Season
+    from app.services.winter import now
+    from datetime import timedelta
+    from playwright.sync_api import sync_playwright, expect
+    from test_winter import FIRST, P
+
+    client = viewer(app, 2)
+    with client.session_transaction() as session:
+        session["_csrf_token"] = "winter-test"
+    assert client.post(P, json=FIRST, headers={"X-CSRFToken": "winter-test"}).status_code == 200
+    season = db.session.get(Season, 7)
+    season.ends_at = now() - timedelta(minutes=1)
+    season.enabled = False
+    season.ended_early = True
+    db.session.commit()
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(channel="msedge")
+        errors = []
+
+        def visit(uid, path):
+            page = browser.new_page(viewport={"width": width, "height": 850}, has_touch=width < 500)
+            page.set_default_timeout(8500)
+            page.on("pageerror", lambda error: errors.append(error))
+            page.route("**/*", lambda route: route.continue_()
+                       if route.request.url.startswith(channel_url + "/") else route.abort())
+            key = app.config["SESSION_COOKIE_NAME"]
+            cookie = viewer(app, uid).get_cookie(key)
+            page.context.add_cookies([dict(name=key, value=cookie.value, url=channel_url)])
+            assert page.goto(channel_url + path).ok
+            return page
+
+        page = visit(2, "/s/pine")
+        page.route("**/archive?*", lambda route: route.fulfill(status=503, json={}), times=1)
+        page.locator("#season-archive summary").click()
+        page.locator("#archive-retry").click()
+        page.locator("#archive-list [data-season='7']").click()
+        with page.expect_download() as image:
+            page.locator("#archive-download").click()
+        assert image.value.path().read_bytes().startswith(b"\x89PNG")
+        page.locator("#archive-tree").click()
+        expect(page.locator("#winter-channel")).to_have_attribute("data-archive", "1")
+        expect(page.locator("#winter-channel #info")).to_contain_text("завершён")
+        expect(page.locator("#winter-shop")).to_have_count(0)
+        owner = visit(1, "/cabinet?tab=streamer#studio-reports")
+        owner.locator("#sr-season").select_option("7")
+        expect(owner.locator("#sr-tree")).to_be_visible()
+        for fmt in ("csv", "json"):
+            owner.locator("#sr-format").select_option(fmt)
+            with owner.expect_download() as report:
+                owner.locator("#sr-download").click()
+            assert report.value.suggested_filename.endswith("." + fmt)
+            assert report.value.path().stat().st_size > 10
+        browser.close()
+        assert not errors

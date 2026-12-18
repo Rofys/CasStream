@@ -258,9 +258,13 @@ PATCH с Content-Type application/json и X-CSRFToken принимает version
 
 ### Публичный архив
 
-GET `/api/channels/{slug}/seasons/archive?page=1&limit=10` возвращает slug, page, limit, total и seasons. Страницы с единицы, limit от 1 до 50. Сначала идут последние завершившиеся сезоны. Включены досрочно закрытые, скрыты неопубликованные и ещё не завершённые. Пустая страница возвращает 200 с пустым массивом. У элемента seasons те же поля, что в примере итогов, кроме slug, trees и top_designs.
+GET `/api/channels/{slug}/seasons/archive?page=1&limit=10` возвращает slug, page, limit, total и seasons. Страницы с единицы, limit от 1 до 50. Сначала идут последние завершившиеся сезоны. Включены досрочно закрытые, скрыты неопубликованные и ещё не завершённые. Пустая страница возвращает 200 с пустым массивом. У элемента seasons те же поля, что в примере итогов, кроме slug, trees, design_titles и top_designs.
 
-GET `/api/channels/{slug}/seasons/{season_id}/results` возвращает итоги завершённого сезона. Оба публичных запроса поддерживают ETag и If-None-Match, при совпадении 304 без тела. Для других страниц и сезонов хранить отдельные ETag.
+Страница `/s/{slug}?season={season_id}#winter-channel` открывает опубликованную завершённую ёлку для просмотра. Неизвестный, чужой или незавершённый сезон даёт 404.
+
+GET `/api/channels/{slug}/seasons/{season_id}/results/me` возвращает личные итоги вошедшего зрителя. Поля включают participant_id, placements, badges и items. Покупки постоянного магазина учитываются в интервале [starts_at, ends_at) по UTC. Ответ приватный, без кеширования. Ошибки 401 при отсутствии доступа, 404 для неизвестного сезона, 409 до завершения.
+
+GET `/api/channels/{slug}/seasons/{season_id}/results` возвращает итоги завершённого сезона. Поле design_titles содержит названия для top_designs. Оба публичных запроса поддерживают ETag и If-None-Match, при совпадении 304 без тела. Для других страниц и сезонов хранить отдельные ETag.
 
 ```json
 {"slug":"demo","season_id":7,"status":"closed","starts_at":"2026-12-24T15:00:00Z","ends_at":"2027-01-08T21:00:00Z","ended_early":false,"capacity":20,"tree_count":1,"occupied":3,"participants":4,"goals":[{"threshold":3,"reward":"star","reached":true}],"trees":[{"tree_number":1,"capacity":20,"occupied":3}],"top_designs":[{"design":"red","count":2},{"design":"blue","count":1}]}

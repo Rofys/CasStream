@@ -8,6 +8,8 @@ const root = host.shadowRoot;
 const el = id => root.getElementById(id);
 const {slug, season_id} = JSON.parse(host.dataset.season);
 const base = '/api/channels/' + encodeURIComponent(slug) + '/seasons/' + season_id;
+let archived = host.dataset.archive === '1';
+let visitSent = false;
 const member = host.dataset.member === '1';
 const scene = root.querySelector('.scene');
 const effects = createEffects(root);
@@ -100,6 +102,7 @@ function showGoals({participants, goals, status, placements_enabled}) {
   awarded = received;
 }
 el('show-reward')?.addEventListener('click',()=>{
+  if (!document.getElementById('ws-collection')) return location.assign('/cabinet?tab=inventory#viewer-toys');
   document.getElementById('ws-collection').click();
   document.getElementById('winter-shop').scrollIntoView({block:'center'});
 });
@@ -342,6 +345,13 @@ async function refresh(notice) {
     }
     if (common.data) {
       commonTag = common.etag;
+      archived = common.data.status === 'closed';
+      if (member && !visitSent && ['active','paused'].includes(common.data.status)) {
+        visitSent = true;
+        fetch(base + '/visit', {method:'POST', headers:{
+          'X-CSRFToken':document.querySelector('meta[name="csrf-token"]').content
+        }}).catch(()=>{});
+      }
       showGoals(common.data);
     }
     if (result.data || notice || actionsChanged) {
@@ -361,7 +371,7 @@ async function refresh(notice) {
     button('actions','Обновить',()=>refresh());
     if (visitor) button('actions','К общей ёлке',()=>openTree(number));
   } finally {
-    if (current===controller && !document.hidden) timer=setTimeout(()=>refresh(),delay);
+    if (current===controller && !document.hidden && (!archived || delay !== 5000)) timer=setTimeout(()=>refresh(),delay);
   }
 }
 
@@ -434,7 +444,7 @@ document.addEventListener('winter-purchased',()=>{
   }
 });
 document.addEventListener('winter-equip', async event=>{
-  if (writing || !member) return;
+  if (writing || archived || !member) return;
   host.scrollIntoView({block:'center'});
   clearTimeout(timer);
   controller?.abort();

@@ -476,7 +476,7 @@
           {% if streamer.effective_avatar_url %}<img src="{{ streamer.effective_avatar_url }}" alt="">{% endif %}
           <strong>@{{ streamer.slug }}</strong>
         </div>
-        {% for key, label in [('profile','Страница канала'),('appearance','Оформление'),('cases','Кейсы'),('winter','Новогодняя ёлка'),('shop','Мой магазин'),('twitch','Twitch и награды'),('obs','Оверлей OBS'),('team','Модераторы'),('balance','Баланс зрителя'),('audit','Журнал действий')] %}
+        {% for key, label in [('profile','Страница канала'),('appearance','Оформление'),('cases','Кейсы'),('winter','Новогодняя ёлка'),('reports','Итоги и статистика'),('shop','Мой магазин'),('twitch','Twitch и награды'),('obs','Оверлей OBS'),('team','Модераторы'),('balance','Баланс зрителя'),('audit','Журнал действий')] %}
           <a href="#studio-{{ key }}">{{ label }}
             {% if key == 'cases' %}<span>{{ streamer_cases|length }}</span>{% endif %}
             {% if key == 'twitch' and twitch_connected %}<span title="Подключено">✓</span>{% endif %}
@@ -643,6 +643,7 @@
       </form>
     </div>
 
+    {% include "cabinet/season_reports.html" %}
     {% include "cabinet/winter.html" %}
     {% include "cabinet/shop_admin.html" %}
     <div id="studio-obs" class="card studio-panel">

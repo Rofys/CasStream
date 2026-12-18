@@ -24,6 +24,7 @@ GROUPS = {
     "winter.tree": "public",
     "season_archive.archive": "public",
     "season_archive.results": "public",
+    "season_archive.personal_results": "read",
     "winter.visit": "read",
     "season_cabinet.season_analytics": "reports",
     "season_cabinet.season_history": "reports",

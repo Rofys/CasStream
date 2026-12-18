@@ -48,7 +48,9 @@ function renderItem(item) {
   if (!locations.length) node(card,'p', season.value ? 'В этом сезоне не размещена' : 'Не размещена');
   for (const p of locations) {
     const place = node(card,'p','');
-    node(place,'small', seasonName(p.season_id) + ' · №' + p.season_id);
+    const archived = active && seasons.get(p.season_id)?.status === 'closed';
+    const label = node(place, archived ? 'a' : 'small', seasonName(p.season_id) + ' · №' + p.season_id);
+    if (archived) label.href = '/s/' + encodeURIComponent(item.channel) + '?season=' + p.season_id + '#winter-channel';
     node(place,'span','Личная ёлка · ветка ' + p.slot_id);
     if (p.hidden) node(place,'span','Скрыто модератором');
     else if (p.public_tree_number) {

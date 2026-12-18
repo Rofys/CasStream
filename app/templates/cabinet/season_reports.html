@@ -1,0 +1,29 @@
+<link rel="stylesheet" href="{{ url_for('static', filename='winter/reports.css') }}">
+<section class="card studio-panel" id="studio-reports" data-slug="{{ streamer.slug }}" hidden>
+  <div class="card-header">
+    <h2>Сезоны и статистика</h2>
+    <button id="sr-refresh" class="btn btn-secondary btn-sm" type="button">Обновить</button>
+  </div>
+  <div class="sr-controls">
+    <label>Сезон<select id="sr-season" disabled></select></label>
+    <button id="sr-more" class="btn btn-secondary btn-sm" type="button" hidden>Более ранние сезоны</button>
+  </div>
+  <p id="sr-info" role="status" class="muted"></p>
+  <div id="sr-content" hidden>
+    <a class="btn btn-secondary btn-sm" id="sr-tree">Открыть ёлку →</a>
+    <div id="sr-details"></div>
+    <h3>Скачать отчёт</h3>
+    <form class="sr-controls" id="sr-export">
+      <label>Данные<select id="sr-report">
+        <option value="summary">Сводка</option>
+        <option value="analytics">Аналитика</option>
+        <option value="results">Итоги сезона</option>
+        <option value="history">Журнал действий</option>
+      </select></label>
+      <label>Формат<select id="sr-format"><option value="csv">CSV</option><option value="json">JSON</option></select></label>
+      <button id="sr-download" type="submit" class="btn btn-primary">Скачать</button>
+    </form>
+    <p id="sr-export-info" role="status" class="muted"></p>
+  </div>
+</section>
+<script type="module" src="{{ url_for('static', filename='winter/reports.js') }}"></script>

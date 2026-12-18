@@ -196,7 +196,8 @@ def index():
 
 @main_bp.route("/s/<slug>")
 def streamer_page(slug):
-    from app.services.winter import current_season
+    from app.services.winter import current_season, now, phase
+    from app.models import Season
     streamer = (
         Streamer.query.options(joinedload(Streamer.user), joinedload(Streamer.currency))
         .filter_by(slug=slug, is_active=True)
@@ -230,10 +231,21 @@ def streamer_page(slug):
             })
     dev_auth_enabled = bool(current_app.config.get("DEV_AUTH_ENABLED", False))
 
+    if "season" in request.args:
+        raw = request.args["season"]
+        if (len(request.args.getlist("season")) != 1 or not raw.isascii()
+                or not raw.isdigit() or len(raw) > 10 or not 1 <= int(raw) <= 2147483647):
+            abort(404)
+        season = Season.query.filter_by(streamer_id=streamer.id, id=int(raw)).filter(
+            Season.ends_at <= now(), Season.enabled | Season.ended_early
+        ).first_or_404()
+    else:
+        season = current_season(streamer.id)
     embed_parents = _twitch_embed_parents()
     return render_template(
         "main/streamer_page.html",
-        season_bootstrap={"slug": slug, "season_id": season.id} if (season := current_season(streamer.id)) else None,
+        season_bootstrap={"slug": slug, "season_id": season.id} if season else None,
+        winter_archive=bool(season and phase(season) == "closed"),
         streamer=streamer,
         user=user,
         wallet=wallet,
