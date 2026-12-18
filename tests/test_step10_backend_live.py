@@ -2,6 +2,8 @@ import io
 import os
 from unittest.mock import patch
 
+from legacy_channel import insert_legacy_channel
+
 from app import create_app, db
 from app.models import (
     AuditLog,
@@ -336,14 +338,17 @@ def test_seed_dev_assigns_mod_to_neonfox_and_alert_cleanup(client, app):
 
 def test_migration_restores_distinct_twitch_purchases(database_url):
     from flask_migrate import upgrade
-    from app.models import TwitchEventLog, TwitchRedemptionReceipt
+    from app.models import TwitchEventLog, TwitchRedemptionReceipt, User
 
     application = create_app("testing", {"SQLALCHEMY_DATABASE_URI": database_url})
     with application.app_context():
         upgrade(revision="d9a8b7c6e5f4")
-        broadcaster = authenticate_dev("streamer2")
-        sid = Streamer.query.filter_by(user_id=broadcaster.id).one().id
-        viewer = authenticate_dev("viewer")
+        broadcaster = User(username="streamer2")
+        viewer = User(username="viewer")
+        db.session.add_all([broadcaster, viewer])
+        db.session.flush()
+        sid = insert_legacy_channel(broadcaster.id, "streamer2")
+        db.session.commit()
         for rid in ("paid", "paid", "ledger-only"):
             change_balance(viewer.id, sid, 50, "twitch_redeem", metadata={"redemption_id": rid})
         for rid, status in (("paid", "processed"), ("returned", "refunded"), ("unmapped", "ignored")):

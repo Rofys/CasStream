@@ -2,7 +2,10 @@ import json
 
 from app.models import Streamer, User
 
+from app.services.season_reports import ACTIONS as SEASON_ACTIONS
+
 ACTION_META = {
+    **{action: (title, "badge-info") for action, title in SEASON_ACTIONS.items()},
     "site_mode_changed": ("Режим сайта", "badge-info"),
     "user_ban_toggled": ("Блокировка пользователя", "badge-danger"),
     "invite_created": ("Создан инвайт-код", "badge-info"),
@@ -33,6 +36,8 @@ ACTION_META = {
 
 
 def _describe_action(action: str, d: dict, users_by_id: dict, streamers_by_id: dict, actor_id, streamer_id) -> str:
+    if action in SEASON_ACTIONS:
+        return SEASON_ACTIONS[action]
     if action == "user_ban_toggled":
         tid = d.get("target_user_id")
         target = users_by_id.get(tid)

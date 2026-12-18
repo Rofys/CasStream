@@ -196,6 +196,7 @@ def index():
 
 @main_bp.route("/s/<slug>")
 def streamer_page(slug):
+    from app.services.winter import current_season
     streamer = (
         Streamer.query.options(joinedload(Streamer.user), joinedload(Streamer.currency))
         .filter_by(slug=slug, is_active=True)
@@ -232,6 +233,7 @@ def streamer_page(slug):
     embed_parents = _twitch_embed_parents()
     return render_template(
         "main/streamer_page.html",
+        season_bootstrap={"slug": slug, "season_id": season.id} if (season := current_season(streamer.id)) else None,
         streamer=streamer,
         user=user,
         wallet=wallet,
@@ -259,6 +261,8 @@ def overlay_page(slug):
         streamer=streamer,
         streamer_theme=build_streamer_theme(streamer),
         events_url=events_url,
+        scene_url=url_for("live_api.overlay_scene", slug=streamer.slug),
+        tree_url_template=url_for("winter.tree", slug=streamer.slug, season_id=0).replace("/0/tree", "/{season_id}/tree"),
         overlay_token=token,
     )
 

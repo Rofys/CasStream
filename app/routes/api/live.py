@@ -4,10 +4,30 @@ from sqlalchemy.orm import joinedload
 from app.models import ChannelModerator, RedemptionRequest, Streamer, User
 from app.services.alert_service import get_stream_alerts, serialize_alert, verify_overlay_token
 from app.services.auth_service import get_current_user
+from app.services.overlay import live_scene, owner_scene
 from app.utils.decorators import login_required
 from app.utils.validation import INT32_MAX, parse_strict_int
 
 live_api_bp = Blueprint("live_api", __name__, url_prefix="/api")
+
+
+@live_api_bp.after_request
+def private_overlay(response):
+    if request.endpoint == "live_api.cabinet_overlay":
+        response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+@live_api_bp.get("/overlay/<slug>/scene")
+def overlay_scene(slug):
+    return live_scene(slug, request.headers.get("X-Overlay-Token"))
+
+
+@live_api_bp.route("/cabinet/overlay", methods=["GET", "PUT"])
+def cabinet_overlay():
+    if request.method == "PUT":
+        return owner_scene(get_current_user(), save=True, data=request.get_json(silent=True))
+    return owner_scene(get_current_user())
 
 
 @live_api_bp.route("/overlay/<slug>/events", methods=["GET"])

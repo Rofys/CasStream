@@ -41,5 +41,7 @@ def init_csrf(app):
 
         candidate = request.form.get("csrf_token") or request.headers.get("X-CSRFToken")
         if not validate_csrf_token(candidate):
+            if request.blueprint in {"winter", "season_cabinet", "tree_shop"} or request.endpoint == "live_api.cabinet_overlay":
+                return {"code": "csrf_failed", "error": "Обновите страницу."}, 403
             abort(403)
         return None

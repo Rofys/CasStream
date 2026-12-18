@@ -23,7 +23,7 @@ def ensure_overlay_token(streamer, regenerate=False, commit=True):
 def verify_overlay_token(streamer, candidate) -> bool:
     if streamer is None or not streamer.overlay_token or not candidate:
         return False
-    return hmac.compare_digest(str(streamer.overlay_token), str(candidate).strip())
+    return hmac.compare_digest(str(streamer.overlay_token).encode(), str(candidate).strip().encode())
 
 
 def resolve_actor_name(user_id=None, actor_name=None) -> str | None:

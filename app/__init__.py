@@ -151,7 +151,7 @@ def _register_security_headers(app):
         response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
         if request.path.startswith("/overlay/") or request.path.startswith("/api/overlay/"):
             response.headers["Referrer-Policy"] = "no-referrer"
-            response.headers["Cache-Control"] = "no-store"
+            response.headers["Cache-Control"] = "private, no-store" if request.endpoint == "live_api.overlay_scene" else "no-store"
             response.headers.setdefault(
                 "Content-Security-Policy",
                 "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
@@ -232,6 +232,15 @@ def create_app(config_name=None, config_overrides=None):
     from app.routes.api.twitch import twitch_api_bp
     from app.routes.api.live import live_api_bp
 
+    from app.routes.tree_shop import tree_shop_bp
+    from app.routes.winter import winter_bp
+    from app.routes.season_archive import season_archive_bp
+    from app.routes.season_cabinet import season_cabinet_bp
+
+    app.register_blueprint(tree_shop_bp)
+    app.register_blueprint(winter_bp)
+    app.register_blueprint(season_cabinet_bp)
+    app.register_blueprint(season_archive_bp)
     app.register_blueprint(main_bp)
     app.register_blueprint(auth_bp)
     app.register_blueprint(cabinet_bp)
@@ -250,7 +259,11 @@ def create_app(config_name=None, config_overrides=None):
     app.add_template_filter(moscow_time)
     install_operations(app, _web_version)
     init_site_mode(app)
+    from app.services.winter_monitor import register_winter_monitor
+    register_winter_monitor(app)
     init_csrf(app)
+    from app.services.winter_limits import register_winter_limits
+    register_winter_limits(app)
     _register_security_headers(app)
     _register_error_handlers(app)
 

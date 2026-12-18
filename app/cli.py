@@ -16,6 +16,16 @@ PRIZE_TITLES = [
 
 
 def register_commands(app):
+    from app.services.tree_catalog import tree_offer, tree_rewards
+
+    from app.services.winter_reliability import tree_check, tree_repair, tree_watch
+
+    app.cli.add_command(tree_watch)
+    app.cli.add_command(tree_check)
+    app.cli.add_command(tree_repair)
+    app.cli.add_command(tree_offer)
+    app.cli.add_command(tree_rewards)
+
     @app.cli.command("seed")
     @with_appcontext
     def seed():

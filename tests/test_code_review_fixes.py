@@ -6,6 +6,8 @@ from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
 from flask_migrate import upgrade
 
+from legacy_channel import insert_legacy_channel
+
 from app import create_app, db
 from app.models import (
     AuditLog,
@@ -338,10 +340,8 @@ def test_alembic_schema_matches_models_and_upgrades_populated_database(database_
             )
         )
         user_id = db.session.execute(db.text("SELECT id FROM users LIMIT 1")).scalar_one()
-        st = Streamer(user_id=user_id, slug="mig_u", is_active=True)
-        db.session.add(st)
-        db.session.flush()
-        case = Case(streamer_id=st.id, title="C", price=50, is_active=True)
+        sid = insert_legacy_channel(user_id, "mig_u")
+        case = Case(streamer_id=sid, title="C", price=50, is_active=True)
         db.session.add(case)
         db.session.flush()
         ci = CaseItem(case_id=case.id, title="I", rarity="common", item_type="prize", weight=10)
@@ -352,7 +352,7 @@ def test_alembic_schema_matches_models_and_upgrades_populated_database(database_
                 "INSERT INTO user_inventory (user_id, streamer_id, case_item_id, item_title_snapshot, item_rarity_snapshot, status, created_at) "
                 "VALUES (:u, :s, :ci, 'I', 'common', 'pending', CURRENT_TIMESTAMP)"
             ),
-            {"u": user_id, "s": st.id, "ci": ci.id},
+            {"u": user_id, "s": sid, "ci": ci.id},
         )
         inv_id = db.session.execute(db.text("SELECT id FROM user_inventory LIMIT 1")).scalar_one()
         db.session.execute(
@@ -360,7 +360,7 @@ def test_alembic_schema_matches_models_and_upgrades_populated_database(database_
                 "INSERT INTO redemption_requests (inventory_id, streamer_id, user_id, status, refunded, created_at) "
                 "VALUES (:inv, :s, :u, 'pending', FALSE, CURRENT_TIMESTAMP)"
             ),
-            {"inv": inv_id, "s": st.id, "u": user_id},
+            {"inv": inv_id, "s": sid, "u": user_id},
         )
         db.session.commit()
 
