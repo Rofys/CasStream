@@ -2,6 +2,8 @@
 
 ## Кабинет стримера — переименование кейса
 
+[Задание для фронтендера с примером формы и критериями приёмки](FRONTEND_CASE_RENAME.md)
+
 В `app/templates/cabinet/index.html` рядом с ценой добавьте форму «Переименовать» с текстовым полем `name="title"`, `value="{{ c.title }}"`, `required` и `maxlength="255"`. Отправляйте только изменяемое поле, чтобы не перезаписать цену из другой вкладки.
 
 - `POST /cabinet/cases/{case_id}/update` принимает данные формы. Существующий маршрут `/cabinet/cases/{case_id}/price` обслуживает тот же обработчик `cabinet.update_case_price_route`.
