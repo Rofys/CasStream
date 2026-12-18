@@ -16,19 +16,32 @@ def _authorize(season, channel, user):
         raise WinterError(403, "forbidden", "Нет прав модератора.")
 
 
+def participant_search(term):
+    """Normalize both sides even on PostgreSQL clusters using the C locale."""
+    if db.engine.dialect.name == "sqlite":
+        return func.casefold, term.casefold()
+    upper = "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ"
+
+    def fold(column):
+        return func.lower(func.translate(column, upper, upper.lower()))
+
+    return fold, term.lower()
+
+
 def search_list(season, channel, user, query):
     _authorize(season, channel, user)
     query = query.strip()
     require(0 < len(query) <= 80 and "\x00" not in query)
+    fold, needle = participant_search(query)
     rows = (db.session.query(TreeParticipant.id, TreeParticipant.nickname, TreeParticipant.hidden,
                              User.username, User.display_name, TreeBranch.id.label("branch_id"))
             .join(User, User.id == TreeParticipant.user_id)
             .outerjoin(TreeBranch, TreeBranch.participant_id == TreeParticipant.id)
             .filter(TreeParticipant.season_id == season.id,
-                    User.username.icontains(query, autoescape=True)
-                    | User.display_name.icontains(query, autoescape=True)
-                    | TreeParticipant.nickname.icontains(query, autoescape=True))
-            .order_by(case((func.lower(User.username) == func.lower(query), 0), else_=1),
+                    fold(User.username).contains(needle, autoescape=True)
+                    | fold(User.display_name).contains(needle, autoescape=True)
+                    | fold(TreeParticipant.nickname).contains(needle, autoescape=True))
+            .order_by(case((fold(User.username) == needle, 0), else_=1),
                       TreeParticipant.id).limit(51).all())
     return dict(has_more=len(rows) > 50, participants=[
         dict(participant_id=row.id, nickname=row.nickname, hidden=row.hidden,

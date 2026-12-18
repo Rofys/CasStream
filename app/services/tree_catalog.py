@@ -8,6 +8,7 @@ from flask.cli import with_appcontext
 
 from app import db
 from app.models import AuditLog, Season, Streamer, TreeDesign, TreeOffer, User
+from app.services.operation_service import begin_sqlite_write
 from app.services.tree_rewards import grant_souvenirs, track_reward
 from app.services.winter import WinterError, now, number, phase, require
 
@@ -111,10 +112,17 @@ def edit_catalog(channel, changes, *, actor_id, version=None, admin=False, uploa
     """Serialize all catalog writers on the channel. Caller commits the audit and offers together."""
     updates = _validate_changes(changes)
     target = Streamer.query.filter_by(id=channel.id, is_active=True)
-    if admin:
-        target = target.filter(User.query.filter_by(id=actor_id, global_role="admin", is_banned=False).exists())
-    elif actor_id is not None:
-        target = target.filter_by(user_id=actor_id)
+    if admin or actor_id is not None:
+        # Lock the actor before the channel, matching global catalogue publication.
+        # A role change or ban cannot commit between this check and the audit.
+        begin_sqlite_write()
+        actor = db.session.query(User.id).filter_by(id=actor_id, is_banned=False)
+        if admin:
+            actor = actor.filter_by(global_role="admin")
+        else:
+            target = target.filter_by(user_id=actor_id)
+        if actor.with_for_update(read=True).first() is None:
+            raise WinterError(403, "forbidden", "Нет прав на изменение магазина.")
     if not target.update({Streamer.is_active: Streamer.is_active}, synchronize_session=False):
         raise WinterError(404, "not_found", "Канал не найден.")
     db.session.refresh(channel)

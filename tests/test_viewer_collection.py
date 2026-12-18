@@ -47,3 +47,12 @@ def test_collection_history_and_badges(app, winter):
     success(viewer(app, 1).post(f"{S}/placements/{branch}/hide", json={"reason":"test"}))
     assert all(p["hidden"] and p["public_slot_id"] is None for i in success(user.get(URL))["items"]
                for p in i["placements"])
+
+
+def test_collection_limit_per_viewer(app, winter):
+    app.config["WINTER_RATE_LIMITS"] = {"read": (1, 60)}
+    user = viewer(app, 2)
+    success(user.get(URL))
+    limited = user.get(URL)
+    assert limited.status_code == 429 and limited.headers["Retry-After"]
+    success(viewer(app, 3).get(URL))

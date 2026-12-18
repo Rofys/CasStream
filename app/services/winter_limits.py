@@ -25,6 +25,7 @@ GROUPS = {
     "season_archive.archive": "public",
     "season_archive.results": "public",
     "season_archive.personal_results": "read",
+    "season_cabinet.my_collection": "read",
     "winter.visit": "read",
     "season_cabinet.season_analytics": "reports",
     "season_cabinet.season_history": "reports",

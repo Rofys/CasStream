@@ -1,5 +1,5 @@
 from app import db
-from app.models import TreeItem, TreeParticipant, User
+from app.models import TreeItem, TreeParticipant, TreePlacement, User
 from test_winter import FIRST, P, S, success, viewer, winter
 
 URL = S + "/participants"
@@ -93,3 +93,18 @@ def test_unplaced_moderation_and_rejoin(app, client, winter):
     item = success(user.get(S + "/me"))["items"][0]
     success(user.post(P, json=dict(FIRST, revision=result["revision"], item_id=item["item_id"])))
     assert mod.post(path + "/hide", json=reason).json["code"] == "placement_exists"
+
+
+def test_public_views_skip_mismatched_items(app, client, winter):
+    state = success(viewer(app, 2).post(P, json=FIRST))["me"]
+    placement = db.session.get(TreePlacement, state["main_placement_id"])
+    for channel, owner in [(2, 2), (1, 3)]:
+        item = TreeItem(streamer_id=channel, user_id=owner, design="private", title="Private")
+        db.session.add(item)
+        db.session.flush()
+        placement.item_id = item.id
+        db.session.commit()
+        row, = success(client.get(URL))["participants"]
+        assert row["design"] is None and row["title"] is None
+        assert success(client.get(S + "/tree"))["placements"] == []
+        assert success(client.get(f"{URL}/{row['participant_id']}/tree"))["placements"] == []

@@ -35,6 +35,12 @@ def store(app):
         TreeOffer(id=10, streamer_id=1, design="blue", price=50),
         TreeOffer(id=11, streamer_id=2, design="penguin", price=10),
     ])
+    # Explicit fixture IDs do not advance PostgreSQL's sequence.
+    if db.engine.dialect.name == "postgresql":
+        db.session.flush()
+        db.session.execute(db.text(
+            "SELECT setval(pg_get_serial_sequence('tree_offers', 'id'), max(id)) FROM tree_offers"
+        ))
     db.session.commit()
 
 

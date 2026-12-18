@@ -73,7 +73,8 @@ def test_shared_and_private_upload(app, admin, tmp_path, monkeypatch):
     assert len(list((tmp_path / "uploads" / "toys").iterdir())) == 2
 
 
-def test_publish_preserves_all_existing_offers(app, admin):
+def test_publish_preserves_all_existing_offers(app, admin, monkeypatch):
+    monkeypatch.setattr("app.services.global_toys.PUBLISH_BATCH_SIZE", 1)
     db.session.get(TreeOffer, 10).enabled = False
     db.session.commit()
     data = dict(version=admin.get(GLOBAL).json["version"], channels=["pine"],

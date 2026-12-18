@@ -7,7 +7,8 @@ from app.services.winter_pilot import access, admission, award
 from app.models import (AuditLog, ChannelModerator, Season, SeasonVisit, Streamer, TreeBranch,
                         TreeItem, TreeParticipant, TreePlacement)
 from app.services.auth_service import get_current_user
-from app.services.tree_moderation import hidden_list, search_list, unplaced_list, restore as restore_participant
+from app.services.tree_moderation import (hidden_list, participant_search, search_list,
+                                          unplaced_list, restore as restore_participant)
 from app.services.winter import (SLOTS, WinterError, change, me, number, occupancy,
                                  phase, require, tree_count, tree_slots, tree_summary, version)
 
@@ -66,6 +67,12 @@ def conditional(**data):
     return response.make_conditional(request)
 
 
+def _owned_item(user_id):
+    # Legacy or inconsistent placements must not expose another collection.
+    return db.and_(TreeItem.id == TreePlacement.item_id,
+                   TreeItem.streamer_id == g.channel.id, TreeItem.user_id == user_id)
+
+
 @winter_bp.get("/tree")
 def tree():
     require(len(request.args.getlist("tree")) <= 1)
@@ -85,7 +92,7 @@ def tree():
                                            counts.c.tree_number == selected))
             .outerjoin(TreeParticipant, TreeParticipant.id == TreeBranch.participant_id)
             .outerjoin(TreePlacement, TreePlacement.id == TreeBranch.placement_id)
-            .outerjoin(TreeItem, TreeItem.id == TreePlacement.item_id)
+            .outerjoin(TreeItem, _owned_item(TreeParticipant.user_id))
             .filter(Season.id == g.season.id).populate_existing().order_by(TreeBranch.id).all())
     season, count = rows[0][:2]
     if selected > tree_count(season.capacity):
@@ -94,7 +101,7 @@ def tree():
     status = phase(season)
     public = [dict(id=b.id, slot_id=b.slot_id, design=i.design, title=i.title,
                    nickname=p.nickname, participant_id=p.id, main_placement_id=b.placement_id)
-              for _, _, _, _, b, p, i in rows if b and not p.hidden]
+              for _, _, _, _, b, p, i in rows if b and i and not p.hidden]
     return conditional(season_id=season.id, status=status, version=version(season, status),
                        starts_at=season.starts_at.isoformat() + "Z", ends_at=season.ends_at.isoformat() + "Z",
                        placements_enabled=season.placements_enabled and status == "active",
@@ -114,17 +121,11 @@ def participants():
     term = request.args.get("query", "")
     require(len(term) <= 100 and term.isprintable())
     term = term.strip()
-    people = db.session.query(TreeParticipant.id, TreeParticipant.nickname).filter_by(
+    people = db.session.query(TreeParticipant.id, TreeParticipant.nickname, TreeParticipant.user_id).filter_by(
         season_id=g.season.id, hidden=False)
     if term:
-        if db.engine.dialect.name == "sqlite":
-            name, needle = db.func.casefold(TreeParticipant.nickname), term.casefold()
-        else:
-            # PostgreSQL with C locale only lowercases ASCII.
-            upper = "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ"
-            name = db.func.lower(db.func.translate(TreeParticipant.nickname, upper, upper.lower()))
-            needle = term.lower()
-        people = people.filter(name.contains(needle, autoescape=True))
+        fold, needle = participant_search(term)
+        people = people.filter(fold(TreeParticipant.nickname).contains(needle, autoescape=True))
 
     # One snapshot, including the total for a page that became empty after moderation.
     matches = people.cte()
@@ -135,7 +136,7 @@ def participants():
             .select_from(count).outerjoin(batch, db.true())
             .outerjoin(TreeBranch, TreeBranch.participant_id == batch.c.id)
             .outerjoin(TreePlacement, TreePlacement.id == TreeBranch.placement_id)
-            .outerjoin(TreeItem, TreeItem.id == TreePlacement.item_id)
+            .outerjoin(TreeItem, _owned_item(batch.c.user_id))
             .order_by(batch.c.id).all())
     total = rows[0].total
     result = [dict(participant_id=r.id, nickname=r.nickname, public_tree_number=r.tree_number,
@@ -149,7 +150,7 @@ def personal(participant_id):
             .select_from(TreeParticipant)
             .outerjoin(TreeBranch, TreeBranch.participant_id == TreeParticipant.id)
             .outerjoin(TreePlacement, TreePlacement.participant_id == TreeParticipant.id)
-            .outerjoin(TreeItem, TreeItem.id == TreePlacement.item_id)
+            .outerjoin(TreeItem, _owned_item(TreeParticipant.user_id))
             .filter(TreeParticipant.id == participant_id, TreeParticipant.season_id == g.season.id,
                     TreeParticipant.hidden.is_(False)).order_by(TreePlacement.id).all())
     if not rows:
@@ -159,7 +160,7 @@ def personal(participant_id):
                        public_tree_number=branch.tree_number if branch else None,
                        main_placement_id=branch.placement_id if branch else None, slots=list(SLOTS.values()),
                        placements=[dict(id=r.id, slot_id=r.slot_id, design=i.design, title=i.title)
-                                   for _, _, r, i in rows if r])
+                                   for _, _, r, i in rows if r and i])
 
 
 def viewer_state(person):

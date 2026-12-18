@@ -111,3 +111,19 @@ def test_upload_toy(app, admin, tmp_path, monkeypatch):
         assert upload(admin).status_code == 503
     assert len(list(folder.iterdir())) == 1
     assert admin.get(URL).json["version"] == version
+
+
+def test_shop_rechecks_admin_role_before_write(app, admin, monkeypatch):
+    from app.services import tree_catalog
+
+    version = admin.get(URL).json["version"]
+
+    def revoke():
+        User.query.filter_by(id=4).update({"global_role": "user"})
+
+    monkeypatch.setattr(tree_catalog, "begin_sqlite_write", revoke)
+    offer = dict(design="gold", season_id=None, enabled=True, price=120)
+    result = admin.patch(URL, json=dict(version=version, offers=[offer]))
+    assert result.status_code == 403
+    assert not AuditLog.query.filter_by(action="tree_catalog_edit").first()
+    assert viewer(app, 1).get("/api/cabinet/shop").json["version"] == version

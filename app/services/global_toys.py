@@ -9,6 +9,9 @@ from app.services.tree_catalog import DESIGNS, _add_designs, global_designs
 from app.services.winter import WinterError, number, require
 
 
+PUBLISH_BATCH_SIZE = 250
+
+
 def catalog():
     designs = global_designs()
     version = hashlib.sha256(json.dumps(designs, sort_keys=True).encode()).hexdigest()
@@ -77,19 +80,24 @@ def publish(actor_id, data):
         raise WinterError(404, "not_found", "Активный канал не найден.")
     if not ids:
         return dict(channels=0, added=0, skipped=0)
-    existing = set(db.session.query(TreeOffer.streamer_id, TreeOffer.design)
-                   .filter(TreeOffer.streamer_id.in_(ids), TreeOffer.design.in_(keys)))
     _add_designs(keys.intersection(DESIGNS))
-    offers, logs = [], []
     ordered = sorted(keys)
-    for sid in ids:
-        added = {key: current[key]["price"] for key in ordered if (sid, key) not in existing}
-        if added:
-            offers.extend(dict(streamer_id=sid, design=key, price=price, enabled=True)
-                          for key, price in added.items())
-            logs.append(dict(streamer_id=sid, actor_id=actor_id, action="tree_global_publish",
-                             details_json=dict(prices=added)))
-    if offers:
-        db.session.execute(TreeOffer.__table__.insert(), offers)
-        db.session.execute(AuditLog.__table__.insert(), logs)
-    return dict(channels=len(ids), added=len(offers), skipped=len(ids) * len(keys) - len(offers))
+    total = 0
+    # Bound intermediate rows while keeping all channel locks until the caller commits.
+    for start in range(0, len(ids), PUBLISH_BATCH_SIZE):
+        batch = ids[start:start + PUBLISH_BATCH_SIZE]
+        existing = set(db.session.query(TreeOffer.streamer_id, TreeOffer.design)
+                       .filter(TreeOffer.streamer_id.in_(batch), TreeOffer.design.in_(keys)))
+        offers, logs = [], []
+        for sid in batch:
+            added = {key: current[key]["price"] for key in ordered if (sid, key) not in existing}
+            if added:
+                offers.extend(dict(streamer_id=sid, design=key, price=price, enabled=True)
+                              for key, price in added.items())
+                logs.append(dict(streamer_id=sid, actor_id=actor_id, action="tree_global_publish",
+                                 details_json=dict(prices=added)))
+        if offers:
+            db.session.execute(TreeOffer.__table__.insert(), offers)
+            db.session.execute(AuditLog.__table__.insert(), logs)
+        total += len(offers)
+    return dict(channels=len(ids), added=total, skipped=len(ids) * len(keys) - total)

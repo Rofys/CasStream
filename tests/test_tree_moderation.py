@@ -144,3 +144,13 @@ def test_restore_during_pause(app, hidden):
     tree = success(owner.get(S + "/tree"))
     assert tree["status"] == "paused" and not tree["placements_enabled"]
     assert tree["version"] == result["version"]
+
+
+def test_moderator_search_cyrillic(app, hidden):
+    db.session.get(User, 2).display_name = "Ёлка_%ЛЕД"
+    db.session.commit()
+    mod = viewer(app, 4)
+    path = S + "/participants/search"
+    result = success(mod.get(path, query_string={"q": "ёлКА_%лед"}))
+    assert [p["participant_id"] for p in result["participants"]] == [hidden[0]]
+    assert success(mod.get(path, query_string={"q": "ёлка%лед"}))["participants"] == []

@@ -42,3 +42,14 @@ def test_catalog_upgrade_keeps_channel_sales(database_url):
         assert TreeOffer.query.one().price == 81
         assert TreeReceipt.query.one().result == result
         db.session.remove()
+
+        # The previous schema must remain usable and permit a clean retry.
+        columns = {c["name"] for c in sa.inspect(db.engine).get_columns("tree_designs")}
+        assert columns.isdisjoint({"starter", "global_price"})
+        upgrade(revision="ce59294d7a01")
+        assert TreeDesign.query.one().global_price is None
+        assert not TreeDesign.query.one().starter
+        assert TreeOffer.query.one().price == 81
+        assert TreeItem.query.one().id == result["item_id"]
+        assert TreeReceipt.query.one().result == result
+        db.session.remove()
