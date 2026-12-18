@@ -68,3 +68,25 @@ def test_store_failure_does_not_stop_obs(tmp_path):
     result = app.extensions["winter_monitor"]("pine")
     assert result["degraded"] and result["scope"] == "process"
     assert result["obs_requests"] == result["rate_limited"] == 1
+
+
+def test_wal_recovery_does_not_split_worker_budgets(tmp_path, monkeypatch):
+    path = tmp_path / "pilot.db"
+    first, second = build(path), build(path)
+    assert first.test_client().get("/pine/tree").status_code == 200
+    sqlite = winter_shared.sqlite3
+    connect = sqlite.connect
+    recovering = True
+
+    def connect_during_recovery(*args, **kwargs):
+        nonlocal recovering
+        if recovering:
+            recovering = False
+            busy = sqlite.OperationalError("database is locked")
+            busy.sqlite_errorcode = sqlite.SQLITE_BUSY_RECOVERY
+            raise busy
+        return connect(*args, **kwargs)
+
+    monkeypatch.setattr(sqlite, "connect", connect_during_recovery)
+    assert second.test_client().get("/pine/tree").status_code == 429
+    assert not second.extensions["winter_monitor"]("pine")["degraded"]

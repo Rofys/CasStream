@@ -28,9 +28,12 @@ class SharedWinter:
                 with self.lock:
                     if not self.ready:
                         self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-                        with closing(sqlite3.connect(self.path, timeout=.05)) as conn:
+                        with closing(sqlite3.connect(self.path, timeout=.15)) as conn:
                             conn.execute("PRAGMA journal_mode=WAL")
+                            # Publish the schema in one commit across concurrently starting workers.
+                            conn.execute("PRAGMA synchronous=NORMAL")
                             conn.executescript("""
+                                BEGIN IMMEDIATE;
                                 CREATE TABLE IF NOT EXISTS incidents (
                                   channel BLOB, code TEXT, minute INTEGER, stamp REAL, count INTEGER,
                                   PRIMARY KEY(channel,code,minute));
@@ -43,6 +46,7 @@ class SharedWinter:
                                 CREATE TABLE IF NOT EXISTS budgets (
                                   actor BLOB PRIMARY KEY, tokens REAL, stamp REAL);
                                 CREATE INDEX IF NOT EXISTS budget_stamp ON budgets(stamp);
+                                COMMIT;
                             """)
                         self.ready = True
             with closing(sqlite3.connect(self.path, timeout=.025)) as conn:
@@ -50,12 +54,14 @@ class SharedWinter:
                 with conn:
                     return operation(conn)
         except (OSError, sqlite3.Error) as exc:
-            if retries and getattr(exc, "sqlite_errorcode", None) in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
-                sleep(.003)
+            # Extended result codes (e.g. SQLITE_BUSY_RECOVERY) retain the primary low byte.
+            code = getattr(exc, "sqlite_errorcode", 0) & 0xff
+            if retries and code in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+                sleep(.003 if self.ready else .025)
                 return self._run(operation, retries - 1)
             if self.failed_until <= time():
                 self.logger.warning("Winter shared store unavailable (%s), using process fallback",
-                                    type(exc).__name__)
+                                    getattr(exc, "sqlite_errorname", type(exc).__name__))
             self.failed_until = time() + 60
             return None
 
