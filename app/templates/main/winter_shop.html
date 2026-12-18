@@ -1,0 +1,28 @@
+<link rel="stylesheet" href="{{ url_for('static', filename='winter/shop.css') }}">
+<section id="winter-shop" data-channel="{{ streamer.slug }}" data-season="{{ 1 if season_bootstrap else 0 }}" aria-label="Новогодние игрушки">
+  <div class="ws-line">
+    <div class="ws-tabs">
+      <button type="button" id="ws-catalog" aria-pressed="true">Магазин</button>
+      <button type="button" id="ws-collection" aria-pressed="false">Коллекция</button>
+    </div>
+    <div class="ws-line">
+      <strong id="ws-balance"></strong>
+      <button type="button" id="ws-refresh">Обновить</button>
+    </div>
+  </div>
+  <p role="status" id="ws-message">Загружаем игрушки…</p>
+  <a id="ws-login" hidden href="{{ url_for('auth.login', next=request.path + '#winter-shop') }}">Войти снова</a>
+  <button type="button" id="ws-retry" hidden>Повторить запрос</button>
+  <div id="ws-items"></div>
+  <div id="ws-badges"></div>
+  <dialog id="ws-dialog" aria-labelledby="ws-title">
+    <div id="ws-preview"></div>
+    <h3 id="ws-title"></h3>
+    <p id="ws-total"></p>
+    <div class="ws-line">
+      <button type="button" id="ws-cancel">Отмена</button>
+      <button type="button" class="ws-primary" id="ws-confirm">Купить</button>
+    </div>
+  </dialog>
+</section>
+<script type="module" src="{{ url_for('static', filename='winter/shop.js') }}"></script>

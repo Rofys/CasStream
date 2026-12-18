@@ -114,11 +114,10 @@ def create_eventsub_subscription(streamer, callback_url=None, secret=None, timeo
     if resp.status_code == 401:
         app_token = get_app_access_token(force_refresh=True, timeout=timeout)
         resp = _post_sub(app_token)
-    if resp.status_code == 409:
-        return {"status": "already_exists", "subscription": None}
-    resp.raise_for_status()
-
-    items = resp.json().get("data", [])
+    existing = resp.status_code == 409
+    if not existing:
+        resp.raise_for_status()
+    items = [] if existing else resp.json().get("data", [])
     sub = items[0] if items else None
     try:
         db.session.add(
@@ -129,7 +128,7 @@ def create_eventsub_subscription(streamer, callback_url=None, secret=None, timeo
                 details_json={
                     "broadcaster_user_id": broadcaster_id,
                     "subscription_id": sub.get("id") if sub else None,
-                    "status": sub.get("status") if sub else None,
+                    "status": "already_exists" if existing else sub.get("status") if sub else None,
                 },
             )
         )
@@ -137,7 +136,7 @@ def create_eventsub_subscription(streamer, callback_url=None, secret=None, timeo
     except Exception:
         db.session.rollback()
         raise
-    return {"status": "created", "subscription": sub}
+    return {"status": "already_exists" if existing else "created", "subscription": sub}
 
 
 def list_eventsub_subscriptions(broadcaster_user_id=None, timeout=10):

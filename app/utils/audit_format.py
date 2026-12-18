@@ -7,6 +7,8 @@ from app.services.season_reports import ACTIONS as SEASON_ACTIONS
 ACTION_META = {
     **{action: (title, "badge-info") for action, title in SEASON_ACTIONS.items()},
     "site_mode_changed": ("Режим сайта", "badge-info"),
+    "tree_global_edit": ("Общий каталог игрушек", "badge-info"),
+    "tree_global_publish": ("Массовая публикация игрушек", "badge-success"),
     "user_ban_toggled": ("Блокировка пользователя", "badge-danger"),
     "invite_created": ("Создан инвайт-код", "badge-info"),
     "invite_redeemed": ("Активация инвайт-кода", "badge-success"),
@@ -36,6 +38,13 @@ ACTION_META = {
 
 
 def _describe_action(action: str, d: dict, users_by_id: dict, streamers_by_id: dict, actor_id, streamer_id) -> str:
+    if action == "tree_global_edit":
+        starter = "в стартовом наборе" if d.get("starter") else "вне стартового набора"
+        return f"«{d.get('title')}» · {d.get('price')} мон. · {starter}"
+    if action == "tree_global_publish":
+        channel = streamers_by_id.get(streamer_id)
+        name = f"@{channel.slug}" if channel else f"#{streamer_id}"
+        return f"Канал {name} · добавлено товаров из общего каталога — {len(d.get('prices') or {})}"
     if action in SEASON_ACTIONS:
         return SEASON_ACTIONS[action]
     if action == "user_ban_toggled":

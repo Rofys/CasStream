@@ -12,6 +12,8 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='css/community.css') }}">
   {% block page_styles %}{% endblock %}
   <link rel="stylesheet" href="{{ url_for('static', filename='css/finish.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/snow.css') }}">
+  <script defer src="{{ url_for('static', filename='js/snow.js') }}"></script>
 </head>
 <body>
   <header class="top-nav">
@@ -26,6 +28,14 @@
         <span class="brand-text">CasStream</span>
       </a>
 
+      <button type="button" id="snow-toggle" aria-label="Снег" aria-pressed="false" title="Включить снег" disabled>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"
+             stroke-linejoin="round" stroke-linecap="round" role="presentation">
+          {% for angle in [0,60,120] %}
+            <path transform="rotate({{ angle }} 12 12)" d="M12 2v20M9 4l3 3 3-3M9 20l3-3 3 3"/>
+          {% endfor %}
+        </svg>
+      </button>
       <button type="button" class="nav-toggle" id="nav-toggle" aria-controls="nav-menu" aria-expanded="false" aria-label="Меню">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <path d="M4 7h16M4 12h16M4 17h16" stroke-linecap="round"/>

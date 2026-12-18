@@ -1,0 +1,41 @@
+#admin-catalog { container-type:inline-size; overflow-wrap:anywhere; }
+#admin-catalog [hidden] { display:none; }
+#admin-catalog h3 { font-size:1.04rem; margin:24px 0 12px; }
+#admin-catalog p { margin:12px 0; font-size:.9rem; }
+#admin-catalog .global-line, #admin-catalog label {
+  display:flex; align-items:center; gap:10px; min-width:0;
+}
+#admin-catalog .global-line { justify-content:space-between; flex-wrap:wrap; margin:14px 0; }
+#admin-catalog label { font-size:.87rem; }
+#admin-catalog label:has(input:not([type=checkbox])) { display:grid; gap:5px; color:var(--text-muted); }
+#admin-catalog input { min-width:0; width:100%; }
+#admin-catalog input[type=checkbox] { width:18px; height:18px; flex:none; cursor:pointer; accent-color:var(--accent); }
+#admin-catalog :is(.global-fields,.global-item), #global-channels { display:grid; gap:12px; }
+#admin-catalog .global-fields { grid-template-columns:2fr 1fr; }
+#global-create, #global-dialog { padding:18px; border:1px solid var(--border); border-radius:16px; }
+#global-create { background:var(--surface-elevated); }
+#admin-catalog :is(#global-create,#global-dialog) h3 { margin-top:0; }
+#admin-catalog #global-create .global-line:last-child { margin-bottom:0; }
+#global-preview { object-fit:contain; }
+#admin-catalog .global-item {
+  grid-template-columns:minmax(0,1fr) 120px 112px auto; align-items:center;
+  border-bottom:1px solid var(--border); padding:12px 0;
+}
+#admin-catalog .global-item i {
+  flex:0 0 50px; height:50px; background:url(toys.png) no-repeat; background-size:300% 200%;
+}
+#global-channels {
+  grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));
+  margin:16px 0; max-height:230px; overflow:auto; padding:4px;
+}
+#global-message { color:#86e5be; scroll-margin-top:100px; }
+#global-message[data-error=true] { color:#ffacb7; }
+#global-dialog { width:min(460px,92vw); margin:auto; background:var(--card); color:var(--text); overflow-wrap:anywhere; }
+#global-dialog::backdrop { background:#050611bc; }
+@container (max-width:620px) {
+  #admin-catalog .global-item { grid-template-columns:minmax(0,1fr) 120px; }
+  #admin-catalog .global-fields { grid-template-columns:minmax(0,1fr); }
+}
+@container (max-width:380px) {
+  #admin-catalog .global-item { grid-template-columns:minmax(0,1fr); }
+}

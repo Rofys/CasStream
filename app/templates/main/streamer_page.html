@@ -109,11 +109,63 @@
 
     </div>
 
-    {% if config.DEBUG %}
-      <a class="activity-card" href="{{ url_for('static', filename='winter/index.html', channel=streamer.slug) }}">
-        <img src="{{ url_for('static', filename='winter/tree.png') }}" width="66" alt="">
-        Новогодняя ёлка · Открыть демо →
-      </a>
+    {% if season_bootstrap %}
+      <div id="winter-channel" data-season='{{ season_bootstrap|tojson }}'
+           data-member="{{ 1 if current_user else 0 }}">
+        <template shadowrootmode="open">
+          <link rel="stylesheet" href="{{ url_for('static', filename='winter/scene.css') }}">
+          <link rel="stylesheet" href="{{ url_for('static', filename='winter/effects.css') }}">
+          <link rel="stylesheet" href="{{ url_for('static', filename='winter/controls.css') }}">
+          <div class="scene">
+            <header><strong>CasStream ✦ 2027</strong><button id="motion">Анимация</button></header>
+            <main>
+              <section>
+                <h1 id="heading">Ёлка канала</h1>
+                <div id="tree">
+                  <img class="fir" src="{{ url_for('static', filename='winter/tree.png') }}" alt="Заснеженная ель">
+                  <img class="star" src="{{ url_for('static', filename='winter/star.png') }}" alt="">
+                  <div id="branches"></div>
+                </div>
+              </section>
+              <aside>
+                <small id="count">НОВОГОДНИЙ СЕЗОН</small>
+                <h2 id="title">Ёлка канала</h2>
+                <div id="grove"></div>
+                <nav id="pages"></nav>
+                <div id="participant-card"></div>
+                <section id="goals" aria-labelledby="goals-title" hidden>
+                  <h3 id="goals-title">Общие цели</h3>
+                  <div id="milestones"></div>
+                  <p id="goal-status" role="status"></p>
+                  {% if current_user %}
+                    <button id="show-reward" type="button" hidden>Открыть сувенир в коллекции →</button>
+                  {% endif %}
+                </section>
+                <p id="info" role="status">Загружаем украшения…</p>
+                <div id="items"></div>
+                <footer id="actions"></footer>
+                <div id="edits"></div>
+                {% if current_user %}<a href="#winter-shop">Магазин и коллекция ↓</a>{% endif %}
+                {% if not current_user %}
+                  <a href="{{ url_for('auth.login', next=request.path) }}">Войти, чтобы повесить шар</a>
+                {% endif %}
+              </aside>
+            </main>
+            <dialog id="directory" aria-labelledby="directory-title">
+              <header><h2 id="directory-title">Участники сезона</h2>
+                <button id="directory-close" aria-label="Закрыть">✕</button></header>
+              <input id="lookup" type="search" maxlength="100" placeholder="Поиск по нику" aria-label="Поиск по нику" autofocus>
+              <p id="directory-status" role="status"></p>
+              <div id="matches"></div>
+              <nav id="pagination"></nav>
+            </dialog>
+          </div>
+        </template>
+      </div>
+      <script type="module" src="{{ url_for('static', filename='winter/channel.js') }}"></script>
+    {% endif %}
+    {% if current_user %}
+      {% include "main/winter_shop.html" %}
     {% endif %}
     <section class="card">
       <div class="card-header">

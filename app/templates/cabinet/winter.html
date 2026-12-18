@@ -1,0 +1,96 @@
+<section id="studio-winter" class="card studio-panel" hidden>
+  <div class="card-header">
+    <h2>Новогодняя ёлка</h2>
+    <a class="btn btn-secondary btn-sm" href="{{ url_for('main.streamer_page', slug=streamer.slug) }}#winter-channel">На канал →</a>
+  </div>
+  <div class="winter-row">
+    <strong id="winter-state">Загрузка сезона…</strong>
+    <button class="btn btn-secondary btn-sm" id="winter-refresh">Обновить</button>
+  </div>
+  <p id="winter-message" role="status"></p>
+  <form id="winter-capacity-form" hidden>
+    <h3>Вместимость ёлок</h3>
+    <p id="winter-capacity-summary"></p>
+    <div class="winter-row">
+      <label for="winter-capacity">Всего мест на канале
+        <input id="winter-capacity" type="number" min="1" max="2000" step="1" required
+               inputmode="numeric" aria-describedby="winter-capacity-help">
+      </label>
+      <button id="winter-capacity-save" class="btn btn-secondary" type="submit">Сохранить вместимость</button>
+    </div>
+    <small class="muted" id="winter-capacity-help">От 1 до 2 000 мест, по 20 на ёлку. Убрать можно только свободные ветки в конце списка.</small>
+    <p id="winter-capacity-warning" hidden>Вместимость ниже последней цели сезона. Новым участникам может не хватить мест.</p>
+  </form>
+  <form id="winter-dates" hidden>
+    <p class="muted">Московское время (UTC+3). После старта изменить даты нельзя.</p>
+    <div class="form-grid">
+      <label class="form-field">Начало
+        <input type="datetime-local" id="winter-start" required>
+      </label>
+      <label class="form-field">Окончание
+        <input type="datetime-local" id="winter-end" required>
+      </label>
+    </div>
+    <div id="winter-draft-goals">
+      <fieldset id="winter-goals">
+        <legend>Общие цели</legend>
+        <p class="muted">Укажите число уникальных участников для каждой награды от 1 до 2 000 по возрастанию. При необходимости ёлки получат дополнительные места.</p>
+        {% for key, label, count in [('lights','Зажечь гирлянду',5), ('star','Зажечь звезду',10), ('souvenir','Выдать памятную игрушку',20)] %}
+          <div class="winter-goal" data-reward="{{ key }}">
+            <label><input type="checkbox" id="winter-enable-{{ key }}" checked> <span>{{ label }}</span></label>
+            <input id="winter-goal-{{ key }}" type="number" inputmode="numeric" min="1" max="2000" step="1" required
+                   value="{{ count }}" aria-label="{{ label }} · число участников">
+          </div>
+        {% endfor %}
+        <p class="muted">Сувенир получат все участники сезона, включая присоединившихся позже. После старта заданные цели изменить нельзя.</p>
+      </fieldset>
+    </div>
+    <div class="winter-row">
+      <button type="button" class="btn btn-secondary" id="winter-now">Подставить текущее время</button>
+      <button class="btn btn-primary" id="winter-save">Включить ёлку</button>
+    </div>
+  </form>
+  <div id="winter-live" hidden>
+    <p id="winter-period"></p>
+    <div class="winter-row">
+      <button class="btn btn-primary" id="winter-pause"></button>
+      <button class="btn btn-secondary" id="winter-place"></button>
+      <button class="btn btn-secondary" id="winter-close">Завершить досрочно</button>
+    </div>
+    <p class="muted">На паузе ёлка остаётся видимой. Зрители не могут менять украшения. Модерация доступна.</p>
+    <form id="winter-live-goals" hidden>
+      <button class="btn btn-primary" id="winter-goals-save">Настроить цели сезона</button>
+    </form>
+    <div id="winter-goals-summary" hidden>
+      <h3>Общие цели</h3>
+      <ul></ul>
+      <p class="muted">Пороги зафиксированы до окончания сезона.</p>
+    </div>
+    <h3>Участники</h3>
+    <div class="winter-row">
+      <label for="winter-tree">Общая ёлка</label>
+      <select id="winter-tree"></select>
+    </div>
+    <div id="winter-visible"></div>
+    <details id="winter-unplaced-group">
+      <summary>Участники без игрушек на ёлках</summary>
+      <div id="winter-unplaced" aria-live="polite"></div>
+    </details>
+    <h3>Скрытые участники</h3>
+    <div id="winter-hidden"></div>
+  </div>
+  <dialog id="winter-dialog">
+    <form id="winter-decision">
+      <h3 id="winter-question"></h3>
+      <p class="muted" id="winter-effect"></p>
+      <label class="form-field" id="winter-reason-field">Причина для журнала
+        <textarea id="winter-reason" maxlength="500" rows="3" required></textarea>
+      </label>
+      <div class="winter-row">
+        <button type="button" class="btn btn-secondary" id="winter-cancel">Отмена</button>
+        <button class="btn btn-primary" id="winter-confirm">Подтвердить</button>
+      </div>
+    </form>
+  </dialog>
+</section>
+<script defer src="{{ url_for('static', filename='winter/cabinet.js') }}"></script>

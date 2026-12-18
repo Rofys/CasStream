@@ -1,6 +1,6 @@
 *{box-sizing:border-box}
-body{margin:0;color:#fff8e6;font:16px/1.45 system-ui;background:radial-gradient(ellipse at 34% 72%,#205568,transparent 58%),linear-gradient(#060f28,#102447 88%,#7597ad 100%) fixed;min-height:100svh}
-body:before{content:"";position:fixed;inset:-170px 0 0;background:radial-gradient(circle,#fff 1px,transparent 2px) 0 0/103px 170px,radial-gradient(circle,#fff9 1px,transparent 1.6px) 30px 12px/67px 85px;animation:snow 13s linear infinite;opacity:.5;pointer-events:none}
+:is(body,.scene){margin:0;color:#fff8e6;font:16px/1.45 system-ui;background:radial-gradient(ellipse at 34% 72%,#205568,transparent 58%),linear-gradient(#060f28,#102447 88%,#7597ad 100%) fixed;min-height:100svh}
+:is(body,.scene):before{content:"";position:fixed;inset:-170px 0 0;background:radial-gradient(circle,#fff 1px,transparent 2px) 0 0/103px 170px,radial-gradient(circle,#fff9 1px,transparent 1.6px) 30px 12px/67px 85px;animation:snow 13s linear infinite;opacity:.5;pointer-events:none}
 header,main,nav,footer{display:flex;align-items:center;justify-content:space-between;gap:6px}
 header,main{max-width:1080px;margin:auto;padding:12px 4vw;position:relative}
 strong,small{color:#ffdc94;letter-spacing:1px}
@@ -27,10 +27,71 @@ i{display:block;width:100%;aspect-ratio:1;background:url(toys.png) no-repeat;bac
 @keyframes blink{to{opacity:.42}}
 @keyframes snow{to{transform:translateY(170px)}}
 @keyframes sway{25%{transform:rotate(23deg)}55%{transform:rotate(-15deg)}80%{transform:rotate(6deg)}}
-body.still:before,.still *{animation:none!important}
+:is(body,.scene).still:before,.still *{animation:none!important}
 @media(max-width:820px){
 main{flex-direction:column;gap:26px}
 #tree{width:min(86vw,37svh)}
 aside{width:min(100%,440px);padding:16px}
 #items button{padding:5px;font-size:13px}
 }
+
+:host{display:block;min-width:0;margin:20px 0;container-type:inline-size}
+div.scene{position:relative;overflow:hidden;border-radius:26px;min-height:0;background-attachment:scroll}
+.scene:before{position:absolute}
+.scene main{padding:16px 3% 36px}
+.scene #tree{max-width:100%}
+.scene section,.scene aside{min-width:0;overflow-wrap:anywhere}
+.scene aside{flex-shrink:0;max-width:46%}
+.scene a{color:#ffdc94}
+.scene nav{flex-wrap:wrap}
+.scene button:disabled{opacity:.6;cursor:wait}
+.scene #tree button.mine i{filter:drop-shadow(0 0 6px gold)}
+.scene #tree button.fresh i{animation:sway 1s ease-out}
+@container(max-width:820px){
+  .scene main{flex-direction:column;gap:26px}
+  .scene #tree{width:min(82cqw,42svh);margin-top:32px}
+  .scene aside{width:min(100%,440px);max-width:100%;padding:16px}
+}
+
+/* The page already has a single, switchable snow layer. */
+div.scene::before { content:none; }
+.scene:not(.lights-on) #tree b, .scene:not(.star-on) .star { display:none; }
+.scene.star-on .star { animation:star-rise .8s ease-out; }
+@keyframes star-rise {
+  from { opacity:0; transform:scale(.6) rotate(-16deg); }
+  70% { transform:scale(1.09); }
+}
+#goals {
+  margin:16px 0;
+  padding-block:14px;
+  border-block:1px solid #ffffff20;
+  text-align:left;
+}
+#goals h3 { margin:0 0 12px; font:normal 21px Georgia,serif; }
+#milestones > div {
+  display:grid;
+  grid-template-columns:1fr auto;
+  gap:6px 12px;
+  margin-top:12px;
+  align-items:center;
+  font-size:14px;
+}
+#milestones strong { font-size:13px; font-variant-numeric:tabular-nums; letter-spacing:0; }
+#milestones progress {
+  appearance:none;
+  grid-column:1/-1;
+  width:100%;
+  height:6px;
+  overflow:hidden;
+  border:0;
+  border-radius:8px;
+  background:#ffffff18;
+  --fill:linear-gradient(90deg,#5992dd,#a4eaff);
+}
+#milestones progress::-webkit-progress-bar { background:transparent; }
+#milestones progress::-webkit-progress-value { background:var(--fill); border-radius:8px; }
+#milestones progress::-moz-progress-bar { background:var(--fill); }
+#milestones .achieved { color:#ffe2a6; }
+#milestones .achieved progress { --fill:linear-gradient(90deg,#f3b455,#ffe9a7); }
+#goal-status { margin:12px 0 0; font-size:13px; }
+#show-reward { color:#ffdc94; width:100%; margin-top:12px; }

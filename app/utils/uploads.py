@@ -306,7 +306,7 @@ def _upload_dir() -> str:
     return path
 
 
-def save_streamer_image(file_storage, kind: str) -> str:
+def read_validated_image(file_storage) -> tuple[str, bytes]:
     if file_storage is None or not getattr(file_storage, "filename", ""):
         raise UploadValidationError("Файл не выбран")
 
@@ -324,8 +324,11 @@ def save_streamer_image(file_storage, kind: str) -> str:
     if len(data) > MAX_IMAGE_BYTES:
         raise UploadValidationError("Размер файла не должен превышать 3 МБ")
 
-    sanitized = validate_and_sanitize_image(data, ext)
+    return ext, validate_and_sanitize_image(data, ext)
 
+
+def save_streamer_image(file_storage, kind: str) -> str:
+    ext, sanitized = read_validated_image(file_storage)
     safe_kind = "avatar" if kind == "avatar" else "banner"
     out_name = f"{safe_kind}_{uuid.uuid4().hex}{ext}"
     out_path = os.path.join(_upload_dir(), out_name)

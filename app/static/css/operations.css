@@ -7,20 +7,19 @@
 }
 .ops-header .muted { color: #dddff4; }
 .ops-header h1 { font-size: clamp(1.35rem,3vw,2rem); }
-.ops-header ~ .card { border-radius: 16px; overflow-wrap: anywhere; }
-.ops-header ~ .card :is(.card-header,.audit-filter-form,.expand-list-bar) { flex-wrap: wrap; gap: 10px; }
-.ops-header ~ .card :is(input, select, button, .btn) { max-width: 100%; min-height: 36px; border-radius: 9px; }
-.ops-header ~ .card input[type=checkbox] { min-height: auto; accent-color: var(--accent); }
-.ops-header ~ .card :is(th,td) { padding: 14px; }
-.ops-header ~ .card pre { white-space: pre-wrap; overflow-wrap: anywhere; }
-.admin-links { display: grid; grid-template-columns: repeat(4,1fr); gap: 10px; margin-bottom: 18px; }
-.admin-links a {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  background: linear-gradient(110deg,#212337,#181b25); border: 1px solid var(--border);
-  color: var(--text); padding: 16px; border-radius: 14px;
-}
-.admin-links a:hover, .admin-section:target { border-color: #ff82988c; }
-.admin-links strong { color: #ffa8b3; font-family: var(--font-mono); }
+:is(.ops-header ~ .card, .admin-studio .admin-section:where(:not(#admin-shop, #admin-catalog))) { border-radius: 16px; overflow-wrap: anywhere; }
+:is(.ops-header ~ .card, .admin-studio .admin-section:where(:not(#admin-shop, #admin-catalog))) :is(.card-header,.audit-filter-form,.expand-list-bar) { flex-wrap: wrap; gap: 10px; }
+:is(.ops-header ~ .card, .admin-studio .admin-section:where(:not(#admin-shop, #admin-catalog))) :is(input, select, button, .btn) { max-width: 100%; min-height: 36px; border-radius: 9px; }
+:is(.ops-header ~ .card, .admin-studio .admin-section:where(:not(#admin-shop, #admin-catalog))) input[type=checkbox] { min-height: auto; accent-color: var(--accent); }
+:is(.ops-header ~ .card, .admin-studio .admin-section:where(:not(#admin-shop, #admin-catalog))) :is(th,td) { padding: 14px; }
+:is(.ops-header ~ .card, .admin-studio .admin-section:where(:not(#admin-shop, #admin-catalog))) pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.admin-studio .admin-section { margin: 0; scroll-margin-top: 96px; }
+.admin-studio .admin-section[hidden] { display: none; }
+.admin-studio .studio-nav a { gap: 8px; }
+.admin-studio .studio-nav a span { color: #ffa8b3; }
+.admin-studio .admin-section .table-wrap { max-width: 100%; overflow-x: auto; }
+.admin-studio .game-config-card form { flex-wrap: wrap; }
+.admin-studio .game-config-card + .game-config-card { margin-top: 12px; }
 .admin-section .game-config-card, #admin-invites > form {
   padding: 16px; background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 12px;
 }
@@ -50,22 +49,21 @@
 #review-detail { white-space: pre-wrap; padding: 14px; border-radius: 12px; background: var(--bg-secondary); }
 #action-review .inline-form { justify-content: flex-end; }
 @media (max-width: 900px) {
-  .admin-links { grid-template-columns: repeat(2,minmax(0,1fr)); }
-  .admin-links a { flex-wrap: wrap; padding: 12px; overflow-wrap: anywhere; }
-  .ops-header ~ .card { padding: 14px; }
-  .ops-header ~ .card :is(table,tbody) { display: block; min-width: 0; }
-  .ops-header ~ .card thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
-  .ops-header ~ .card .table-wrap { border: 0; }
-  .ops-header ~ .card :is(tr,.searching tr.is-collapsed-item:not([hidden])) {
+  .admin-studio .admin-section { scroll-margin-top: 126px; }
+  :is(.ops-header ~ .card, .admin-studio .admin-section:where(:not(#admin-shop, #admin-catalog))) { padding: 14px; }
+  :is(.ops-header ~ .card, .admin-studio .admin-section:where(:not(#admin-shop, #admin-catalog))) :is(table,tbody) { display: block; min-width: 0; }
+  :is(.ops-header ~ .card, .admin-studio .admin-section:where(:not(#admin-shop, #admin-catalog))) thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  :is(.ops-header ~ .card, .admin-studio .admin-section:where(:not(#admin-shop, #admin-catalog))) .table-wrap { border: 0; }
+  :is(.ops-header ~ .card, .admin-studio .admin-section:where(:not(#admin-shop, #admin-catalog))) :is(tr,.searching tr.is-collapsed-item:not([hidden])) {
     display: grid; grid-template-columns: minmax(0,1fr); padding: 12px; gap: 10px;
     background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 14px; margin-bottom: 10px;
   }
-  .ops-header ~ .card .searching tr.is-collapsed-item:not([hidden]) { display: grid !important; }
-  .ops-header ~ .card td { padding: 0; border: 0; white-space: normal; }
-  .ops-header ~ .card td::before { content: attr(data-label); display: block; color: var(--text-muted); font-size: .75rem; margin-bottom: 4px; }
-  .ops-header ~ .card :is(select,input,form,.audit-filter-form,.game-config-card,.badge) { min-width: 0 !important; max-width: 100%; white-space: normal; }
-  .ops-header ~ .card :is(select,input[type=text],input[type=number],button) { width: 100% !important; }
-  .ops-header ~ .card .game-config-card label { width: 100%; }
+  :is(.ops-header ~ .card, .admin-studio .admin-section:where(:not(#admin-shop, #admin-catalog))) .searching tr.is-collapsed-item:not([hidden]) { display: grid !important; }
+  :is(.ops-header ~ .card, .admin-studio .admin-section:where(:not(#admin-shop, #admin-catalog))) td { padding: 0; border: 0; white-space: normal; }
+  :is(.ops-header ~ .card, .admin-studio .admin-section:where(:not(#admin-shop, #admin-catalog))) td::before { content: attr(data-label); display: block; color: var(--text-muted); font-size: .75rem; margin-bottom: 4px; }
+  :is(.ops-header ~ .card, .admin-studio .admin-section:where(:not(#admin-shop, #admin-catalog))) :is(select,input,form,.audit-filter-form,.game-config-card,.badge) { min-width: 0 !important; max-width: 100%; white-space: normal; }
+  :is(.ops-header ~ .card, .admin-studio .admin-section:where(:not(#admin-shop, #admin-catalog))) :is(select,input[type=text],input[type=number],button) { width: 100% !important; }
+  :is(.ops-header ~ .card, .admin-studio .admin-section:where(:not(#admin-shop, #admin-catalog))) .game-config-card label { width: 100%; }
 }
 .site-mode-form { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 16px; }
 .site-mode-form select { width: auto; max-width: 100%; }

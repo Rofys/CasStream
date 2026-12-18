@@ -7,7 +7,7 @@ from app.services.winter_pilot import access, admission, award
 from app.models import (AuditLog, ChannelModerator, Season, SeasonVisit, Streamer, TreeBranch,
                         TreeItem, TreeParticipant, TreePlacement)
 from app.services.auth_service import get_current_user
-from app.services.tree_moderation import hidden_list, restore as restore_participant
+from app.services.tree_moderation import hidden_list, unplaced_list, restore as restore_participant
 from app.services.winter import (SLOTS, WinterError, change, me, number, occupancy,
                                  phase, require, tree_count, tree_slots, tree_summary, version)
 
@@ -35,7 +35,7 @@ def load_season():
     if not channel or not number(key):
         raise WinterError(404, "not_found", "Канал или сезон не найден.")
     write = request.method not in ("GET", "HEAD")
-    if write or request.endpoint in {"winter.mine", "winter.hidden"}:
+    if write or request.endpoint in {"winter.mine", "winter.hidden", "winter.unplaced"}:
         g.viewer = get_current_user()
         if not g.viewer or g.viewer.is_banned:
             raise WinterError(401, "login_required", "Войдите в аккаунт.")
@@ -54,7 +54,7 @@ def load_season():
 @winter_bp.after_request
 def cache(response):
     response.cache_control.no_cache = True
-    if request.endpoint not in ("winter.tree", "winter.personal") or response.status_code >= 400:
+    if request.endpoint not in ("winter.tree", "winter.personal", "winter.participants") or response.status_code >= 400:
         response.cache_control.private = True
         response.cache_control.no_store = True
     return response
@@ -102,6 +102,45 @@ def tree():
                        tree_number=selected, slots=[SLOTS[k] for k in tree_slots(season.capacity, selected)],
                        placements=public,
                        goals=[dict(goal, reached=count >= goal["threshold"]) for goal in season.goals])
+
+
+@winter_bp.get("/participants")
+def participants():
+    require(request.args.keys() <= {"query", "page"})
+    require(all(len(request.args.getlist(key)) == 1 for key in request.args))
+    raw = request.args.get("page", "1")
+    require(len(raw) <= 10 and raw.isascii() and raw.isdecimal() and 0 < int(raw) <= 2147483647)
+    page, size = int(raw), 30
+    term = request.args.get("query", "")
+    require(len(term) <= 100 and term.isprintable())
+    term = term.strip()
+    people = db.session.query(TreeParticipant.id, TreeParticipant.nickname).filter_by(
+        season_id=g.season.id, hidden=False)
+    if term:
+        if db.engine.dialect.name == "sqlite":
+            name, needle = db.func.casefold(TreeParticipant.nickname), term.casefold()
+        else:
+            # PostgreSQL with C locale only lowercases ASCII.
+            upper = "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ"
+            name = db.func.lower(db.func.translate(TreeParticipant.nickname, upper, upper.lower()))
+            needle = term.lower()
+        people = people.filter(name.contains(needle, autoescape=True))
+
+    # One snapshot, including the total for a page that became empty after moderation.
+    matches = people.cte()
+    count = db.session.query(db.func.count(matches.c.id).label("total")).subquery()
+    batch = db.session.query(matches).order_by(matches.c.id).limit(size).offset((page - 1) * size).subquery()
+    rows = (db.session.query(count.c.total, batch.c.id, batch.c.nickname, TreeBranch.tree_number,
+                             TreeBranch.slot_id, TreeItem.title, TreeItem.design)
+            .select_from(count).outerjoin(batch, db.true())
+            .outerjoin(TreeBranch, TreeBranch.participant_id == batch.c.id)
+            .outerjoin(TreePlacement, TreePlacement.id == TreeBranch.placement_id)
+            .outerjoin(TreeItem, TreeItem.id == TreePlacement.item_id)
+            .order_by(batch.c.id).all())
+    total = rows[0].total
+    result = [dict(participant_id=r.id, nickname=r.nickname, public_tree_number=r.tree_number,
+                   public_slot_id=r.slot_id, title=r.title, design=r.design) for r in rows if r.id is not None]
+    return conditional(participants=result, total=total, page=page, pages=max(1, (total + size - 1) // size))
 
 
 @winter_bp.get("/participants/<int:participant_id>/tree")
@@ -164,7 +203,8 @@ def mine(target=None):
 
 
 @winter_bp.post("/placements/<int:branch_id>/hide")
-def hide(branch_id):
+@winter_bp.post("/participants/<int:participant_id>/hide")
+def hide(branch_id=None, participant_id=None):
     channel, user = g.channel, g.viewer
     if channel.user_id != user.id and not ChannelModerator.query.filter_by(
             streamer_id=channel.id, user_id=user.id).first():
@@ -172,13 +212,21 @@ def hide(branch_id):
     body = request.get_json(silent=True)
     require(isinstance(body, dict) and isinstance(body.get("reason"), str) and 0 < len(body["reason"].strip()) <= 500
             and "\x00" not in body["reason"])
-    branch = TreeBranch.query.filter_by(id=branch_id, season_id=g.season.id).first()
-    if not branch:
-        raise WinterError(404, "not_found", "Размещение не найдено.")
-    person = db.session.get(TreeParticipant, branch.participant_id)
+    if participant_id is not None:
+        require(set(body) == {"reason"})
+        person = TreeParticipant.query.filter_by(id=participant_id, season_id=g.season.id, hidden=False).first()
+        if not person:
+            raise WinterError(404, "not_found", "Участник не найден.")
+        if TreePlacement.query.filter_by(participant_id=person.id).first():
+            raise WinterError(409, "placement_exists", "Участник уже повесил игрушку. Обновите список.")
+    else:
+        branch = TreeBranch.query.filter_by(id=branch_id, season_id=g.season.id).first()
+        if not branch:
+            raise WinterError(404, "not_found", "Размещение не найдено.")
+        person = db.session.get(TreeParticipant, branch.participant_id)
+        db.session.delete(branch)
     person.hidden = True
     person.revision += 1
-    db.session.delete(branch)
     db.session.add(AuditLog(actor_id=user.id, streamer_id=channel.id, action="tree_hide",
                             details_json=dict(reason=body["reason"].strip(), season_id=g.season.id,
                                               participant_id=person.id, branch_id=branch_id)))
@@ -186,6 +234,11 @@ def hide(branch_id):
     result = dict(version=version(g.season, g.phase), hidden=True)
     db.session.commit()
     return result
+
+
+@winter_bp.get("/participants/unplaced")
+def unplaced():
+    return unplaced_list(g.season, g.channel, g.viewer)
 
 
 @winter_bp.get("/participants/hidden")

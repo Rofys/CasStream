@@ -1,0 +1,66 @@
+.scene #tree button.mine:not(.dragging) i {
+  filter:drop-shadow(0 0 3px #fff2a1) drop-shadow(0 0 7px #ffae21);
+}
+.scene #tree button.winter-found:not(.dragging) {
+  z-index:4;
+  border-radius:50%;
+  outline:2px solid #fff3a8;
+  outline-offset:3px;
+  box-shadow:0 0 16px 5px #ffbe3088, inset 0 0 14px #ffe99299;
+}
+.scene #tree button.winter-found:not(.dragging) i {
+  filter:drop-shadow(0 0 6px #fffad4) drop-shadow(0 0 14px #ffce40);
+  animation:winter-beacon 1.15s ease-in-out 2;
+}
+.scene #tree button.winter-swing:not(.dragging) i { animation:winter-breeze 1.2s ease-in-out; }
+.scene #tree button.winter-arrival:not(.dragging) i { animation:winter-land 1.2s ease-out; }
+.winter-burst, .winter-burst span { position:absolute; pointer-events:none; }
+.winter-burst { inset:0; z-index:3; filter:drop-shadow(0 0 3px #ffb828); }
+.winter-burst span {
+  width:15%; aspect-ratio:1; top:42.5%; left:42.5%;
+  background:#fff3a6;
+  clip-path:polygon(50% 0,62% 38%,100% 50%,62% 62%,50% 100%,38% 62%,0 50%,38% 38%);
+  animation:winter-spark .9s cubic-bezier(.15,.55,.3,1) both;
+}
+.winter-burst span:nth-child(odd) { background:#e3fcff; }
+.scene.still .winter-burst, .dragging .winter-burst { display:none; }
+.scene #tree button.dragging i { animation:none !important; }
+.scene section:has(> #tree) { position:relative; }
+.winter-celebration {
+  pointer-events:none; position:absolute; top:0; left:50%; translate:-50% 0;
+  z-index:5; width:max-content; max-width:96%; padding:11px 18px;
+  border:1px solid #ffe7aab0; border-radius:18px; color:#ffe7ab;
+  background:linear-gradient(125deg,#2c3050,#10182c); box-shadow:0 6px 26px #02061c88;
+  font:600 clamp(13px,1.6vw,16px)/1.4 system-ui;
+}
+.winter-celebration:empty { display:none; }
+.winter-celebration::before { content:'✦ '; color:#fff6c2; }
+.winter-celebration:not(:empty) { animation:winter-toast 5s ease both; }
+@keyframes winter-land {
+  0% { opacity:0; transform:translateY(-45%) scale(.3) rotate(-23deg); }
+  24% { opacity:1; transform:scale(1.16) rotate(15deg); filter:drop-shadow(0 0 9px gold); }
+  45% { transform:scale(.97) rotate(-11deg); }
+  65% { transform:rotate(6deg); }
+  83% { transform:rotate(-3deg); }
+  100% { transform:none; }
+}
+@keyframes winter-breeze {
+  18% { transform:rotate(var(--swing)); }
+  44% { transform:rotate(calc(var(--swing) * -.6)); }
+  68% { transform:rotate(calc(var(--swing) * .32)); }
+  87% { transform:rotate(calc(var(--swing) * -.12)); }
+}
+@keyframes winter-spark {
+  0% { opacity:0; transform:scale(.3); }
+  25% { opacity:1; }
+  100% { opacity:0; transform:translate(var(--dx),var(--dy)) rotate(110deg) scale(.5); }
+}
+@keyframes winter-beacon { 50% { transform:scale(1.18); } }
+@keyframes winter-toast {
+  0%,100% { opacity:0; transform:translateY(6px); }
+  8%,90% { opacity:1; transform:none; }
+}
+@media (prefers-reduced-motion:reduce) {
+  .scene #tree *, .winter-celebration:not(:empty) { animation:none !important; }
+  .winter-burst { display:none; }
+}

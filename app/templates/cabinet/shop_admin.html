@@ -1,0 +1,63 @@
+<link rel="stylesheet" href="{{ url_for('static', filename='winter/shop_admin.css') }}">
+{% set owner_shop = tab == 'streamer' %}
+<section class="card channel-shop studio-panel{% if not owner_shop %} admin-section{% endif %}" id="{{ 'studio-shop' if owner_shop else 'admin-shop' }}" aria-labelledby="admin-shop-title">
+  <div class="card-header">
+    <h2 id="admin-shop-title">{{ 'Мой магазин' if owner_shop else 'Магазины каналов' }}</h2>
+    <button id="admin-shop-reload" class="btn btn-secondary btn-sm" type="button">Обновить</button>
+  </div>
+  <div class="shop-filters">
+    {% if owner_shop %}
+      <div><strong>@{{ streamer.slug }}</strong> · <a href="{{ url_for('main.streamer_page', slug=streamer.slug) }}#winter-shop">Открыть витрину →</a></div>
+    {% else %}
+      <label>Канал<select id="admin-shop-channel" disabled></select></label>
+    {% endif %}
+    <label>Витрина<select id="admin-shop-season" disabled></select></label>
+  </div>
+  <p id="admin-shop-info" class="muted"></p>
+  <form id="admin-shop-create" hidden>
+    <h3>Новая игрушка канала</h3>
+    <p class="muted">Только для выбранного канала. Загрузите изображение, на которое у вас есть права.</p>
+    <div class="shop-filters">
+      <label>Название
+        <input id="admin-shop-title-input" type="text" required maxlength="100" placeholder="Например, Снежная сова">
+      </label>
+      <label><span id="admin-shop-price-label">Цена</span>
+        <input id="admin-shop-price" type="number" step="1" min="1" max="2147483647" required inputmode="numeric">
+      </label>
+    </div>
+    <div class="shop-upload">
+      <img id="admin-shop-preview" hidden width="82" height="82" alt="Предпросмотр игрушки">
+      <label>PNG, JPEG или WebP до 3 МБ и 4096 × 4096 пикселей
+        <input id="admin-shop-image" type="file" accept="image/png,image/jpeg,image/webp" required>
+      </label>
+      <button type="submit" class="btn btn-primary" disabled>Добавить в витрину</button>
+    </div>
+  </form>
+  <p id="admin-shop-message" role="status" aria-live="polite">Загрузка каналов…</p>
+  <div class="shop-filters" id="admin-shop-filter" hidden>
+    <label>Поиск по названию<input type="search" id="admin-shop-query" placeholder="Название игрушки"></label>
+    <label>Показать<select id="admin-shop-scope">
+      <option value="all">Все игрушки</option>
+      <option value="listed">На этой витрине</option>
+      <option value="global">Общий каталог</option>
+      <option value="local">Только свои</option>
+    </select></label>
+  </div>
+  <div id="admin-shop-rows"></div>
+  <template id="admin-shop-row">
+    <form class="shop-offer">
+      <div class="shop-toy">
+        <i aria-hidden="true"></i>
+        <div><strong></strong><small class="muted"></small></div>
+      </div>
+      <label><span></span>
+        <input type="number" step="1" min="1" max="2147483647" required inputmode="numeric">
+      </label>
+      <div class="shop-actions">
+        <button type="submit" class="btn btn-sm btn-primary"></button>
+        <button type="button" class="btn btn-sm btn-secondary"></button>
+      </div>
+    </form>
+  </template>
+</section>
+<script defer src="{{ url_for('static', filename='winter/shop_admin.js') }}"></script>

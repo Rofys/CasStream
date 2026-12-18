@@ -88,3 +88,42 @@
   .studio .obs-sample { padding: 12px; }
   .studio .btn { white-space: normal; height: auto; }
 }
+
+#studio-winter [hidden] { display: none; }
+#studio-winter .winter-row {
+  display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between;
+  gap:12px; margin:14px 0;
+}
+#studio-winter h3 { margin:24px 0 12px; }
+#studio-winter :is(input,textarea,select) { min-width:0; max-width:100%; }
+#studio-winter .winter-person { border-bottom:1px solid var(--border); padding-bottom:12px; }
+#studio-winter :is(span,h3) { overflow-wrap:anywhere; min-width:0; }
+#winter-state { color:#ffda90; }
+#winter-message { margin:12px 0; }
+#winter-message[data-error=true], #winter-close { color:#ffabab; }
+#winter-dialog {
+  width:min(430px,92vw); margin:auto; padding:22px; background:#171922;
+  color:#fff; border:1px solid var(--border); border-radius:20px;
+}
+#winter-dialog::backdrop { background:#050611bc; }
+#winter-dialog h3 { margin-top:0; }
+#winter-goals {
+  margin:18px 0; padding:14px; min-width:0;
+  border:1px solid var(--border); border-radius:16px;
+}
+#winter-goals legend { font-weight:700; padding:0 6px; color:#ffda90; }
+#winter-goals p { margin:6px 0; font-size:.86rem; }
+#winter-goals .winter-goal {
+  display:grid; grid-template-columns:minmax(0,1fr) 84px;
+  align-items:center; gap:10px; margin:12px 0;
+}
+#winter-goals label { display:flex; align-items:center; gap:9px; cursor:pointer; }
+#winter-goals input[type=checkbox] { width:18px; height:18px; flex:none; accent-color:#ffda90; }
+#winter-goals input[type=number] { width:100%; padding:8px; }
+#winter-goals input:disabled { opacity:.4; }
+#winter-goals-summary ul { list-style:none; padding:0; }
+#winter-goals-summary li { margin:8px 0; }
+#winter-capacity-form { padding-bottom:16px; border-bottom:1px solid var(--border); }
+#winter-capacity-form label { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+#winter-capacity-form #winter-capacity { width:100px; padding:8px; }
+#winter-capacity-warning { color:#ffda90; margin-top:8px; }

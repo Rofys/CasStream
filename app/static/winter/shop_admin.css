@@ -1,0 +1,41 @@
+.channel-shop { container-type:inline-size; overflow-wrap:anywhere; }
+.channel-shop [hidden] { display:none !important; }
+.channel-shop :is(.shop-filters,.shop-offer) { display:grid; gap:14px; align-items:center; }
+.channel-shop .shop-filters { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.channel-shop label { display:grid; gap:5px; min-width:0; color:var(--text-muted); font-size:.8rem; }
+.channel-shop :is(input,select) { width:100%; min-width:0; }
+.channel-shop :is(p,small) { font-size:.85rem; margin-top:10px; }
+#admin-shop-message[data-error=true] { color:#ffacb7; }
+#admin-shop-message:empty { display:none; }
+#admin-shop-create {
+  display:grid; gap:14px; grid-template-columns:minmax(0,1fr);
+  margin:16px 0; padding:16px; background:var(--surface-elevated);
+  border:1px solid var(--border); border-radius:16px;
+}
+#admin-shop-create h3 { margin:0; font-size:1rem; }
+.channel-shop .shop-upload { display:flex; flex-wrap:wrap; align-items:center; gap:14px; }
+.channel-shop .shop-upload label { flex:1 1 270px; }
+#admin-shop-preview, .channel-shop .shop-toy img { object-fit:contain; flex:none; }
+.channel-shop .shop-offer {
+  grid-template-columns:minmax(0,1fr) 145px 285px;
+  padding:15px 0; border-top:1px solid var(--border);
+}
+.channel-shop .shop-toy, .channel-shop .shop-actions { display:flex; align-items:center; gap:10px; }
+.channel-shop .shop-toy i {
+  flex:0 0 56px; height:56px; background:url(toys.png) no-repeat;
+  background-size:300% 200%;
+}
+.channel-shop .shop-toy small { display:block; margin-top:4px; }
+.channel-shop .shop-toy small[data-live=true] { color:#86e5be; }
+.channel-shop .shop-actions { flex-wrap:wrap; justify-content:flex-end; }
+@container (max-width:740px) {
+  .channel-shop .shop-offer { grid-template-columns:minmax(0,1fr) 125px; }
+  .channel-shop .shop-actions { grid-column:1/-1; }
+  .channel-shop .shop-actions button { flex:auto; }
+}
+@container (max-width:460px) {
+  .channel-shop :is(.shop-filters,.shop-offer) { grid-template-columns:minmax(0,1fr); gap:10px; }
+}
+
+.channel-shop #admin-shop-filter { margin:18px 0 8px; }
+.channel-shop .shop-toy > div { min-width:0; }

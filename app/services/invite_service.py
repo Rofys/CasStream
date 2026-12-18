@@ -171,6 +171,9 @@ def redeem_invite(user, code):
                 if attempt == 4:
                     raise
 
+        from app.services.shop_starter import seed_channel_shop
+        seed_channel_shop(streamer)
+
         currency = Currency(
             streamer_id=streamer.id,
             name=f"Монеты {user.display_name or user.username}"[:100],

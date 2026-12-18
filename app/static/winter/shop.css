@@ -1,0 +1,50 @@
+#winter-shop, #ws-dialog {
+  color: #fff8e6;
+  background: radial-gradient(ellipse at 12% 0, #205568, transparent 70%), linear-gradient(145deg,#102447,#091731);
+  border: 1px solid #ffffff26;
+  border-radius: 24px;
+  padding: clamp(14px, 3vw, 26px);
+  overflow-wrap: anywhere;
+}
+#winter-shop { margin: 20px 0; min-width: 0; }
+#winter-shop [hidden] { display: none; }
+#winter-shop :is(a,strong) { color: #ffdc94; }
+#winter-shop .ws-line, #ws-badges, #winter-shop .ws-tabs {
+  display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:space-between;
+}
+#winter-shop button, #ws-badges span {
+  border-radius:14px; padding:9px 12px; color:inherit; font:inherit; font-size:14px;
+  background:#ffffff0d; border:1px solid #ffffff26;
+}
+#winter-shop button { cursor:pointer; }
+#winter-shop button:is(:hover,:focus-visible,[aria-pressed=true]) {
+  border-color:#ffdc94; background-color:#ffbf4320;
+}
+#winter-shop button.ws-primary { background:#ffdb91; color:#30220a; font-weight:bold; }
+#winter-shop button:disabled { opacity:.65; cursor:default; }
+#winter-shop p { color:#cee1ef; margin:14px 0; font-size:14px; }
+#ws-items {
+  display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,134px),1fr)); gap:10px;
+}
+#ws-items article {
+  display:flex; flex-direction:column; align-items:center; text-align:center; gap:8px;
+  min-width:0; overflow-wrap:anywhere; padding:14px 7px; background:#06142a80; border:1px solid #ffffff26; border-radius:18px;
+}
+#ws-items article button { margin-top:auto; }
+#ws-items small { color:#cee1ef; }
+#winter-shop .ws-toy {
+  display:block; width:80px; aspect-ratio:1; background:url(toys.png) no-repeat;
+  background-size:300% 200%; transform-origin:50% 5%;
+}
+#ws-badges:not(:empty) { margin-top:16px; justify-content:flex-start; color:#ffdc94; }
+#ws-dialog { overflow-wrap:anywhere; margin:auto; width:min(340px,92vw); text-align:center; }
+#ws-dialog::backdrop { background:#040b19ce; }
+#ws-preview {
+  background:url(tree.png) center 52% / 130% auto no-repeat; border-radius:16px;
+  display:grid; place-items:center; height:158px; margin-bottom:16px;
+}
+#ws-preview .ws-toy { width:114px; }
+@media (prefers-reduced-motion:no-preference) {
+  #ws-dialog[open] .ws-toy, #ws-items article:hover .ws-toy { animation:ws-sway .9s ease-out; }
+  @keyframes ws-sway { 25%{transform:rotate(18deg)} 55%{transform:rotate(-12deg)} 80%{transform:rotate(5deg)} }
+}

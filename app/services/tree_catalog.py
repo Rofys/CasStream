@@ -1,12 +1,13 @@
 """Manage channel offers explicitly, without publishing demo prices on upgrade."""
 import hashlib
 import json
+import re
 
 import click
 from flask.cli import with_appcontext
 
 from app import db
-from app.models import AuditLog, Season, Streamer, TreeDesign, TreeOffer
+from app.models import AuditLog, Season, Streamer, TreeDesign, TreeOffer, User
 from app.services.tree_rewards import grant_souvenirs, track_reward
 from app.services.winter import WinterError, now, number, phase, require
 
@@ -18,6 +19,22 @@ DESIGNS = {
     "amethyst": ("Аметист", "crystal"),
 }
 POSITIVE = click.IntRange(1, 2147483647)
+CUSTOM = re.compile(r"custom_[0-9a-f]{32}\.(?:png|jpg|webp)")
+DEFAULT_PRICES = dict(blue=50, gold=100, gingerbread=150, penguin=200, amethyst=300)
+
+
+def global_designs():
+    catalog = {key: dict(design=key, title=title, category=category,
+                         price=DEFAULT_PRICES[key], starter=True)
+               for key, (title, category) in DESIGNS.items()}
+    rows = (TreeDesign.query.filter(db.or_(TreeDesign.design.in_(DESIGNS),
+                                           TreeDesign.global_price.isnot(None)))
+            .order_by(TreeDesign.design).populate_existing())
+    for row in rows:
+        catalog[row.design] = dict(design=row.design, title=row.title, category=row.category,
+                                   price=row.global_price if row.global_price is not None else DEFAULT_PRICES[row.design],
+                                   starter=row.starter if row.global_price is not None else True)
+    return list(catalog.values())
 
 
 def _offers(channel):
@@ -41,13 +58,18 @@ def cabinet_catalog(channel):
     seasons = (Season.query.filter_by(streamer_id=channel.id)
                .order_by(Season.starts_at.desc()).all())
     states = {s.id: phase(s) for s in seasons}
-    designs = {d.design: d for d in TreeDesign.query.filter(TreeDesign.design.in_(DESIGNS)).all()}
+    shared = global_designs()
+    available = {d["design"]: (d["title"], d["category"]) for d in shared}
+    custom = {row.design for row in rows if CUSTOM.fullmatch(row.design)} - available.keys()
+    if custom:
+        available.update({d.design: (d.title, d.category) for d in
+                          TreeDesign.query.filter(TreeDesign.design.in_(custom)).order_by(TreeDesign.design)})
     return dict(
+        global_designs=shared,
         version=_version(channel, rows), purchases_enabled=channel.purchases_enabled,
         currency=dict(code="channel", symbol=channel.currency.symbol if channel.currency else "●"),
-        designs=[dict(design=key, title=designs[key].title if key in designs else title,
-                      category=designs[key].category if key in designs else category)
-                 for key, (title, category) in DESIGNS.items()],
+        designs=[dict(design=key, title=title, category=category)
+                 for key, (title, category) in available.items()],
         seasons=[dict(season_id=s.id, status=states[s.id], starts_at=s.starts_at.isoformat() + "Z",
                       ends_at=s.ends_at.isoformat() + "Z", editable=s.ends_at > now()) for s in seasons],
         offers=[dict(_fields(row), available=channel.purchases_enabled and row.enabled and
@@ -62,7 +84,7 @@ def _validate_changes(changes):
         require(isinstance(change, dict))
         require({"design", "season_id"} < change.keys() <= {"design", "season_id", "price", "enabled"})
         design, season_id = change["design"], change["season_id"]
-        require(isinstance(design, str) and design in DESIGNS)
+        require(isinstance(design, str) and 0 < len(design) <= 64)
         require(season_id is None or (number(season_id) and season_id > 0))
         require((design, season_id) not in updates)
         if "price" in change:
@@ -85,11 +107,13 @@ def _add_designs(names):
         db.session.execute(stmt.on_conflict_do_nothing(index_elements=["design"]))
 
 
-def edit_catalog(channel, changes, *, actor_id, version=None):
+def edit_catalog(channel, changes, *, actor_id, version=None, admin=False, upload=None):
     """Serialize all catalog writers on the channel. Caller commits the audit and offers together."""
     updates = _validate_changes(changes)
     target = Streamer.query.filter_by(id=channel.id, is_active=True)
-    if actor_id is not None:
+    if admin:
+        target = target.filter(User.query.filter_by(id=actor_id, global_role="admin", is_banned=False).exists())
+    elif actor_id is not None:
         target = target.filter_by(user_id=actor_id)
     if not target.update({Streamer.is_active: Streamer.is_active}, synchronize_session=False):
         raise WinterError(404, "not_found", "Канал не найден.")
@@ -98,11 +122,18 @@ def edit_catalog(channel, changes, *, actor_id, version=None):
     if version is not None and version != _version(channel, rows):
         raise WinterError(409, "catalog_changed", "Витрина изменилась. Обновите список предложений.")
     by_key = {(row.design, row.season_id): row for row in rows}
+    allowed = {d["design"] for d in global_designs()}
+    allowed.update(row.design for row in rows if CUSTOM.fullmatch(row.design))
+    if upload is not None:
+        require(actor_id and CUSTOM.fullmatch(upload.design) and upload.design not in allowed)
+        db.session.add(upload)
+        allowed.add(upload.design)
     seasons = {s.id: s for s in Season.query.filter_by(streamer_id=channel.id)}
     stamp = now()
     before, affected, new_designs = [], [], set()
     for key, change in updates.items():
         design, season_id = key
+        require(design in allowed)
         if season_id is not None:
             if season_id not in seasons:
                 raise WinterError(404, "not_found", "Сезон не найден.")
@@ -132,11 +163,12 @@ def edit_catalog(channel, changes, *, actor_id, version=None):
             if row.season_id is None or other.season_id is None:
                 raise WinterError(409, "offer_conflict", "Дизайн уже включён в другой витрине.",
                                   design=row.design, season_id=other.season_id)
-    _add_designs(new_designs)
+    _add_designs(new_designs.intersection(DESIGNS))
     db.session.add_all(affected)
     db.session.flush()
+    source = "admin" if admin else "cabinet" if actor_id else "cli"
     db.session.add(AuditLog(actor_id=actor_id, streamer_id=channel.id, action="tree_catalog_edit",
-                            details_json=dict(source="cabinet" if actor_id else "cli", before=before,
+                            details_json=dict(source=source, before=before,
                                               after=[_fields(row) for row in affected])))
     return affected
 

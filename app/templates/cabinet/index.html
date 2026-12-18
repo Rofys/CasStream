@@ -5,8 +5,10 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/operations.css') }}">
   {% endif %}
   <link rel="stylesheet" href="{{ url_for('static', filename='css/slots.css') }}">
-  {% if tab == 'streamer' %}
+  {% if tab in ['streamer', 'admin'] %}
     <link rel="stylesheet" href="{{ url_for('static', filename='css/studio.css') }}">
+  {% endif %}
+  {% if tab == 'streamer' %}
     <link rel="stylesheet" href="{{ url_for('static', filename='css/stream-alert.css') }}">
   {% endif %}
   {% if tab in ['viewer', 'inventory'] %}
@@ -46,7 +48,7 @@
   <div class="cabinet-header{% if tab in ['moderator','admin','redemptions'] %} ops-header{% endif %}">
     <div>
       <h1>{{ {'moderator':'Модерация канала','redemptions':'Выдача призов','admin':'Администрирование'}.get(tab,'Личный кабинет') }}</h1>
-      <p class="muted" style="margin:0;">{{ {'moderator':'Заявки зрителей, архив решений и баланс','redemptions':'Заявки зрителей и история выдачи','admin':'Управление доступом, играми и журналом событий'}.get(tab,'Управление кошельками, призами, кейсами и настройками доступа.') }}</p>
+      <p class="muted" style="margin:0;">{{ {'moderator':'Заявки зрителей, архив решений и баланс','redemptions':'Заявки зрителей и история выдачи','admin':'Управление сайтом, пользователями, играми и магазином'}.get(tab,'Управление кошельками, призами, кейсами и настройками доступа.') }}</p>
     </div>
     {% if streamer %}
       <a class="btn btn-secondary btn-sm" href="{{ url_for('main.streamer_page', slug=streamer.slug) }}">Моя страница канала →</a>
@@ -80,6 +82,10 @@
       <a class="tab {% if tab == 'admin' %}active{% endif %}" href="{{ url_for('cabinet.index', tab='admin') }}">Админ</a>
     {% endif %}
   </div>
+
+  {% if tab in ['viewer', 'inventory'] %}
+    {% include "cabinet/toys.html" %}
+  {% endif %}
 
   {% set rarity_labels = {
     'common': 'Обычный',
@@ -470,7 +476,7 @@
           {% if streamer.effective_avatar_url %}<img src="{{ streamer.effective_avatar_url }}" alt="">{% endif %}
           <strong>@{{ streamer.slug }}</strong>
         </div>
-        {% for key, label in [('profile','Страница канала'),('appearance','Оформление'),('cases','Кейсы'),('twitch','Twitch и награды'),('obs','Оверлей OBS'),('team','Модераторы'),('balance','Баланс зрителя'),('audit','Журнал действий')] %}
+        {% for key, label in [('profile','Страница канала'),('appearance','Оформление'),('cases','Кейсы'),('winter','Новогодняя ёлка'),('shop','Мой магазин'),('twitch','Twitch и награды'),('obs','Оверлей OBS'),('team','Модераторы'),('balance','Баланс зрителя'),('audit','Журнал действий')] %}
           <a href="#studio-{{ key }}">{{ label }}
             {% if key == 'cases' %}<span>{{ streamer_cases|length }}</span>{% endif %}
             {% if key == 'twitch' and twitch_connected %}<span title="Подключено">✓</span>{% endif %}
@@ -637,6 +643,8 @@
       </form>
     </div>
 
+    {% include "cabinet/winter.html" %}
+    {% include "cabinet/shop_admin.html" %}
     <div id="studio-obs" class="card studio-panel">
       <div class="card-header">
         <h2>OBS-оверлей алертов стрима</h2>
@@ -686,22 +694,41 @@
       </div>
 
       <div class="twitch-connect-panel">
-        <div style="flex:1; min-width:240px;">
-          <strong>OAuth-подключение и EventSub</strong>
-          <p class="muted" style="margin:4px 0 0;">Подключите Twitch со scope <code>channel:manage:redemptions</code>, чтобы управлять наградами канала и принимать покупки за баллы в реальном времени.</p>
-        </div>
-        <div class="inline-form">
-          <form method="post" action="{{ url_for('auth.twitch_connect') }}" style="display:inline">
+        {% if not twitch_connected %}
+          <p class="muted">Разрешите CasStream управлять наградами за баллы канала. После этого можно будет включить получение событий о покупках.</p>
+          <form method="post" action="{{ url_for('auth.twitch_connect') }}">
             <button type="submit" class="btn btn-twitch btn-sm">Подключить Twitch-канал</button>
           </form>
-          {% if twitch_connected %}
-            <form method="post" action="{{ url_for('cabinet.subscribe_twitch_eventsub_route') }}" style="display:inline">
-              <button type="submit" class="btn btn-primary btn-sm">Активировать EventSub-подписку</button>
+        {% else %}
+          <div>
+            {% if twitch_can_manage is false %}
+              <p>Доступно только чтение наград. Для создания наград и возврата баллов нужны дополнительные права.</p>
+              <form method="post" action="{{ url_for('auth.twitch_connect') }}">
+                <button type="submit" class="btn btn-twitch btn-sm">Обновить разрешения</button>
+              </form>
+            {% endif %}
+            {% if twitch_eventsub_status == 'requested' %}
+              <span class="muted">Запрос на получение событий о покупках отправлен в Twitch.</span>
+            {% elif twitch_eventsub_status == 'revoked' %}
+              <span class="muted">Twitch отозвал подписку на события о покупках.</span>
+            {% endif %}
+          </div>
+          <details>
+            <summary>Настройки событий Twitch</summary>
+            <p class="muted">События нужны для обработки покупок за баллы в реальном времени. Если покупки не поступают, запрос можно повторить.</p>
+            <form method="post" action="{{ url_for('cabinet.subscribe_twitch_eventsub_route') }}">
+              <button type="submit" class="btn btn-primary btn-sm">{{ 'Повторить запрос событий' if twitch_eventsub_status == 'requested' else 'Включить события Twitch' }}</button>
             </form>
-          {% endif %}
-        </div>
+            {% if twitch_can_manage is not false %}
+              <form method="post" action="{{ url_for('auth.twitch_connect') }}">
+                <button type="submit" class="btn btn-secondary btn-sm">Обновить разрешения</button>
+              </form>
+            {% endif %}
+          </details>
+        {% endif %}
       </div>
 
+      {% if twitch_connected and twitch_can_manage is not false %}
       <div class="twitch-refund-note">
         <span class="icon-mask" style="--icon: url('{{ url_for('static', filename='vendor/icons/ui/info.svg') }}'); width:18px; height:18px; flex-shrink:0; color:#c49dff; margin-top:2px;"></span>
         <div>
@@ -709,7 +736,7 @@
         </div>
       </div>
 
-      {% if twitch_connected %}
+
         {% set missing_titles = missing_default_rewards|map(attribute='title')|list %}
         <div class="twitch-subsection">
           <div class="twitch-subsection-head">
@@ -1161,13 +1188,21 @@
   {% endif %}
 
   {% if tab == 'admin' and user.global_role == 'admin' %}
-    <nav class="admin-links" aria-label="Разделы администратора">
-      <a href="#admin-invites">Инвайты <strong>{{ invites_total }}</strong></a>
-      <a href="#admin-users">Пользователи <strong>{{ users_total }}</strong></a>
-      <a href="#admin-games">Игры <strong>{{ game_configs|length }}</strong></a>
-      <a href="#admin-audit">Журнал действий</a>
-    </nav>
-    <section class="card admin-section" id="admin-mode">
+    <div class="studio admin-studio">
+      <nav class="studio-nav" aria-label="Разделы администратора">
+        <div class="studio-brand"><strong>CasStream · Админ</strong></div>
+        <a href="#admin-mode">Режим сайта</a>
+        <a href="#admin-invites">Инвайты <span>{{ invites_total }}</span></a>
+        <a href="#admin-users">Пользователи <span>{{ users_total }}</span></a>
+        <a href="#admin-games">Игры <span>{{ game_configs|length }}</span></a>
+        <a href="#admin-catalog">Общий каталог</a>
+        <a href="#admin-shop">Магазины каналов</a>
+        <a href="#admin-audit">Журнал действий</a>
+      </nav>
+      <div class="studio-workspace">
+    {% include "cabinet/global_shop.html" %}
+    {% include "cabinet/shop_admin.html" %}
+    <section class="card admin-section studio-panel" id="admin-mode">
       {% set modes = {'normal': 'Основной', 'testing': 'Тестирование', 'maintenance': 'Технические работы'} %}
       <h2>Режим сайта</h2>
       <p>Сейчас действует режим «{{ modes[site_mode] }}».</p>
@@ -1183,7 +1218,7 @@
         <button class="btn btn-primary" type="submit">Применить режим</button>
       </form>
     </section>
-    <div class="card admin-section" id="admin-invites">
+    <div class="card admin-section studio-panel" id="admin-invites">
       <div class="card-header">
         <h2>Инвайт-коды для стримеров</h2>
       </div>
@@ -1238,7 +1273,7 @@
       {% endif %}
     </div>
 
-    <div class="card admin-section" id="admin-users">
+    <div class="card admin-section studio-panel" id="admin-users">
       <div class="card-header">
         <h2>Пользователи</h2>
       </div>
@@ -1290,7 +1325,7 @@
       {% endif %}
     </div>
 
-    <div class="card admin-section" id="admin-games">
+    <div class="card admin-section studio-panel" id="admin-games">
       <div class="card-header">
         <h2>Настройки игр</h2>
       </div>
@@ -1325,7 +1360,7 @@
       {% endfor %}
     </div>
 
-    <div class="card admin-section" id="admin-audit">
+    <div class="card admin-section studio-panel" id="admin-audit">
       <div class="card-header">
         <h2>Глобальный журнал аудита</h2>
         <form class="audit-filter-form" method="get" action="{{ url_for('cabinet.index') }}#admin-audit">
@@ -1338,7 +1373,7 @@
           </select>
           <button type="submit" class="btn btn-secondary btn-sm">Фильтр</button>
           {% if audit_action_filter %}
-            <a class="btn btn-ghost btn-sm" href="{{ url_for('cabinet.index', tab='admin') }}">Сброс</a>
+            <a class="btn btn-ghost btn-sm" href="{{ url_for('cabinet.index', tab='admin') }}#admin-audit">Сброс</a>
           {% endif %}
         </form>
       </div>
@@ -1385,6 +1420,8 @@
       {% else %}
         <p class="muted" style="margin:0;">Записей нет.</p>
       {% endif %}
+    </div>
+      </div>
     </div>
   {% endif %}
 

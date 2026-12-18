@@ -213,7 +213,7 @@ def twitch_callback_route():
             except (TwitchError, Exception):
                 flash("Twitch-канал подключён, но автоподписка EventSub не выполнена", "info")
             else:
-                flash("Twitch-канал подключён и подписка EventSub активна", "success")
+                flash("Twitch-канал подключён. Запрос на получение событий отправлен.", "success")
                 return redirect(url_for("cabinet.index", tab="streamer"))
         else:
             flash("Twitch-канал подключён", "success")

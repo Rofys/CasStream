@@ -46,7 +46,8 @@ def test_shop_upgrade_preserves_tree_without_starting_sales(database_url):
         db.session.remove()
 
         upgrade(revision="d91ffae3577e")
-        assert TreeOffer.query.count() == TreeReceipt.query.count() == TreeDesign.query.count() == 0
+        assert TreeOffer.query.count() == TreeReceipt.query.count() == 0
+        assert db.session.scalar(sa.select(sa.func.count()).select_from(TreeDesign)) == 0
         assert db.session.get(TreeParticipant, player_id).created_at
         item = db.session.get(TreeItem, item_id)
         assert item.acquired_at and item.source == "free" and item.season_id == season_id

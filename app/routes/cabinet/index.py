@@ -193,6 +193,23 @@ def _load_inventory_context(user) -> dict:
     }
 
 
+def _twitch_status(streamer):
+    """Local OAuth grant and last EventSub action, not a live Twitch health check."""
+    connected = bool(streamer.twitch_access_token_enc)
+    result = dict(twitch_connected=connected, twitch_can_manage=None, twitch_eventsub_status=None)
+    if not connected:
+        return result
+    log = AuditLog.query.filter_by(streamer_id=streamer.id).order_by(AuditLog.id.desc())
+    grant = log.filter_by(action="twitch_channel_connected").first()
+    if grant:
+        result["twitch_can_manage"] = (grant.details_json or {}).get("can_manage_redemptions")
+    statuses = {"twitch_eventsub_subscribed": "requested", "twitch_eventsub_revoked": "revoked"}
+    event = log.filter(AuditLog.action.in_(statuses)).first()
+    if event:
+        result["twitch_eventsub_status"] = statuses[event.action]
+    return result
+
+
 def _load_streamer_context(streamer) -> dict:
     currency = Currency.query.filter_by(streamer_id=streamer.id).first()
     cases = Case.query.filter_by(streamer_id=streamer.id).order_by(Case.id.desc()).all()
@@ -216,7 +233,6 @@ def _load_streamer_context(streamer) -> dict:
     )
     streamer_audit_entries = format_audit_entries(streamer_audit_logs)
     reward_mappings = list_reward_mappings(streamer.id)
-    twitch_connected = bool(streamer.twitch_access_token_enc)
     fetched_twitch_rewards = session.get("twitch_fetched_rewards", [])
     existing_reward_titles = {
         (m.reward_title or "").strip().lower() for m in reward_mappings if m.reward_title
@@ -239,7 +255,7 @@ def _load_streamer_context(streamer) -> dict:
         "streamer_audit_logs": streamer_audit_logs,
         "streamer_audit_entries": streamer_audit_entries,
         "reward_mappings": reward_mappings,
-        "twitch_connected": twitch_connected,
+        **_twitch_status(streamer),
         "fetched_twitch_rewards": fetched_twitch_rewards,
         "missing_default_rewards": missing_default_rewards,
         "overlay_url": overlay_url,

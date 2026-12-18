@@ -392,6 +392,8 @@ def _ensure_dev_streamer_profile(user, role):
         )
         db.session.add(streamer)
         db.session.flush()
+        from app.services.shop_starter import seed_channel_shop
+        seed_channel_shop(streamer)
         db.session.add(
             Currency(
                 streamer_id=streamer.id,
@@ -543,15 +545,16 @@ def twitch_callback(code, current_user=None, save_streamer_tokens_flag=False):
             expires_in=expires_in,
             commit=False,
         )
-        if save_streamer_tokens_flag:
-            db.session.add(
-                AuditLog(
-                    actor_id=user.id,
-                    streamer_id=streamer.id,
-                    action="twitch_channel_connected",
-                    details_json={"twitch_id": twitch_id, "twitch_login": login},
-                )
-            )
+        # Keep only the capability the cabinet needs, never the OAuth response.
+        can_manage = ("channel:manage:redemptions" in granted_scopes
+                      if isinstance(raw_scope, (str, list, tuple, set)) else None)
+        db.session.add(AuditLog(
+            actor_id=user.id,
+            streamer_id=streamer.id,
+            action="twitch_channel_connected",
+            details_json={"twitch_id": twitch_id, "twitch_login": login,
+                          "can_manage_redemptions": can_manage},
+        ))
 
     db.session.commit()
     return user

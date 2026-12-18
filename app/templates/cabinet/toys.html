@@ -1,0 +1,28 @@
+<link rel="stylesheet" href="{{ url_for('static', filename='winter/viewer_toys.css') }}">
+{% if tab == 'inventory' %}
+<details class="card viewer-toys" id="viewer-toys">
+  <summary>Коллекция игрушек <span id="vt-total"></span></summary>
+  <div class="vt-filters">
+    <label>Стример<select id="vt-channel" disabled><option value="">Все каналы</option></select></label>
+    <label>Сезон<select id="vt-season" disabled><option value="">Все сезоны</option></select></label>
+    <button class="btn btn-secondary btn-sm" type="button" id="vt-reset">Сбросить</button>
+  </div>
+{% else %}
+<section class="card viewer-toys" aria-label="Значки профиля">
+  <div class="vt-heading">
+    <h2>Мои значки</h2>
+    <a id="vt-link" href="{{ url_for('cabinet.index', tab='inventory') }}#viewer-toys">Коллекция игрушек →</a>
+  </div>
+{% endif %}
+  <div id="vt-badges"></div>
+  <div class="vt-heading">
+    <span class="muted" role="status" id="vt-status">Загружаем коллекцию…</span>
+    <button class="btn btn-secondary btn-sm" type="button" id="vt-reload">Обновить</button>
+  </div>
+{% if tab == 'inventory' %}
+  <div id="vt-items"></div>
+</details>
+{% else %}
+</section>
+{% endif %}
+<script type="module" src="{{ url_for('static', filename='winter/viewer_toys.js') }}"></script>

@@ -1,0 +1,62 @@
+<link rel="stylesheet" href="{{ url_for('static', filename='winter/global_shop.css') }}">
+<section class="card admin-section studio-panel" id="admin-catalog" hidden>
+  <div class="card-header">
+    <h2>Общий каталог игрушек</h2>
+    <button class="btn btn-secondary btn-sm" type="button" id="global-reload">Обновить</button>
+  </div>
+  <p id="global-message" role="status"></p>
+  <div id="global-content" hidden>
+    <form id="global-create">
+      <h3>Новая игрушка</h3>
+      <div class="global-fields">
+        <label>Название<input id="global-title" maxlength="100" required placeholder="Снежная сова"></label>
+        <label>Цена в монетах<input id="global-price" type="number" min="1" max="2147483647" required inputmode="numeric"></label>
+      </div>
+      <div class="global-line">
+        <img id="global-preview" width="72" height="72" alt="Предпросмотр" hidden>
+        <label>PNG, JPEG или WebP до 3 МБ и 4096 × 4096 пикселей
+          <input id="global-image" type="file" accept="image/png,image/jpeg,image/webp" required>
+        </label>
+      </div>
+      <div class="global-line">
+        <label><input id="global-starter" type="checkbox"> В стартовый набор</label>
+        <button class="btn btn-primary" type="submit" disabled>Добавить в каталог</button>
+      </div>
+    </form>
+    <h3>Ассортимент</h3>
+    <p class="muted">Стартовый набор предназначен для новых каналов. Изменение рекомендованных цен не затронет действующие витрины.</p>
+    <div class="global-line">
+      <button type="button" class="btn btn-secondary btn-sm" id="global-select">Выбрать стартовый набор</button>
+      <button type="button" class="btn btn-secondary btn-sm" id="global-clear">Снять выбор</button>
+    </div>
+    <label>Поиск игрушки<input id="global-find-toy" type="search" placeholder="Название"></label>
+    <div id="global-designs"></div>
+    <template id="global-row">
+      <form class="global-item">
+        <label><input type="checkbox" name="include"><i aria-hidden="true"></i><strong></strong></label>
+        <label>Цена<input name="price" type="number" min="1" max="2147483647" required inputmode="numeric"></label>
+        <label><input type="checkbox" name="starter"> В наборе</label>
+        <button class="btn btn-secondary btn-sm" type="submit">Сохранить</button>
+      </form>
+    </template>
+    <h3>Публикация на каналах</h3>
+    <p class="muted">Отметьте игрушки слева от названия. Добавятся только отсутствующие товары. Скрытые и сезонные предложения останутся без изменений.</p>
+    <label><input id="global-all" type="checkbox"> Все активные каналы</label>
+    <label id="global-search-label">Поиск канала<input type="search" id="global-find-channel" placeholder="Имя или логин"></label>
+    <div id="global-channels"></div>
+    <div class="global-line">
+      <span id="global-count" aria-live="polite"></span>
+      <button class="btn btn-primary" type="button" id="global-publish" disabled>Опубликовать</button>
+    </div>
+  </div>
+  <dialog id="global-dialog" aria-labelledby="global-heading">
+    <h3 id="global-heading">Опубликовать товары?</h3>
+    <p id="global-summary"></p>
+    <p id="global-target"></p>
+    <div class="global-line">
+      <button class="btn btn-secondary" id="global-cancel" type="button" autofocus>Отмена</button>
+      <button class="btn btn-primary" id="global-confirm" type="button">Подтвердить</button>
+    </div>
+  </dialog>
+</section>
+<script type="module" src="{{ url_for('static', filename='winter/global_shop.js') }}"></script>

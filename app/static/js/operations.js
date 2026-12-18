@@ -58,7 +58,50 @@
     });
   });
 
-  if (document.querySelector(".studio")) return;
+  if (document.querySelector(".studio:not(.admin-studio)")) return;
+  const admin = document.querySelector(".admin-studio");
+  if (admin) {
+    const links = [...admin.querySelectorAll(".studio-nav a")];
+    const panels = [...admin.querySelectorAll(".admin-section")];
+    const menu = document.createElement("select");
+    menu.className = "studio-menu";
+    menu.setAttribute("aria-label", "Разделы администратора");
+    for (const link of links) menu.add(new Option(link.textContent.trim(), link.hash));
+    menu.onchange = () => { location.hash = menu.value; };
+    admin.prepend(menu);
+
+    function showSection() {
+      const current = links.find(link => link.hash === location.hash) || links[0];
+      menu.value = current.hash;
+      for (const link of links) {
+        if (link === current) link.setAttribute("aria-current", "location");
+        else link.removeAttribute("aria-current");
+      }
+      for (const panel of panels) panel.hidden = "#" + panel.id !== current.hash;
+      if (location.hash === current.hash) {
+        document.getElementById(current.hash.slice(1)).scrollIntoView({block:"start"});
+      }
+    }
+
+    // The existing POST handlers redirect back to the cabinet without a fragment.
+    const key = "admin-return";
+    admin.addEventListener("submit", event => {
+      if (event.defaultPrevented || event.target.method !== "post") return;
+      const panel = event.target.closest(".admin-section");
+      if (!panel) return;
+      try { sessionStorage.setItem(key, JSON.stringify({id:panel.id, time:Date.now()})); } catch {}
+    });
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(key));
+      sessionStorage.removeItem(key);
+      if (!location.hash && saved && Date.now() - saved.time < 60000 &&
+          panels.some(panel => panel.id === saved.id)) {
+        history.replaceState(null, "", "#" + saved.id);
+      }
+    } catch {}
+    window.addEventListener("hashchange", showSection);
+    showSection();
+  }
   document.querySelectorAll(".table-wrap table").forEach(table => {
     const labels = Array.from(table.querySelectorAll("th"), th => th.textContent);
     const rows = [...table.querySelectorAll("tbody tr")];

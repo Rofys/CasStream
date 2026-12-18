@@ -86,6 +86,8 @@ class TreeDesign(db.Model):
     design: Mapped[str] = mapped_column(String(64), primary_key=True)
     title: Mapped[str] = mapped_column(String(100))
     category: Mapped[str] = mapped_column(String(32))
+    global_price: Mapped[int | None] = mapped_column()
+    starter: Mapped[bool] = mapped_column(default=False, server_default=false())
 
 
 class TreeOffer(db.Model):
