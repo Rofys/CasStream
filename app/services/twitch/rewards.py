@@ -50,7 +50,13 @@ def fetch_channel_custom_rewards(streamer, timeout=10):
         timeout=timeout,
     )
     resp.raise_for_status()
-    return resp.json().get("data", [])
+    payload = resp.json()
+    rewards = payload.get("data") if isinstance(payload, dict) else None
+    if (not isinstance(rewards, list) or payload.get("pagination")
+            or any(not isinstance(r, dict) or not isinstance(r.get("id"), str) or not r["id"].strip()
+                   or not isinstance(r.get("title"), str) or not r["title"].strip() for r in rewards)):
+        raise TwitchError("Не удалось получить полный список наград Twitch. Повторите проверку.")
+    return rewards
 
 
 def list_reward_mappings(streamer_id):
@@ -192,6 +198,7 @@ def create_channel_custom_reward(
     existing_rewards=None,
     existing_mappings=None,
     timeout=10,
+    stale_mappings=(),
 ):
     """Creates a Twitch Channel Points custom reward and links it in TwitchRewardMapping."""
     if streamer is None or streamer.user is None or not streamer.user.twitch_id:
@@ -286,7 +293,20 @@ def create_channel_custom_reward(
         is_active=bool(created.get("is_enabled", is_enabled)),
     )
     try:
+        # Retire only the exact stale bindings observed before the Twitch request.
+        # Never issue a Twitch DELETE for a reward already absent from the channel.
         db.session.add(mapping)
+        # Allocate the new ID before deleting any old row (SQLite can reuse IDs).
+        if stale_mappings:
+            db.session.flush()
+        replaced = []
+        for mapping_id, old_id, old_title in stale_mappings:
+            removed = TwitchRewardMapping.query.filter_by(
+                id=mapping_id, streamer_id=streamer.id, twitch_reward_id=old_id,
+                reward_title=old_title, managed_by_app=True,
+            ).delete(synchronize_session="fetch")
+            if removed:
+                replaced.append(old_id)
         db.session.add(
             AuditLog(
                 actor_id=actor_user.id if actor_user else streamer.user_id,
@@ -295,6 +315,7 @@ def create_channel_custom_reward(
                 details_json={
                     "twitch_reward_id": reward_id,
                     "reward_title": created_title,
+                    "replaced_reward_ids": replaced,
                     "twitch_cost": created_cost,
                     "currency_amount": amount_val,
                 },
@@ -325,8 +346,14 @@ def create_channel_custom_reward(
 def ensure_default_topup_rewards(streamer, actor_user=None, timeout=10, max_total_seconds=None):
     """Creates the 3 predefined balance top-up rewards on Twitch if not already present on the channel."""
     deadline = (time.monotonic() + float(max_total_seconds)) if max_total_seconds is not None else None
+    mappings = list_reward_mappings(streamer.id)
+    bindings = [(m.id, m.twitch_reward_id, m.reward_title) for m in mappings if m.managed_by_app]
     existing_rewards = fetch_channel_custom_rewards(streamer, timeout=timeout)
-    existing_mappings = list_reward_mappings(streamer.id)
+    live_ids = {r["id"] for r in existing_rewards}
+    # A local title alone is not evidence that a preset still exists on Twitch.
+    existing_mappings = [m for m in mappings if m.twitch_reward_id in live_ids]
+    linked_ids = {m.twitch_reward_id for m in existing_mappings}
+    unlinked = []
     created = []
     skipped = []
     errors = []
@@ -343,6 +370,8 @@ def ensure_default_topup_rewards(streamer, actor_user=None, timeout=10, max_tota
             existing_mappings=existing_mappings,
         )
         if dup is not None:
+            if dup["id"] not in linked_ids:
+                unlinked.append(title)
             skipped.append(title)
             continue
         try:
@@ -356,15 +385,18 @@ def ensure_default_topup_rewards(streamer, actor_user=None, timeout=10, max_tota
                 existing_rewards=existing_rewards,
                 existing_mappings=existing_mappings,
                 timeout=timeout,
+                stale_mappings=[(mid, rid, name) for mid, rid, name in bindings
+                                if rid not in live_ids and (name or "").strip().lower() == title.lower()],
             )
             created.append(mapping)
         except TwitchRewardExistsError:
-            skipped.append(title)
+            # A conflicting name alone does not confirm a working binding.
+            errors.append({"title": title, "error": f"Twitch отклонил «{title}» как дубликат. Проверьте награды на канале."})
         except Exception as exc:
             db.session.rollback()
             errors.append({"title": title, "error": str(exc)})
 
-    return {"created": created, "skipped": skipped, "errors": errors}
+    return {"created": created, "skipped": skipped, "errors": errors, "unlinked": unlinked}
 
 
 def update_reward_denomination(

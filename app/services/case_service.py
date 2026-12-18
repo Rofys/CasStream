@@ -78,13 +78,17 @@ def update_case(
     actor_user=None,
 ):
     case = _get_streamer_case(streamer, case_id)
+    old_title = case.title
     if title is not None:
-        clean_title = (title or "").strip()
+        clean_title = title.strip()
         if not clean_title:
             raise CaseError("Название кейса обязательно")
-        case.title = clean_title[:255]
+        if len(clean_title) > 255 or not clean_title.isprintable():
+            raise CaseError("Название кейса должно содержать до 255 печатных символов")
     if price is not None:
         case.price = _parse_positive_int(price, "Значение цены")
+    if title is not None:
+        case.title = clean_title
     if description is not None:
         case.description = str(description or "").strip()[:2000]
     if image_url is not None:
@@ -100,6 +104,7 @@ def update_case(
                 details_json={
                     "case_id": case.id,
                     "title": case.title,
+                    "old_title": old_title,
                     "price": case.price,
                 },
             )

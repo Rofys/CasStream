@@ -175,6 +175,8 @@ def _describe_action(action: str, d: dict, users_by_id: dict, streamers_by_id: d
     if action == "case_updated":
         title = d.get("title") or f"#{d.get('case_id', '')}"
         price = d.get("price")
+        if d.get("old_title") and d["old_title"] != title:
+            return f"Кейс «{d['old_title']}» переименован в «{title}» (цена: {price})."
         return f"Обновлён кейс «{title}» (цена: {price})."
 
     if action == "case_toggled":

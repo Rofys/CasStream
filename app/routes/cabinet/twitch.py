@@ -112,14 +112,18 @@ def create_default_twitch_rewards_route():
         current_app.logger.exception("Unexpected error creating default Twitch rewards")
         flash("Не удалось создать базовые награды Twitch", "error")
     else:
+        session.pop("twitch_fetched_rewards", None)
         created_cnt = len(res.get("created") or [])
         skipped_cnt = len(res.get("skipped") or [])
         errors = res.get("errors") or []
         if created_cnt:
             flash(f"Создано базовых наград Twitch: {created_cnt} (пропущено как дубликаты: {skipped_cnt})", "success")
-        elif skipped_cnt and not errors:
+        elif skipped_cnt and not errors and not res.get("unlinked"):
             flash("Все 3 базовые награды уже добавлены на канале", "info")
-        elif errors:
+        if res.get("unlinked"):
+            titles = ", ".join(res["unlinked"])
+            flash(f"Уже есть на Twitch без привязки: {titles}. Загрузите награды и привяжите их по ID.", "info")
+        if errors:
             flash(errors[0].get("error") or "Не удалось создать базовые награды", "error")
     return redirect(url_for("cabinet.index", tab="streamer"))
 
@@ -223,5 +227,6 @@ def delete_twitch_reward_route(mapping_id):
         current_app.logger.exception("Unexpected error deleting Twitch reward %s", mapping_id)
         flash("Не удалось удалить награду Twitch", "error")
     else:
+        session.pop("twitch_fetched_rewards", None)
         flash("Награда Twitch удалена", "success")
     return redirect(url_for("cabinet.index", tab="streamer"))

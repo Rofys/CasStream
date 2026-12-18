@@ -485,3 +485,37 @@ def test_update_case_price_validation_and_isolation(client, app):
 
 
 
+
+
+def test_case_rename_in_place(client, app):
+    from app.models import Case, CaseItem
+
+    with app.app_context():
+        owner = authenticate_dev("streamer2")
+        authenticate_dev("streamer3")
+        channel = Streamer.query.filter_by(user_id=owner.id).one()
+        case = Case.query.filter_by(streamer_id=channel.id).first()
+        key, title, price, active = case.id, case.title, case.price, case.is_active
+        items = [(i.id, i.weight) for i in CaseItem.query.filter_by(case_id=key).order_by(CaseItem.id)]
+        assert items
+    path = f"/cabinet/cases/{key}/update"
+    client.get("/auth/dev/streamer3")
+    assert client.post(path, data={"title": "Чужой"}).status_code == 302
+    client.post("/auth/logout")
+    client.get("/auth/dev/streamer2")
+    for bad in ({}, {"title": "  "}, {"title": "a"*256}, {"title": "a\x00b"},
+                {"title": "Новое", "price": "0"}, {"title": ["x", "y"]}):
+        assert client.post(path, data=bad).status_code == 302
+    with app.app_context():
+        assert db.session.get(Case, key).title == title
+        assert not AuditLog.query.filter_by(action="case_updated").count()
+    assert client.post(path, data={"title": "  Снежный кейс  "}).status_code == 302
+    with app.app_context():
+        case = db.session.get(Case, key)
+        assert (case.title, case.price, case.is_active) == ("Снежный кейс", price, active)
+        assert [(i.id, i.weight) for i in CaseItem.query.filter_by(case_id=key).order_by(CaseItem.id)] == items
+        assert AuditLog.query.filter_by(action="case_updated").one().details_json["old_title"] == title
+    client.post(path, data={"title": "Зима", "price": "250"})
+    with app.app_context():
+        case = db.session.get(Case, key)
+        assert (case.title, case.price) == ("Зима", 250)

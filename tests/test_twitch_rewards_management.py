@@ -438,3 +438,88 @@ def test_toggle_and_delete_sync_managed_twitch_rewards(client, app, monkeypatch)
     with app.app_context():
         assert db.session.get(TwitchRewardMapping, managed_id) is None
         assert db.session.get(TwitchRewardMapping, external_id) is None
+
+
+def test_recreate_deleted_defaults_from_live_list(client, app, monkeypatch):
+    uid, sid = _make_connected_streamer(app)
+    active = DEFAULT_TOPUP_REWARDS[1]
+    remote = [dict(id="kept", title=active["title"], cost=500, is_enabled=False)]
+    posts = []
+
+    def request(streamer, method, url, **kw):
+        if method == "GET":
+            return _make_response({"data": list(remote)})
+        assert method == "POST"
+        posts.append(kw["json"]["title"])
+        item = dict(kw["json"], id=f"new-{len(posts)}")
+        remote.append(item)
+        return _make_response({"data": [item]})
+
+    monkeypatch.setattr("app.services.twitch.rewards.twitch_streamer_request", request)
+    with app.app_context():
+        channel = db.session.get(Streamer, sid)
+        for preset, rid in zip(DEFAULT_TOPUP_REWARDS, ("gone", "kept", "also-gone")):
+            m = upsert_reward_mapping(channel, rid, preset["currency_amount"],
+                                      reward_title=preset["title"], managed_by_app=True)
+            if rid == "kept":
+                m.is_active = False
+                db.session.commit()
+    with client.session_transaction() as session:
+        session.update(user_id=uid, twitch_fetched_rewards=[{"id": "gone", "title": DEFAULT_TOPUP_REWARDS[0]["title"]}])
+    assert client.post("/cabinet/twitch/rewards/create-defaults").status_code == 302
+    with client.session_transaction() as session:
+        assert "twitch_fetched_rewards" not in session
+    repeat = client.post("/api/twitch/rewards/create-defaults")
+    assert repeat.json == dict(created=[], skipped=[p["title"] for p in DEFAULT_TOPUP_REWARDS], errors=[])
+    assert posts == [DEFAULT_TOPUP_REWARDS[n]["title"] for n in (0, 2)]
+    with app.app_context():
+        rows = {m.twitch_reward_id: m for m in TwitchRewardMapping.query.filter_by(streamer_id=sid)}
+        assert set(rows) == {"new-1", "kept", "new-2"}
+        assert not rows["kept"].is_active
+        assert rows["new-1"].currency_amount == 100 and rows["new-2"].currency_amount == 1000
+        assert {a.details_json["replaced_reward_ids"][0] for a in
+                AuditLog.query.filter_by(action="twitch_reward_created")} == {"gone", "also-gone"}
+
+
+def test_failed_default_recreation_preserves_binding(client, app, monkeypatch):
+    uid, sid = _make_connected_streamer(app)
+    with app.app_context():
+        upsert_reward_mapping(db.session.get(Streamer, sid), "old", 100,
+                              reward_title=DEFAULT_TOPUP_REWARDS[0]["title"], managed_by_app=True)
+    with client.session_transaction() as session:
+        session["user_id"] = uid
+    payload = {}
+    posts = []
+
+    def request(streamer, method, url, **kw):
+        if method == "GET":
+            return _make_response(payload)
+        posts.append(method)
+        return _make_response({"message": "rejected"}, 400)
+
+    monkeypatch.setattr("app.services.twitch.rewards.twitch_streamer_request", request)
+    path = "/api/twitch/rewards/create-defaults"
+    assert client.post(path).status_code == 400
+    assert not posts
+    payload["data"] = []
+    assert len(client.post(path).json["errors"]) == 3
+    assert posts == ["POST"] * 3
+    with app.app_context():
+        assert TwitchRewardMapping.query.filter_by(streamer_id=sid).one().twitch_reward_id == "old"
+
+
+def test_defaults_do_not_claim_external_rewards_by_name(client, app, monkeypatch):
+    uid, sid = _make_connected_streamer(app)
+    with client.session_transaction() as session:
+        session["user_id"] = uid
+
+    def request(streamer, method, url, **kw):
+        assert method == "GET"
+        return _make_response({"data": [dict(id=p["key"], title=p["title"]) for p in DEFAULT_TOPUP_REWARDS]})
+
+    monkeypatch.setattr("app.services.twitch.rewards.twitch_streamer_request", request)
+    assert client.post("/cabinet/twitch/rewards/create-defaults").status_code == 302
+    with client.session_transaction() as session:
+        assert any("без привязки" in message for _, message in session["_flashes"])
+    with app.app_context():
+        assert not TwitchRewardMapping.query.filter_by(streamer_id=sid).count()

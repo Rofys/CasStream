@@ -73,16 +73,26 @@ def update_case_price_route(case_id):
     if streamer is None:
         flash("Нет доступа", "error")
         return safe_cabinet_redirect(user)
-    new_price = request.form.get("price")
+    title = request.form.get("title")
+    price = request.form.get("price")
     try:
-        update_case(streamer, case_id, price=new_price, actor_user=user)
+        if title is None and price is None:
+            raise CaseError("Укажите название или цену кейса")
+        if any(len(request.form.getlist(key)) > 1 for key in ("title", "price")):
+            raise CaseError("Передайте название и цену не более одного раза")
+        update_case(streamer, case_id, title=title, price=price, actor_user=user)
     except (CaseError, CaseAccessError) as exc:
         flash(str(exc), "error")
     except Exception:
         current_app.logger.exception("Unexpected error updating case %s", case_id)
-        flash("Не удалось обновить цену кейса", "error")
+        flash("Не удалось обновить кейс", "error")
     else:
-        flash("Цена кейса обновлена", "success")
+        if title is None:
+            flash("Цена кейса обновлена", "success")
+        elif price is None:
+            flash("Название кейса обновлено", "success")
+        else:
+            flash("Кейс обновлён", "success")
     return redirect(url_for("cabinet.index", tab="streamer"))
 
 
