@@ -1,0 +1,48 @@
+<link rel="stylesheet" href="{{ url_for('static', filename='css/obs-editor.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='winter/obs-tree.css') }}">
+<section id="obs-editor" aria-label="Редактор сцены">
+  <fieldset disabled>
+    <div class="ob-row">
+      <strong>1920 × 1080</strong>
+      {% for id, title in [('left','Ёлка слева'), ('right','Ёлка справа'), ('solo','Только уведомления')] %}
+      <button type="button" class="btn btn-ghost btn-sm" data-layout="{{ id }}">{{ title }}</button>
+      {% endfor %}
+    </div>
+    <div class="ob-stage">
+      {% for id, title in [('alerts','Уведомления'), ('tree','Ёлка')] %}
+      <button type="button" data-box="{{ id }}" aria-label="{{ title }}" aria-describedby="ob-tip" hidden>
+        {% if id == 'tree' %}
+          <div id="obs-tree">{% include 'partials/obs_tree.html' %}</div>
+        {% else %}
+          <div class="obs-card">{% include 'partials/stream_alert.html' %}</div>
+        {% endif %}
+        <i data-resize></i>
+      </button>
+      {% endfor %}
+    </div>
+    <div class="ob-row">
+      <button type="button" class="btn btn-secondary btn-sm" id="replay-alert">Показать анимацию на холсте</button>
+      <span class="muted">Только в редакторе</span>
+      <span id="ob-tree-state" class="muted" role="note"></span>
+    </div>
+    <p class="muted" id="ob-tip">Перетащите блок или потяните за угол. Стрелки перемещают на 1 px, с Shift — на 10 px. Ёлка появится в эфире при наличии сезона.</p>
+    <div class="ob-row">
+      <button type="button" class="btn btn-secondary btn-sm" data-select="alerts">Уведомления</button>
+      <button type="button" class="btn btn-secondary btn-sm" data-select="tree">Ёлка</button>
+      <label><input type="checkbox" id="ob-visible"> В эфире</label>
+      <button type="button" class="btn btn-ghost btn-sm" id="ob-front">На передний план</button>
+    </div>
+    <div class="ob-row">
+      {% for field, title in [('x','X'), ('y','Y'), ('width','Ширина'), ('height','Высота')] %}
+        <label class="ob-axis">{{ title }}<input type="number" step="1" data-field="{{ field }}"></label>
+      {% endfor %}
+    </div>
+    <div class="ob-row">
+      <button type="button" class="btn btn-primary" id="ob-save">Сохранить сцену</button>
+      <button type="button" class="btn btn-secondary" id="ob-reset">Отменить изменения</button>
+    </div>
+  </fieldset>
+  <div role="status">Загрузка сцены…</div>
+  <button type="button" class="btn btn-secondary" id="ob-retry" hidden>Повторить загрузку</button>
+</section>
+<script type="module" src="{{ url_for('static', filename='js/obs-editor.js') }}"></script>

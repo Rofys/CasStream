@@ -1,0 +1,32 @@
+.obs-card { width:520px; container-type:inline-size }
+.obs-fir {
+  width:min(100cqw, 56cqh); aspect-ratio:2/3; position:relative;
+  container-type:inline-size; color:white;
+}
+#obs-tree .fir { width:100%; position:absolute }
+#obs-tree .star { position:absolute; width:24%; left:38%; top:-6%; filter:drop-shadow(0 0 7px gold) }
+.obs-toy, .obs-light {
+  position:absolute; translate:-50% -50%; width:13%; aspect-ratio:1;
+  background:url(toys.png) no-repeat; background-size:300% 200%;
+}
+.obs-toy { cursor:pointer }
+.obs-light {
+  width:1.5%; background:#fff1b0; border-radius:50%;
+  box-shadow:0 0 2cqw 1cqw #ffb62f;
+}
+#obs-progress {
+  position:absolute; bottom:-6%; left:50%; translate:-50%;
+  max-width:85%; text-overflow:ellipsis; white-space:nowrap; padding:2cqw 5cqw 3cqw;
+  background:#10182eef; border:0.35cqw solid #fff4; border-radius:5cqw;
+  font:700 5cqw/1.3 "Segoe UI",sans-serif; overflow:hidden;
+}
+#obs-progress::after {
+  content:""; position:absolute; inset:auto auto 0 0; width:var(--progress);
+  height:1.4cqw; background:linear-gradient(90deg,#ff9944,#ffdf88);
+}
+@media (prefers-reduced-motion:no-preference) {
+  .obs-light { animation:glimmer 1.6s ease-in-out infinite alternate }
+  .obs-new { animation:arrive .48s ease-out }
+}
+@keyframes glimmer { to { opacity:.42 } }
+@keyframes arrive { from { opacity:0; scale:.3 } 72% { scale:1.15 } }

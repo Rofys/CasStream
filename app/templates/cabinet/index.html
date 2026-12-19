@@ -657,19 +657,13 @@
     {% include "cabinet/shop_admin.html" %}
     <div id="studio-obs" class="card studio-panel">
       <div class="card-header">
-        <h2>OBS-оверлей алертов стрима</h2>
+        <h2>Сцена OBS</h2>
         <span class="badge {% if overlay_url %}badge-success{% else %}badge-offline{% endif %}">
           {{ "Готов к OBS" if overlay_url else "Не настроен" }}
         </span>
       </div>
-      <p class="muted" style="margin-top:0;">В OBS Studio добавьте источник «Браузер», вставьте ссылку и задайте размер 600 × 240 px. Проверьте результат тестовым алертом. Ссылка секретная, не показывайте её в эфире.</p>
-      <div class="obs-sample">
-        {% include 'partials/stream_alert.html' %}
-      </div>
-      <div class="inline-form obs-replay">
-        <button type="button" class="btn btn-secondary btn-sm" id="replay-alert">Повторить анимацию</button>
-        <span class="muted">Предпросмотр только в кабинете</span>
-      </div>
+      <p class="muted">В OBS Studio добавьте источник «Браузер», вставьте ссылку и задайте размер 1920 × 1080 px. Ссылка секретная, не показывайте её в эфире.</p>
+      {% include "cabinet/obs_editor.html" %}
       {% if overlay_url %}
         <div class="obs-url-row">
           <input type="password" autocomplete="off" id="obs-overlay-url" value="{{ overlay_url }}" readonly aria-label="Секретная ссылка OBS-оверлея">
@@ -689,7 +683,7 @@
             <button type="submit" class="btn btn-secondary btn-sm">Отправить тестовый алерт</button>
           </form>
         </div>
-        <span class="obs-hint-pill">Рекомендуемый размер в OBS: 600×240 px</span>
+        <span class="obs-hint-pill">Full HD · 1920×1080 px</span>
       </div>
     </div>
 

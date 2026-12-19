@@ -1,0 +1,8 @@
+@import "./obs-tree.css";
+html, body { margin:0; background:transparent; overflow:hidden }
+.overlay-stage { pointer-events:none }
+.overlay-stage, #obs-tree {
+  position:fixed; inset:0; display:grid; grid-template:100% / 100%; place-items:center;
+  container-type:size; overflow:hidden;
+}
+[hidden] { display:none !important }

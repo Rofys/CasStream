@@ -5,14 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>OBS Overlay — @{{ streamer.slug }}</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/stream-alert.css') }}">
-  <style>
-    html,body { margin: 0; background: transparent; overflow: hidden; }
-    .overlay-stage { position: fixed; inset: 12px; display: grid; place-items: center; container-type: inline-size; }
-  </style>
+  <link rel="stylesheet" href="{{ url_for('static', filename='winter/obs.css') }}">
+  <meta name="referrer" content="no-referrer">
 </head>
 <body>
   <div class="overlay-stage" style="{{ streamer_theme.css_vars }}">
-    {% include 'partials/stream_alert.html' %}
+    <div class="obs-card">{% include 'partials/stream_alert.html' %}</div>
+  </div>
+  <div id="obs-tree" hidden>
+    {% include 'partials/obs_tree.html' %}
   </div>
   <script>
     (function () {
@@ -35,9 +36,27 @@
       let afterId = null;
       const queue = [];
       let showing = false;
+      let stopped = false;
+      let alertsEnabled = true;
+      const stage = document.querySelector(".overlay-stage");
+      function stop() {
+        stopped = true;
+        clearInterval(interval);
+        queue.length = 0;
+        document.body.hidden = true;
+      }
+
+      function setAlerts(widget) {
+        alertsEnabled = widget.visible;
+        stage.hidden = !alertsEnabled;
+        if (!alertsEnabled) {
+          queue.length = 0;
+          card.classList.remove("is-visible");
+        }
+      }
 
       function showNext() {
-        if (showing || queue.length === 0) return;
+        if (stopped || !alertsEnabled || showing || queue.length === 0) return;
         showing = true;
         const ev = queue.shift();
 
@@ -54,7 +73,7 @@
         subEl.style.display = ev.subtitle ? "block" : "none";
 
         requestAnimationFrame(function () {
-          card.classList.add("is-visible");
+          if (alertsEnabled) card.classList.add("is-visible");
         });
 
         setTimeout(function () {
@@ -78,12 +97,13 @@
             cache: "no-store", signal: controller.signal,
             headers: { "X-Overlay-Token": overlayToken }
           });
-          if (res.ok) {
+          if (res.status === 403) return stop();
+          if (res.ok && !stopped) {
             const data = await res.json();
             if (typeof data.latest_id === "number") {
               afterId = data.latest_id;
             }
-            if (Array.isArray(data.events)) {
+            if (alertsEnabled && Array.isArray(data.events)) {
               data.events.forEach(function (ev) { queue.push(ev); });
               showNext();
             }
@@ -96,8 +116,12 @@
         }
       }
 
+      const interval = setInterval(poll, 2500);
       poll();
-      setInterval(poll, 2500);
+      import({{ url_for('static', filename='winter/obs.js')|tojson }}).then(({start}) => {
+        start({sceneUrl: {{ scene_url|tojson }}, treeUrl: {{ tree_url_template|tojson }},
+          overlayToken, setAlerts, stop, stopped: () => stopped});
+      });
     })();
   </script>
 </body>

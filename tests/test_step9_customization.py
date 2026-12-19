@@ -358,7 +358,8 @@ def test_twitch_ui_subsections_and_streamer_callout(client, app):
     assert "twitch-manual-bind-details" in cab_html
     assert "twitch-cost-edit-row" in cab_html
     assert "Удалить награду «Пополнение баланса +100»?" in cab_html
-    assert "600×240 px" in cab_html
+    assert "1920 × 1080 px" in cab_html
+    assert 'id="obs-editor"' in cab_html
 
 
 def test_sync_twitch_media_route(client, app, monkeypatch):

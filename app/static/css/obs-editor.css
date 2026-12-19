@@ -1,0 +1,38 @@
+#obs-editor { margin-block: 1rem; }
+#obs-editor fieldset { border:0; margin:0; padding:0; min-width:0; }
+#obs-editor [hidden] { display:none; }
+.ob-row { display:flex; flex-wrap:wrap; gap:.6rem; align-items:center; margin-block:1rem; }
+.ob-row strong { margin-right:auto; font-variant-numeric:tabular-nums; }
+.ob-axis { flex:1 1 5rem; min-width:0; font-size:.84rem; }
+.ob-axis input { width:100%; min-width:0; box-sizing:border-box; margin-top:.3rem; }
+#ob-visible { width:auto; }
+.ob-stage {
+  position:relative; isolation:isolate; aspect-ratio:16/9;
+  background:linear-gradient(#bce7ff10 1px, transparent 1px),linear-gradient(90deg,#bce7ff10 1px, transparent 1px),
+    radial-gradient(ellipse at bottom,#182a43,#090e1b);
+  background-size:6.25% 11.111%,6.25% 11.111%,cover;
+  outline:1px solid #ffffff36;
+}
+.ob-stage [data-box] {
+  position:absolute; display:grid; place-items:center; padding:0; min-width:0; min-height:0;
+  border:0; background:none; cursor:move; touch-action:none; user-select:none;
+  box-shadow:inset 0 0 0 1px #ffffff66; container-type:size;
+}
+.ob-stage [data-box] { grid-template:100% / 100%; overflow:hidden; }
+.ob-stage #obs-tree {
+  display:grid; place-items:center; width:100%; height:100%; container-type:size;
+  pointer-events:none; text-align:left;
+}
+.ob-stage .obs-card { pointer-events:none; text-align:left; }
+.ob-stage .ob-full[aria-pressed=false] { pointer-events:none; }
+.ob-stage .ob-full[aria-pressed=false] .obs-card { pointer-events:auto; }
+.ob-stage .obs-card * { pointer-events:none; }
+.ob-stage .cast-alert:not(.is-visible) { opacity:.78; transform:none; }
+#obs-editor [aria-pressed=true] { outline:2px solid #5ae0db; outline-offset:-2px; }
+.ob-stage [data-resize] {
+  position:absolute; right:0; bottom:0; width:18px; height:18px;
+  background:#5ae0db; cursor:nwse-resize; border-radius:6px 0 0;
+}
+.ob-stage [aria-pressed=false] [data-resize] { display:none; }
+.ob-stage [aria-pressed=true] [data-resize] { z-index:100; }
+.ob-stage [data-box]:focus-visible { outline:3px dashed white !important; }

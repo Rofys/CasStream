@@ -10,14 +10,6 @@
   menu.addEventListener("change", () => { location.hash = menu.value; });
   studio.prepend(menu);
 
-  const sample = studio.querySelector(".cast-alert");
-  function replay() {
-    sample.dataset.tone = "legendary";
-    sample.classList.remove("is-visible");
-    void sample.offsetWidth;
-    sample.classList.add("is-visible");
-  }
-  document.getElementById("replay-alert").addEventListener("click", replay);
   function showPanel() {
     const active = links.find(link => link.hash === location.hash) || links[0];
     menu.value = active.hash;
@@ -27,7 +19,7 @@
     }
     for (const panel of panels) panel.hidden = "#" + panel.id !== active.hash;
     document.getElementById("studio-requests").style.display = active === links[0] ? "flex" : "none";
-    if (active.hash === "#studio-obs") replay();
+
     if (location.hash === active.hash) {
       document.querySelector(active.hash).scrollIntoView({ block: "start" });
     }

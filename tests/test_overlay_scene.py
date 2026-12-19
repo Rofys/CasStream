@@ -72,6 +72,35 @@ def test_layout_validation_and_stale_editor(client):
     assert not client.get(CABINET).json["widgets"]["tree"]["visible"]
 
 
+def test_full_hd_layout_round_trip_during_pause(client):
+    moment = now()
+    db.session.add(Season(id=7, streamer_id=1, paused=True, capacity=41,
+                          starts_at=moment - timedelta(hours=1),
+                          ends_at=moment + timedelta(hours=1)))
+    db.session.commit()
+    login(client, 1)
+    draft = client.get(CABINET).json
+    draft["widgets"] = {
+        "alerts": dict(visible=True, x=37 / 1920, y=57 / 1080,
+                       width=600 / 1920, height=240 / 1080, z=0),
+        "tree": dict(visible=True, x=1421 / 1920, y=359 / 1080,
+                     width=499 / 1920, height=721 / 1080, z=99),
+    }
+    saved = client.put(CABINET, json=draft)
+    assert saved.status_code == 200
+    assert saved.json == dict(draft, version=draft["version"] + 1)
+    assert client.get(CABINET).json == saved.json
+    tree = client.get(ROOT + "/tree?tree=3").json
+    assert tree["status"] == "paused"
+    assert client.get(SCENE, headers=HEADERS).json == {
+        "scene": saved.json, "season_id": 7, "tree_version": tree["version"], "tree_count": 3,
+    }
+    draft["widgets"]["tree"]["x"] = 1422 / 1920
+    draft["version"] = saved.json["version"]
+    assert client.put(CABINET, json=draft).status_code == 422
+    assert client.get(SCENE, headers=HEADERS).json["scene"] == saved.json
+
+
 def test_tree_and_alerts_independent(client):
     moment = now()
     season = Season(id=7, streamer_id=1, starts_at=moment + timedelta(hours=1),
