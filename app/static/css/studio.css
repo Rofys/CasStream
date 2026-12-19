@@ -53,7 +53,10 @@
 }
 .studio-case-art img { width: min(32%,176px); transition: transform .3s ease; }
 .studio-case-art:hover img { transform: translateY(-4px) rotate(4deg); }
-.studio-case-art > div { display: grid; gap: 6px; }
+.studio-case-art > div { display: grid; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
+.case-rename:not([hidden]) { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 16px; }
+.case-rename label { flex-basis: 100%; }
+.case-rename input[type="text"] { flex: 1 1 240px; min-width: 0; }
 .studio-case-art strong { font-size: 1.3rem; color: var(--text); }
 .preview-price { color: #ffce90; font-family: var(--font-mono); }
 .preview-price.draft::after { content: " · предпросмотр"; }

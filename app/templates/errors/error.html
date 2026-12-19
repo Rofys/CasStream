@@ -6,6 +6,9 @@
       <div class="error-code tabular">{{ status_code }}</div>
       <h1>{{ error_title }}</h1>
       <p class="muted">{{ error_message }}</p>
+      {% if status_code == 403 and request.endpoint == 'cabinet.update_case_price_route' %}
+        <p>Обновите страницу кабинета и повторите сохранение.</p>
+      {% endif %}
       <div class="inline-form">
         <a class="btn btn-primary" href="{{ url_for('main.index') }}">На главную</a>
         {% if current_user %}

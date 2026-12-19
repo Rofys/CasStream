@@ -929,6 +929,8 @@
           <div class="case-editor-head">
             <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
               <h3 style="margin:0;">{{ c.title }}</h3>
+              <button type="button" class="btn btn-secondary btn-sm" data-rename-case
+                      aria-controls="rename-{{ c.id }}" aria-expanded="false">Переименовать</button>
               <span class="case-price-tag">{{ c.price }} {{ currency.symbol if currency else '' }}</span>
               <span class="badge {% if c.is_active %}badge-success{% else %}badge-offline{% endif %}">
                 {{ "Активен" if c.is_active else "Выключен" }}
@@ -952,6 +954,15 @@
               </form>
             </div>
           </div>
+
+          <form id="rename-{{ c.id }}" class="case-rename" hidden method="post"
+                action="{{ url_for('cabinet.update_case_price_route', case_id=c.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <label for="case-title-{{ c.id }}">Название кейса</label>
+            <input id="case-title-{{ c.id }}" type="text" name="title" value="{{ c.title }}" required maxlength="255">
+            <button type="submit" class="btn btn-primary btn-sm">Сохранить</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-cancel-rename>Отмена</button>
+          </form>
 
           <div class="odds-caption"><strong>Состав · {{ entry['case_items']|length }}</strong><span class="muted" role="status">Шансы по сохранённым весам</span></div>
           {% if entry['case_items']|length > 1 %}

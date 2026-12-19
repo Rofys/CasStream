@@ -66,7 +66,40 @@
     target.scrollIntoView({ block: "start" });
   });
 
+  function setupRename(editor) {
+    const form = editor.querySelector(".case-rename");
+    const button = editor.querySelector("[data-rename-case]");
+    const title = form.elements.namedItem("title");
+    function toggle(open) {
+      form.hidden = !open;
+      button.setAttribute("aria-expanded", String(open));
+      form.reset();
+      title.setCustomValidity("");
+      if (open) title.focus();
+      else button.focus();
+    }
+    button.addEventListener("click", () => toggle(form.hidden));
+    form.querySelector("[data-cancel-rename]").addEventListener("click", () => toggle(false));
+    form.addEventListener("keydown", event => {
+      if (event.key === "Escape" && !event.isComposing) {
+        event.preventDefault();
+        toggle(false);
+      }
+    });
+    title.addEventListener("input", () => {
+      title.setCustomValidity(title.value.trim() ? "" : "Введите название кейса");
+    });
+    form.addEventListener("submit", event => {
+      title.value = title.value.trim();
+      if (title.value === title.defaultValue) {
+        event.preventDefault();
+        toggle(false);
+      }
+    });
+  }
+
   studio.querySelectorAll(".case-editor").forEach(editor => {
+    setupRename(editor);
     const price = editor.querySelector('[name="price"]');
     const output = editor.querySelector(".preview-price output");
     price.addEventListener("input", () => {
